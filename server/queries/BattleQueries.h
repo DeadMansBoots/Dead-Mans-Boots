@@ -43,4 +43,5 @@ class CBattleDialogQuery : public CDialogQuery
 public:
 	CBattleDialogQuery(CGameHandler * owner, const IBattleInfo * Bi, const std::optional<BattleResult> & Br);
 	void onRemoval(PlayerColor color) override;
+	void onExposure(QueryPtr topQuery) override;
 };

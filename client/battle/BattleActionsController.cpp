@@ -1210,6 +1210,9 @@ bool BattleActionsController::isCastingPossibleHere(const CSpell * currentSpell,
 
 void BattleActionsController::activateStack()
 {
+	if(heroSpellToCast)
+		endCastingSpell();
+
 	const CStack * s = owner.stacksController->getActiveStack();
 	if(s)
 	{

@@ -1565,7 +1565,8 @@ float PriorityEvaluator::evaluate(Goals::TSubgoal task, int priorityTier)
 
 				if(priorityTier == EXPLORE_AND_GATHER && evaluationContext.enemyHeroDangerRatio > maxEnemyDangerRatio)
 					return 0;
-				if(priorityTier == ESCAPE && task->hero)
+				// tasks without a destination tile, such as staying in a town, do not move the hero away from the threat
+				if(priorityTier == ESCAPE && task->hero && task->tile.isValid())
 				{
 					const auto currentTileThreat = aiNk->dangerHitMap->getTileThreat(task->hero->visitablePos());
 					if(currentTileThreat.fastestDanger.turn < 1 && currentTileThreat.fastestDanger.danger > task->hero->getTotalStrength())

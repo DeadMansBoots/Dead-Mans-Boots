@@ -46,6 +46,9 @@ public:
 
 	/// DMB: the tiles under this screen area are drawn at the next frame even when they did not change (MapViewCache::repaintArea)
 	void repaintArea(const Rect & screenArea);
+	/// DMB (S565): the part of this view, in screen coordinates, that the map covers on its current level; the rest shows the marble round the map (stock lets
+	/// the view's centre reach the map's edge, so up to half the view)
+	Rect mapCoveredArea() const;
 };
 
 /// Main class that represents visible section of adventure map

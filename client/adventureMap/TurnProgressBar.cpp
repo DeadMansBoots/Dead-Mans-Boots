@@ -442,7 +442,44 @@ void TurnProgressBar::showAll(Canvas & to)
 	show(to);
 }
 
+void TurnProgressBar::setDrawTransform(const Point & anchor, double scale)
+{
+	drawAnchor = anchor;
+	drawScale = scale;
+}
+
+Rect TurnProgressBar::drawnRect() const
+{
+	if(drawScale >= 0.999)
+		return pos;
+	const auto scaled = [this](int v){ return static_cast<int>(std::lround(v * drawScale)); };
+	return Rect(drawAnchor.x + scaled(pos.x - drawAnchor.x), drawAnchor.y + scaled(pos.y - drawAnchor.y), std::max(1, scaled(pos.w)), std::max(1, scaled(pos.h)));
+}
+
 void TurnProgressBar::show(Canvas & to)
+{
+	if(drawScale >= 0.999)
+	{
+		drawBar(to);
+		return;
+	}
+	// S565: drawn smaller where the list is taller than the map left in view. The bar is drawn at its full size over the terrain under its smaller place,
+	// enlarged, so its glass still darkens the map that is there, and the whole is drawn back at the smaller size
+	const Rect target = drawnRect();
+	Canvas under(target.dimensions(), CanvasScalingPolicy::AUTO);
+	under.draw(Canvas(to, target), Point(0, 0));
+	Canvas full(pos.dimensions(), CanvasScalingPolicy::AUTO);
+	full.drawScaled(under, Point(0, 0), pos.dimensions());
+	const Point place = pos.topLeft();
+	pos.x = 0;
+	pos.y = 0;
+	drawBar(full);
+	pos.x = place.x;
+	pos.y = place.y;
+	to.drawScaled(full, target.topLeft(), target.dimensions());
+}
+
+void TurnProgressBar::drawBar(Canvas & to)
 {
 	ColorRGBA base(150, 150, 150, 255);
 	if(player.getNum() >= 0 && player.getNum() < 8)
@@ -869,7 +906,11 @@ void TurnProgressBars::refresh(bool force)
 	// placed by what each draws: the first bar's frame is where the stock turn timer box stands (24, 24). S554: the box no longer sits above the bars; when it is
 	// drawn it goes under them (placeTimer). S015: the minimize button takes that corner, level with the first bar's frame, and the bars start right of it
 	const Point frame = bars.front()->frameOffset();
-	const Point corner(24, 24);
+	// S565: the stock corner (24, 24), moved right and down by the marble showing at the view's left and top, so the button, the squares and the bars stand on
+	// the map; away from the map's edges no marble shows and nothing moves
+	const Rect covered = coveredArea ? coveredArea() : mapArea;
+	lastCovered = covered;
+	const Point corner(24 + std::max(0, covered.x - mapArea.x), 24 + std::max(0, covered.y - mapArea.y));
 	const int frameHeight = FRAME_SIZE.y;
 	setShown(*foldButton, true);
 	foldButton->moveTo(Point(corner.x, corner.y + (frameHeight - TurnBarFoldButton::SIZE) / 2));
@@ -918,13 +959,45 @@ void TurnProgressBars::refresh(bool force)
 		if(bars[i]->pos.topLeft() == place)
 			continue;
 		if(kept[i])
+		{
 			vacated.push_back(bars[i]->pos);
+			vacated.push_back(bars[i]->drawnRect());
+		}
 		bars[i]->moveTo(place);
 	}
+	// S565: a column still taller than the map left under it is drawn smaller, about its top left, so its last bar ends 6 pixels above the map's lower edge
+	// in view (eight bars at the top edge at 800x600: about 60 percent); otherwise full size
+	int bottom = origin.y;
+	for(size_t k = 0; k < shown.size(); ++k)
+		bottom = std::max(bottom, places[k].y + sizes[k].h);
+	const int room = covered.y + covered.h - 6;
+	const double scale = bottom > room && bottom > origin.y ? std::clamp(static_cast<double>(room - origin.y) / (bottom - origin.y), 0.3, 1.0) : 1.0;
+	if(std::abs(scale - barScale) > 0.001)
+		logGlobal->info("S565: the turn bars are drawn at %d percent (the map in view ends at y %d, the column at %d)", static_cast<int>(std::lround(scale * 100)), room + 6, bottom);
+	for(const auto & bar : bars)
+	{
+		if(std::abs(scale - barScale) > 0.001)
+			vacated.push_back(bar->drawnRect());
+		bar->setDrawTransform(Point(origin.x, origin.y), scale);
+	}
+	barScale = scale;
+}
+
+void TurnProgressBars::setCoveredArea(std::function<Rect()> area)
+{
+	coveredArea = std::move(area);
+	pendingRefresh = true;
 }
 
 void TurnProgressBars::tick(uint32_t)
 {
+	// S565: the view moved so that the marble at its left or top changed (scrolled to or from an edge): the list is placed again
+	if(coveredArea)
+	{
+		const Rect covered = coveredArea();
+		if(covered.x != lastCovered.x || covered.y != lastCovered.y || covered.w != lastCovered.w || covered.h != lastCovered.h)
+			pendingRefresh = true;
+	}
 	const bool force = pendingRefresh;
 	pendingRefresh = false;
 	refresh(force);
@@ -970,7 +1043,7 @@ void TurnProgressBars::placeTimer()
 			bottom = std::max(bottom, square->pos.y + square->pos.h);
 		for(const auto & bar : bars)
 			if(!folded || picked.count(bar->getPlayer()))
-				bottom = std::max(bottom, bar->pos.y + bar->pos.h);
+				bottom = std::max(bottom, bar->drawnRect().y + bar->drawnRect().h);
 	}
 	const Point place = bottom < 0 ? Point(24, 24) : Point(24, bottom + 6);
 	if(timer->pos.topLeft() != place)
@@ -1008,7 +1081,7 @@ std::vector<Rect> TurnProgressBars::takeRepaintAreas()
 	// unfolded every bar shows; folded, the picked ones (S162)
 	for(const auto & bar : bars)
 		if(!folded || picked.count(bar->getPlayer()))
-			areas.push_back(bar->pos);
+			areas.push_back(bar->drawnRect());
 	return areas;
 }
 

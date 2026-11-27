@@ -95,10 +95,18 @@ class TurnProgressBar : public CIntObject
 	void tick(uint32_t msPassed) override;
 	void showAll(Canvas & to) override;
 	void show(Canvas & to) override;
+	/// everything the bar draws, at pos
+	void drawBar(Canvas & to);
+	/// S565: the bar is drawn shrunk by drawScale about drawAnchor (the column's top left) when the list is taller than the map left in view; 1 draws at pos
+	Point drawAnchor;
+	double drawScale = 1.0;
 
 public:
 	/// position is the top left of all the bar draws (its pos)
 	TurnProgressBar(const Point & position, PlayerColor player);
+	void setDrawTransform(const Point & anchor, double scale);
+	/// where the bar is drawn on screen: pos, or pos shrunk about the anchor
+	Rect drawnRect() const;
 
 	PlayerColor getPlayer() const;
 	/// where the frame sits inside pos
@@ -158,7 +166,7 @@ public:
 /// DMB (K, October 18th: "it should show my allies, their names, their colors, their progress"): the viewing player's bar first, then one for each ally in colour order,
 /// AI allies included, stacked downward from the top left of the map, under the turn timer when there is one. Who is listed is read from the game state at every
 /// frame: an ally who is eliminated loses the bar, and in hot seat the list follows the player whose screen it is. Shown when more than one human plays or the
-/// viewer has an ally. A column ends before half of the map view's height and the next starts to its right.
+/// viewer has an ally. One column always (S563).
 class TurnProgressBars : public CIntObject
 {
 	/// the stock turn timer box when the game has a timer. S554 (K, November 26th: "A: each player's time at the right end of that player's own bar, the box
@@ -167,8 +175,15 @@ class TurnProgressBars : public CIntObject
 	std::shared_ptr<TurnTimerWidget> timer;
 	/// shows or hides the box and places it under the bars, as above (called every tick)
 	void placeTimer();
-	/// the map view's area: the list stays in its top half
+	/// the map view's area
 	Rect mapArea;
+	/// S565 (K, November 27th: "they should always fit in the game adventure map space, or be reduced in pixel size so they can"): the part of the view the map
+	/// covers (the rest shows the marble round the map, up to half the view when it is centred near an edge); the button, squares and bars move by the marble's
+	/// width and height to the map's visible corner, and are drawn smaller when the column is still taller than the map left under it
+	std::function<Rect()> coveredArea;
+	Rect lastCovered;
+	/// the scale the bars are drawn at (1 away from the edges)
+	double barScale = 1.0;
 	int humans;
 	std::vector<std::shared_ptr<TurnProgressBar>> bars;
 	/// S015: the minimize button, and whether the bars are folded to the one-line strip of colour squares
@@ -197,6 +212,8 @@ class TurnProgressBars : public CIntObject
 public:
 	TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const Rect & mapArea, int humans);
 	~TurnProgressBars();
+	/// S565: where to read the part of the map view the map covers (AdventureMapInterface: the map view's mapCoveredArea)
+	void setCoveredArea(std::function<Rect()> area);
 
 	/// the minimize button's area on screen while it is shown, and the folded strip's squares (S162): a click there is theirs, not the map's (MapViewActions::receiveEvent)
 	static std::vector<Rect> clickAreas;

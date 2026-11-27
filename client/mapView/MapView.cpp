@@ -92,6 +92,17 @@ void BasicMapView::repaintArea(const Rect & screenArea)
 	tilesCache->repaintArea(screenArea - pos.topLeft());
 }
 
+Rect BasicMapView::mapCoveredArea() const
+{
+	if(!GAME->interface() || !GAME->interface()->cb)
+		return pos;
+	const Point tile = model->getSingleTileSize();
+	const int3 size = GAME->interface()->cb->getMapSize();
+	// the view's top left in map pixels is its centre less half of what it shows (MapViewModel::getTileAtPoint)
+	const Point mapTopLeft = pos.topLeft() - (model->getMapViewCenter() - model->getPixelsVisibleDimensions() / 2);
+	return Rect(mapTopLeft, Point(size.x * tile.x, size.y * tile.y)).intersect(pos);
+}
+
 void MapView::tick(uint32_t msPassed)
 {
 	if(settings["adventure"]["smoothDragging"].Bool())

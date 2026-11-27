@@ -88,6 +88,8 @@ AdventureMapInterface::AdventureMapInterface():
 				humans++;
 		// S554: the bars also show or hide the stock turn timer box and place it (TurnProgressBars::placeTimer)
 		turnBars = std::make_shared<TurnProgressBars>(watches, widget->getMapView()->pos, humans);
+		// S565: the bars stand on the map when the view shows the marble round it
+		turnBars->setCoveredArea([this]() { return widget->getMapView()->mapCoveredArea(); });
 	}
 	
 	// DMB observer mode (K, October 20th): in a game the client only watches, the bar with Pause, Step and the day, at the top of the map view

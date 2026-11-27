@@ -184,6 +184,8 @@ class TurnProgressBars : public CIntObject
 	Rect lastCovered;
 	/// the scale the bars are drawn at (1 away from the edges)
 	double barScale = 1.0;
+	/// the stock corner (24, 24) moved by the marble at the view's left and top
+	Point stockCorner() const;
 	int humans;
 	std::vector<std::shared_ptr<TurnProgressBar>> bars;
 	/// S015: the minimize button, and whether the bars are folded to the one-line strip of colour squares

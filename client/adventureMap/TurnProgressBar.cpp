@@ -910,7 +910,7 @@ void TurnProgressBars::refresh(bool force)
 	// the map; away from the map's edges no marble shows and nothing moves
 	const Rect covered = coveredArea ? coveredArea() : mapArea;
 	lastCovered = covered;
-	const Point corner(24 + std::max(0, covered.x - mapArea.x), 24 + std::max(0, covered.y - mapArea.y));
+	const Point corner = stockCorner();
 	const int frameHeight = FRAME_SIZE.y;
 	setShown(*foldButton, true);
 	foldButton->moveTo(Point(corner.x, corner.y + (frameHeight - TurnBarFoldButton::SIZE) / 2));
@@ -983,6 +983,12 @@ void TurnProgressBars::refresh(bool force)
 	barScale = scale;
 }
 
+Point TurnProgressBars::stockCorner() const
+{
+	const Rect covered = coveredArea ? coveredArea() : mapArea;
+	return Point(24 + std::max(0, covered.x - mapArea.x), 24 + std::max(0, covered.y - mapArea.y));
+}
+
 void TurnProgressBars::setCoveredArea(std::function<Rect()> area)
 {
 	coveredArea = std::move(area);
@@ -1045,7 +1051,9 @@ void TurnProgressBars::placeTimer()
 			if(!folded || picked.count(bar->getPlayer()))
 				bottom = std::max(bottom, bar->drawnRect().y + bar->drawnRect().h);
 	}
-	const Point place = bottom < 0 ? Point(24, 24) : Point(24, bottom + 6);
+	// S565: at the stock corner moved onto the map as the bars are, so the box is never left on the marble
+	const Point corner = stockCorner();
+	const Point place = bottom < 0 ? corner : Point(corner.x, bottom + 6);
 	if(timer->pos.topLeft() != place)
 	{
 		vacated.push_back(timer->pos);

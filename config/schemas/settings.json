@@ -568,7 +568,7 @@
 			"type" : "object",
 			"additionalProperties" : false,
 			"default" : {},
-			"required" : [ "heroMoveTime", "enemyMoveTime", "scrollSpeedPixels", "heroReminder", "quickCombat", "objectAnimation", "terrainAnimation", "forceQuickCombat", "borderScroll", "leftButtonDrag", "rightButtonDrag", "smoothDragging", "backgroundDimLevel", "hideBackground", "backgroundDimSmallWindows", "tileZoom", "minimapShowHeroes", "showMovePath", "turnBarFolded" ],
+			"required" : [ "heroMoveTime", "enemyMoveTime", "scrollSpeedPixels", "heroReminder", "quickCombat", "objectAnimation", "terrainAnimation", "forceQuickCombat", "borderScroll", "leftButtonDrag", "rightButtonDrag", "smoothDragging", "backgroundDimLevel", "hideBackground", "backgroundDimSmallWindows", "tileZoom", "minimapShowHeroes", "showMovePath", "turnBarFolded", "enemyTimersFolded", "enemyTimersPicked" ],
 			"properties" : {
 				"heroMoveTime" : {
 					"type" : "number",
@@ -649,6 +649,15 @@
 				"turnBarFolded" : {
 					"type" : "boolean",
 					"default" : false
+				},
+				"enemyTimersFolded" : {
+					"type" : "boolean",
+					"default" : false
+				},
+				"enemyTimersPicked" : {
+					"type" : "array",
+					"default" : [],
+					"items" : { "type" : "string" }
 				}
 			}
 		},

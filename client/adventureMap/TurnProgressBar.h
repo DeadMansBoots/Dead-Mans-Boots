@@ -170,42 +170,29 @@ public:
 /// turns, and only display the timers when their turns are being taken. for enemies with timers, or timers for anyone that the player doesn't see bars for that aren't
 /// on the same team, all of the timers should be consolidated in a box below the allied turn meters and timers, and that box the enemy timers get put in should have a
 /// maximize/minimize function similar to the turn bars, and the ability to turn any player's timer on or off from being displayed, similar to the turn bar
-/// configurability"; S566: "Yes, remember the picks."): under the turn bars, a minimize button and a row per listed seat that is taking its turn now (the game's
-/// acting players: one at a time in turn order, several at once on simultaneous days): its colour, its name and its time in its colour. Listed: every human seat in the
-/// game with a turn timer that has no bar in this player's list, and this player's own seat when it has no bar (one human with no ally). Folded, the button stands with
-/// a square per listed seat, and only the picked seats' rows show (while they play). The fold and the picks are kept in settings (adventure.enemyTimersFolded,
-/// adventure.enemyTimersPicked) between games. It replaces the stock turn timer box on the adventure map, which keeps ticking unseen for its end-of-turn sounds.
+/// configurability"; S569: "Okay, just put the player name in their seat color next to the time in their seat color. drop the box and the flag color box"): under the
+/// turn bars, a line of plain text per listed seat that is taking its turn now (the game's acting players: one at a time in turn order, several at once on simultaneous
+/// days): its name, then its time, both in its seat colour with the black outline the bars' text has. Listed: every human seat in the game with a turn timer that has no
+/// bar in this player's list, and this player's own seat when it has no bar (one human with no ally). No panel, colour square, minimize button or picks (S569 dropped
+/// them with the box). It replaces the stock turn timer box on the adventure map, which keeps ticking unseen for its end-of-turn sounds.
 class EnemyTimersBox : public CIntObject
 {
-	std::shared_ptr<TurnBarFoldButton> foldButton;
-	std::vector<std::shared_ptr<TurnBarColourSquare>> squares;
-	/// the seats listed, and those whose row shows now
-	std::vector<PlayerColor> listed;
+	/// the seats whose line shows now
 	std::vector<PlayerColor> rows;
-	bool folded = false;
-	std::set<PlayerColor> picked;
 	std::map<PlayerColor, TurnProgressBar::OutlinedText> nameTexts;
 	std::map<PlayerColor, TurnProgressBar::OutlinedText> timeTexts;
-	/// the rows' panel under the button or strip, empty when no row shows
-	Rect panel;
-	/// a square was clicked: the box is placed again at the next update, so the square is not touched from inside its own click
-	bool pendingPlace = true;
 	Point lastTopLeft{-1, -1};
 
-	void toggleFold();
-	void togglePick(PlayerColor seat);
-	void savePicks() const;
-	void place(const Point & topLeft);
+	static std::string nameOf(PlayerColor seat);
 	void showAll(Canvas & to) override;
 	void show(Canvas & to) override;
 
 public:
 	EnemyTimersBox();
-	/// the listed seats now and the box's top left (under the bars); places it again when either, the acting players, the fold or a pick changed
+	/// the listed seats now and the lines' top left (under the bars); placed again when the acting players or the place changed
 	void update(const std::vector<PlayerColor> & seats, const Point & topLeft);
-	/// everything the box draws, for the map to paint the tiles under it fresh, and its buttons' areas for clicks
+	/// everything the lines draw, for the map to paint the tiles under them fresh
 	Rect drawnArea() const;
-	std::vector<Rect> clickRects() const;
 	/// where it was before it moved, shrank or went: the map paints those tiles fresh once
 	std::vector<Rect> vacated;
 };
@@ -267,8 +254,6 @@ public:
 
 	/// the minimize button's area on screen while it is shown, and the folded strip's squares (S162): a click there is theirs, not the map's (MapViewActions::receiveEvent)
 	static std::vector<Rect> clickAreas;
-	/// S564: the enemy timers box's minimize button and squares
-	static std::vector<Rect> boxClickAreas;
 	static bool coversPoint(const Point & point);
 
 	/// the screen areas whose tiles the map paints fresh this frame: every bar, and where a bar was before it moved or went

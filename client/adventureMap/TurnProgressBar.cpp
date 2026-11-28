@@ -24,7 +24,6 @@
 
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/DmbSeatColours.h"
-#include "../../lib/constants/StringConstants.h"
 #include "../../lib/CPlayerState.h"
 #include "../../lib/StartInfo.h"
 #include "../../lib/callback/CCallback.h"
@@ -56,6 +55,8 @@ const EFonts LABEL_FONT = FONT_SMALL;
 /// tall at 800x600 beside the 18 pixel frame; it starts TIME_GAP past the right end piece
 const EFonts TIME_FONT = FONT_BIG;
 const int TIME_GAP = 3;
+// S569: between another player's name and its time on their line under the bars
+const int NAME_TIME_GAP = 6;
 }
 
 TurnProgressBar::TurnProgressBar(const Point & position, PlayerColor player)
@@ -781,10 +782,8 @@ std::vector<Rect> TurnProgressBars::clickAreas;
 bool TurnProgressBars::coversPoint(const Point & point)
 {
 	const auto inside = [&point](const Rect & area){ return area.isInside(point); };
-	return std::any_of(clickAreas.begin(), clickAreas.end(), inside) || std::any_of(boxClickAreas.begin(), boxClickAreas.end(), inside);
+	return std::any_of(clickAreas.begin(), clickAreas.end(), inside);
 }
-
-std::vector<Rect> TurnProgressBars::boxClickAreas;
 
 TurnProgressBars::TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const Rect & mapArea, int humans)
 	: CIntObject(TIME)
@@ -807,7 +806,6 @@ TurnProgressBars::TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const
 TurnProgressBars::~TurnProgressBars()
 {
 	clickAreas.clear();
-	boxClickAreas.clear();
 }
 
 void TurnProgressBars::toggleFold()
@@ -1067,54 +1065,22 @@ void TurnProgressBars::placeTimer()
 	for(const Rect & area : enemyBox->vacated)
 		vacated.push_back(area);
 	enemyBox->vacated.clear();
-	boxClickAreas = enemyBox->clickRects();
 }
 
 EnemyTimersBox::EnemyTimersBox()
 	: CIntObject(TIME)
 {
 	recActions &= ~DEACTIVATE;
-	folded = settings["adventure"]["enemyTimersFolded"].Bool();
-	for(const auto & name : settings["adventure"]["enemyTimersPicked"].Vector())
-	{
-		const auto found = std::find_if(std::begin(GameConstants::PLAYER_COLOR_NAMES), std::end(GameConstants::PLAYER_COLOR_NAMES), [&name](const std::string & colour){ return name.String() == colour; });
-		if(found != std::end(GameConstants::PLAYER_COLOR_NAMES))
-			picked.insert(PlayerColor(static_cast<int>(found - std::begin(GameConstants::PLAYER_COLOR_NAMES))));
-	}
-	OBJECT_CONSTRUCTION;
-	foldButton = std::make_shared<TurnBarFoldButton>([this](){ toggleFold(); });
-	foldButton->setFolded(folded);
-	foldButton->disable();
+	pos = Rect();
 }
 
-void EnemyTimersBox::toggleFold()
+std::string EnemyTimersBox::nameOf(PlayerColor seat)
 {
-	folded = !folded;
-	Settings entry = settings.write["adventure"]["enemyTimersFolded"];
-	entry->Bool() = folded;
-	foldButton->setFolded(folded);
-	logGlobal->info("S564: the enemy timers box %s", folded ? "folded" : "unfolded");
-	pendingPlace = true;
-}
-
-void EnemyTimersBox::togglePick(PlayerColor seat)
-{
-	const bool on = !picked.count(seat);
-	if(on)
-		picked.insert(seat);
-	else
-		picked.erase(seat);
-	savePicks();
-	logGlobal->info("S564: the enemy timer of %s %s (S566: kept between games)", seat.toString(), on ? "picked, it shows while that player plays" : "put away");
-	pendingPlace = true;
-}
-
-void EnemyTimersBox::savePicks() const
-{
-	Settings entry = settings.write["adventure"]["enemyTimersPicked"];
-	entry->Vector().clear();
-	for(const PlayerColor & seat : picked)
-		entry->Vector().emplace_back(seat.toString());
+	std::string name = seat.toString();
+	const auto & infos = GAME->interface()->cb->getStartInfo()->playerInfos;
+	if(infos.count(seat) && !infos.at(seat).name.empty())
+		name = infos.at(seat).name;
+	return name;
 }
 
 void EnemyTimersBox::update(const std::vector<PlayerColor> & seats, const Point & topLeft)
@@ -1122,85 +1088,28 @@ void EnemyTimersBox::update(const std::vector<PlayerColor> & seats, const Point 
 	std::vector<PlayerColor> nowRows;
 	if(GAME->interface() && GAME->interface()->cb)
 		for(const PlayerColor & seat : seats)
-			if(GAME->interface()->cb->isPlayerMakingTurn(seat) && (!folded || picked.count(seat)))
+			if(GAME->interface()->cb->isPlayerMakingTurn(seat))
 				nowRows.push_back(seat);
-	if(!pendingPlace && seats == listed && nowRows == rows && topLeft == lastTopLeft)
+	if(nowRows == rows && topLeft == lastTopLeft)
 		return;
-	pendingPlace = false;
 	if(nowRows != rows)
-		logGlobal->info("S564: enemy timers shown: %d of %d listed seats are taking their turn%s", static_cast<int>(nowRows.size()), static_cast<int>(seats.size()), folded ? " (folded: the picked ones)" : "");
-	listed = seats;
+		logGlobal->info("S569: other players' times shown: %d of %d listed seats are taking their turn", static_cast<int>(nowRows.size()), static_cast<int>(seats.size()));
 	rows = nowRows;
 	lastTopLeft = topLeft;
-	place(topLeft);
-}
-
-void EnemyTimersBox::place(const Point & topLeft)
-{
-	vacated.push_back(drawnArea());
-	for(const auto & square : squares)
-		vacated.push_back(square->pos);
-	std::vector<std::shared_ptr<TurnBarColourSquare>> oldSquares = std::move(squares);
-	squares.clear();
-	if(listed.empty())
-	{
-		foldButton->disable();
-		panel = Rect();
-		pos = Rect(topLeft, Point(0, 0));
-		return;
-	}
-	foldButton->enable();
-	foldButton->recActions &= ~DEACTIVATE;
-	foldButton->moveTo(topLeft);
-	const int step = TurnBarFoldButton::SIZE + 4;
-	int right = topLeft.x + TurnBarFoldButton::SIZE;
-	if(folded)
-	{
-		OBJECT_CONSTRUCTION;
-		for(size_t i = 0; i < listed.size(); ++i)
-		{
-			const PlayerColor seat = listed[i];
-			const auto found = std::find_if(oldSquares.begin(), oldSquares.end(), [seat](const auto & square){ return square->getPlayer() == seat; });
-			auto square = found != oldSquares.end() ? *found : std::make_shared<TurnBarColourSquare>(seat, [this](PlayerColor clicked){ togglePick(clicked); });
-			square->moveTo(Point(topLeft.x + static_cast<int>(i + 1) * step, topLeft.y));
-			square->setPicked(picked.count(seat));
-			square->enable();
-			square->recActions &= ~DEACTIVATE;
-			squares.push_back(square);
-			right = square->pos.x + square->pos.w;
-		}
-	}
-	// the rows' panel under the button or strip: a square of the seat's colour, its name and its time in its colour, one row each
+	// S569: one line per seat that plays now, the name then the time, both in the seat's colour; no panel, square or button
+	vacated.push_back(pos);
 	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getLineHeight()) + 2;
-	int nameWidth = 0;
+	int width = 0;
 	for(const PlayerColor & seat : rows)
-	{
-		std::string name = seat.toString();
-		const auto & infos = GAME->interface()->cb->getStartInfo()->playerInfos;
-		if(infos.count(seat) && !infos.at(seat).name.empty())
-			name = infos.at(seat).name;
-		nameWidth = std::max(nameWidth, static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(name)) + 2);
-	}
-	const int timeWidth = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth("88:88+88:88")) + 2;
-	panel = rows.empty() ? Rect() : Rect(topLeft.x, topLeft.y + TurnBarFoldButton::SIZE + 4, 6 + TurnBarFoldButton::SIZE + 6 + nameWidth + 8 + timeWidth, 4 + static_cast<int>(rows.size()) * lineHeight);
-	pos = Rect(topLeft, Point(std::max(right, panel.x + panel.w) - topLeft.x, (rows.empty() ? TurnBarFoldButton::SIZE : panel.y + panel.h - topLeft.y)));
-	logGlobal->info("S564: the enemy timers box at %d,%d, %d listed, %d rows, %s", topLeft.x, topLeft.y, static_cast<int>(listed.size()), static_cast<int>(rows.size()), folded ? "folded" : "unfolded");
+		width = std::max(width, static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(nameOf(seat))) + 2 + NAME_TIME_GAP
+			+ static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth("88:88+88:88")) + 2);
+	pos = rows.empty() ? Rect(topLeft, Point(0, 0)) : Rect(topLeft, Point(width, static_cast<int>(rows.size()) * lineHeight));
+	logGlobal->info("S569: other players' times at %d,%d, %d listed, %d shown", topLeft.x, topLeft.y, static_cast<int>(seats.size()), static_cast<int>(rows.size()));
 }
 
 Rect EnemyTimersBox::drawnArea() const
 {
 	return pos;
-}
-
-std::vector<Rect> EnemyTimersBox::clickRects() const
-{
-	std::vector<Rect> result;
-	if(listed.empty())
-		return result;
-	result.push_back(foldButton->pos);
-	for(const auto & square : squares)
-		result.push_back(square->pos);
-	return result;
 }
 
 void EnemyTimersBox::showAll(Canvas & to)
@@ -1210,37 +1119,19 @@ void EnemyTimersBox::showAll(Canvas & to)
 
 void EnemyTimersBox::show(Canvas & to)
 {
-	if(listed.empty())
-		return;
-	if(!rows.empty())
+	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getLineHeight()) + 2;
+	for(size_t i = 0; i < rows.size(); ++i)
 	{
-		// the bars' glass and gold rim: the map shows through, darkened
-		to.drawColorBlended(panel, ColorRGBA(0, 0, 0, 110));
-		to.drawBorder(panel, ColorRGBA(45, 28, 8, 255), 1);
-		to.drawBorder(Rect(panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2), ColorRGBA(214, 170, 70, 255), 1);
-		const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getLineHeight()) + 2;
-		const int timeWidth = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth("88:88+88:88")) + 2;
-		for(size_t i = 0; i < rows.size(); ++i)
-		{
-			const PlayerColor seat = rows[i];
-			const int middle = panel.y + 2 + static_cast<int>(i) * lineHeight + lineHeight / 2;
-			const ColorRGBA colour = seat.isValidPlayer() && seat.getNum() < 8 ? graphics->playerColors[seat.getNum()] : ColorRGBA(150, 150, 150, 255);
-			const Rect square(panel.x + 6, middle - TurnBarFoldButton::SIZE / 2, TurnBarFoldButton::SIZE, TurnBarFoldButton::SIZE);
-			to.drawColor(square, colour);
-			to.drawBorder(square, ColorRGBA(45, 28, 8, 255), 1);
-			std::string name = seat.toString();
-			const auto & infos = GAME->interface()->cb->getStartInfo()->playerInfos;
-			if(infos.count(seat) && !infos.at(seat).name.empty())
-				name = infos.at(seat).name;
-			const int nameWidth = static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(name)) + 2;
-			TurnProgressBar::drawOutlined(to, nameTexts[seat], name, Point(square.x + square.w + 6 + nameWidth / 2, middle), LABEL_FONT, Colors::WHITE);
-			const std::string time = TurnProgressBar::timeFor(seat);
-			const int width = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth(time)) + 2;
-			TurnProgressBar::drawOutlined(to, timeTexts[seat], time, Point(panel.x + panel.w - 6 - timeWidth + width / 2, middle), TIME_FONT, TurnProgressBar::timeColourFor(seat));
-		}
+		const PlayerColor seat = rows[i];
+		const int middle = pos.y + static_cast<int>(i) * lineHeight + lineHeight / 2;
+		const ColorRGBA colour = TurnProgressBar::timeColourFor(seat);
+		const std::string name = nameOf(seat);
+		const int nameWidth = static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(name)) + 2;
+		TurnProgressBar::drawOutlined(to, nameTexts[seat], name, Point(pos.x + nameWidth / 2, middle), LABEL_FONT, colour);
+		const std::string time = TurnProgressBar::timeFor(seat);
+		const int width = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth(time)) + 2;
+		TurnProgressBar::drawOutlined(to, timeTexts[seat], time, Point(pos.x + nameWidth + NAME_TIME_GAP + width / 2, middle), TIME_FONT, colour);
 	}
-	// the minimize button and the folded strip's squares
-	CIntObject::show(to);
 }
 
 void TurnProgressBars::showAll(Canvas & to)

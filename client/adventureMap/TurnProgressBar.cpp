@@ -57,6 +57,8 @@ const EFonts TIME_FONT = FONT_BIG;
 const int TIME_GAP = 3;
 // S569: between another player's name and its time on their line under the bars
 const int NAME_TIME_GAP = 6;
+// S572 (K, November 27th: "but make the timer font the same height as the \"Player\" font"): the name and the time on that line in one font, the bars' small label font
+const EFonts LINE_FONT = LABEL_FONT;
 }
 
 TurnProgressBar::TurnProgressBar(const Point & position, PlayerColor player)
@@ -1098,11 +1100,11 @@ void EnemyTimersBox::update(const std::vector<PlayerColor> & seats, const Point 
 	lastTopLeft = topLeft;
 	// S569: one line per seat that plays now, the name then the time, both in the seat's colour; no panel, square or button
 	vacated.push_back(pos);
-	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getLineHeight()) + 2;
+	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(LINE_FONT)->getLineHeight()) + 2;
 	int width = 0;
 	for(const PlayerColor & seat : rows)
 		width = std::max(width, static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(nameOf(seat))) + 2 + NAME_TIME_GAP
-			+ static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth("88:88+88:88")) + 2);
+			+ static_cast<int>(ENGINE->renderHandler().loadFont(LINE_FONT)->getStringWidth("88:88+88:88")) + 2);
 	pos = rows.empty() ? Rect(topLeft, Point(0, 0)) : Rect(topLeft, Point(width, static_cast<int>(rows.size()) * lineHeight));
 	logGlobal->info("S569: other players' times at %d,%d, %d listed, %d shown", topLeft.x, topLeft.y, static_cast<int>(seats.size()), static_cast<int>(rows.size()));
 }
@@ -1119,7 +1121,7 @@ void EnemyTimersBox::showAll(Canvas & to)
 
 void EnemyTimersBox::show(Canvas & to)
 {
-	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getLineHeight()) + 2;
+	const int lineHeight = static_cast<int>(ENGINE->renderHandler().loadFont(LINE_FONT)->getLineHeight()) + 2;
 	for(size_t i = 0; i < rows.size(); ++i)
 	{
 		const PlayerColor seat = rows[i];
@@ -1129,8 +1131,8 @@ void EnemyTimersBox::show(Canvas & to)
 		const int nameWidth = static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(name)) + 2;
 		TurnProgressBar::drawOutlined(to, nameTexts[seat], name, Point(pos.x + nameWidth / 2, middle), LABEL_FONT, colour);
 		const std::string time = TurnProgressBar::timeFor(seat);
-		const int width = static_cast<int>(ENGINE->renderHandler().loadFont(TIME_FONT)->getStringWidth(time)) + 2;
-		TurnProgressBar::drawOutlined(to, timeTexts[seat], time, Point(pos.x + nameWidth + NAME_TIME_GAP + width / 2, middle), TIME_FONT, colour);
+		const int width = static_cast<int>(ENGINE->renderHandler().loadFont(LINE_FONT)->getStringWidth(time)) + 2;
+		TurnProgressBar::drawOutlined(to, timeTexts[seat], time, Point(pos.x + nameWidth + NAME_TIME_GAP + width / 2, middle), LINE_FONT, colour);
 	}
 }
 

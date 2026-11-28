@@ -1314,7 +1314,8 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 				}
 
 				pset.bonus = before.bonus;
-				if(pset.castle == FactionID::RANDOM && pset.bonus == PlayerStartingBonus::RESOURCE)
+				// S017: Resource stays on a Random town (rolled with the town); only a seat with no town at all cannot keep it
+				if(pset.castle == FactionID::NONE && pset.bonus == PlayerStartingBonus::RESOURCE)
 					pset.bonus = PlayerStartingBonus::RANDOM;
 				if(pset.hero == HeroTypeID::NONE && pinfo.heroesNames.empty() && pset.bonus == PlayerStartingBonus::ARTIFACT)
 					pset.bonus = PlayerStartingBonus::RANDOM;
@@ -1650,7 +1651,8 @@ void CVCMIServer::optionNextCastle(PlayerColor player, int dir)
 	{
 		s.hero = HeroTypeID::RANDOM;
 	}
-	if(!cur.isValid() && s.bonus == PlayerStartingBonus::RESOURCE)
+	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock resets Resource on a Random town
+	if(!cur.isValid() && cur != FactionID::RANDOM && s.bonus == PlayerStartingBonus::RESOURCE)
 		s.bonus = PlayerStartingBonus::RANDOM;
 }
 
@@ -1672,7 +1674,7 @@ void CVCMIServer::optionSetCastle(PlayerColor player, FactionID id)
 	{
 		s.hero = HeroTypeID::RANDOM;
 	}
-	if(!cur.isValid() && s.bonus == PlayerStartingBonus::RESOURCE)
+	if(!cur.isValid() && cur != FactionID::RANDOM && s.bonus == PlayerStartingBonus::RESOURCE) // DMB (S017): kept on a Random town
 		s.bonus = PlayerStartingBonus::RANDOM;
 }
 
@@ -1779,13 +1781,8 @@ void CVCMIServer::optionNextBonus(PlayerColor player, int dir)
 	if(s.bonus < PlayerStartingBonus::RANDOM)
 		s.bonus = PlayerStartingBonus::NONE;
 
-	if(s.castle == FactionID::RANDOM && s.bonus == PlayerStartingBonus::RESOURCE) //random castle - can't be resource
-	{
-		if(dir < 0)
-			s.bonus = PlayerStartingBonus::GOLD;
-		else
-			s.bonus = PlayerStartingBonus::RANDOM;
-	}
+	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock skips Resource on a Random town here;
+	// the game rolls the town (initRandomFactionsForPlayers) before it gives the bonus (initStartingBonus), so the resource is the rolled town's
 }
 
 void CVCMIServer::optionSetBonus(PlayerColor player, PlayerStartingBonus id)
@@ -1802,9 +1799,7 @@ void CVCMIServer::optionSetBonus(PlayerColor player, PlayerStartingBonus id)
 	if(id < PlayerStartingBonus::RANDOM)
 		return;
 
-	if(s.castle == FactionID::RANDOM && id == PlayerStartingBonus::RESOURCE) //random castle - can't be resource
-		return;
-
+	// DMB (S017): stock refuses Resource on a Random town here; it is rolled with the town at the game's start
 	s.bonus = id;
 }
 

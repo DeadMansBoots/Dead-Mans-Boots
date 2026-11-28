@@ -815,6 +815,8 @@
 	"vcmi.lobby.observerSuffix": " (observer)",
 	"vcmi.dmb.bonus.none": "{No Bonus}",
 	"vcmi.dmb.bonus.none.help": "No starting bonus: the player starts with the resources the map gives and nothing more.",
+	"vcmi.dmb.bonus.resourceRandomTown": "The random town's resource",
+	"vcmi.dmb.bonus.resourceRandomTown.help": "The rolled town's resource: 5-10 wood and ore, or 3-6 of its rare resource.",
 	"vcmi.lobby.aiSettings.title": "AI Settings",
 	"vcmi.lobby.aiSettings.adventure": "Adventure AI",
 	"vcmi.lobby.aiSettings.battle": "Battle AI",

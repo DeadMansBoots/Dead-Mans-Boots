@@ -1001,16 +1001,28 @@ void CGameState::initStartingBonus(IGameRandomizer & gameRandomizer)
 		case PlayerStartingBonus::RESOURCE:
 			{
 				auto res = (*LIBRARY->townh)[scenarioOps->playerInfos[elem.first].castle]->town->primaryRes;
+				int amount = 0;
 				if(res == EGameResID::WOOD_AND_ORE)
 				{
-					int amount = gameRandomizer.getDefault().nextInt(5, 10);
+					amount = gameRandomizer.getDefault().nextInt(5, 10);
 					elem.second.resources[EGameResID::WOOD] += amount;
 					elem.second.resources[EGameResID::ORE] += amount;
 				}
 				else
 				{
-					elem.second.resources[res] += gameRandomizer.getDefault().nextInt(3, 6);
+					amount = gameRandomizer.getDefault().nextInt(3, 6);
+					elem.second.resources[res] += amount;
 				}
+				// DMB (S017): on a Random town the town was rolled just before (initRandomFactionsForPlayers), so the resource is the rolled town's
+				static const std::array<const char *, 7> resourceNames = {"wood", "mercury", "ore", "sulfur", "crystal", "gems", "gold"};
+				const bool known = initialOpts && initialOpts->playerInfos.count(elem.first);
+				const bool lobbyRandom = known && initialOpts->playerInfos.at(elem.first).castle == FactionID::RANDOM;
+				const bool lobbyResource = known && initialOpts->playerInfos.at(elem.first).bonus == PlayerStartingBonus::RESOURCE;
+				logGlobal->info("S017: starting bonus of %s: Resource (in the lobby: %s), town %s (in the lobby: %s), its resource %s, %d added; now wood %d, ore %d, mercury %d, sulfur %d, crystal %d, gems %d",
+					elem.first.toString(), lobbyResource ? "Resource" : "Random, rolled", scenarioOps->playerInfos[elem.first].castle.toEntity(LIBRARY)->getJsonKey(), lobbyRandom ? "Random" : "chosen",
+					res == EGameResID::WOOD_AND_ORE ? "wood and ore" : (res.getNum() >= 0 && res.getNum() < 7 ? resourceNames[res.getNum()] : "other"), amount,
+					elem.second.resources[EGameResID::WOOD], elem.second.resources[EGameResID::ORE], elem.second.resources[EGameResID::MERCURY],
+					elem.second.resources[EGameResID::SULFUR], elem.second.resources[EGameResID::CRYSTAL], elem.second.resources[EGameResID::GEMS]);
 				break;
 			}
 		case PlayerStartingBonus::ARTIFACT:

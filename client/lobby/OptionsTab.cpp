@@ -202,6 +202,9 @@ size_t OptionsTab::CPlayerSettingsHelper::getImageIndex(bool big)
 			return GOLD;
 		case PlayerStartingBonus::RESOURCE:
 		{
+			// DMB (S017): on a Random town the resource is not known until the town is rolled at the game's start
+			if(playerSettings.castle == FactionID::RANDOM)
+				return RANDOM;
 			switch((*LIBRARY->townh)[factionIndex]->town->primaryRes.toEnum())
 			{
 			case EGameResID::WOOD_AND_ORE:
@@ -333,6 +336,8 @@ std::string OptionsTab::CPlayerSettingsHelper::getSubtitle()
 			return LIBRARY->generaltexth->allTexts[87]; //500-1000
 		case PlayerStartingBonus::RESOURCE:
 		{
+			if(playerSettings.castle == FactionID::RANDOM) // DMB (S017)
+				return LIBRARY->generaltexth->translate("vcmi.dmb.bonus.resourceRandomTown");
 			switch((*LIBRARY->townh)[factionIndex]->town->primaryRes.toEnum())
 			{
 			case EGameResID::MERCURY:
@@ -377,6 +382,8 @@ std::string OptionsTab::CPlayerSettingsHelper::getDescription()
 			return LIBRARY->generaltexth->allTexts[92]; //At the start of the game, 500-1000 gold is added to your Kingdom's resource pool
 		case PlayerStartingBonus::RESOURCE:
 		{
+			if(playerSettings.castle == FactionID::RANDOM) // DMB (S017)
+				return LIBRARY->generaltexth->translate("vcmi.dmb.bonus.resourceRandomTown.help");
 			switch((*LIBRARY->townh)[factionIndex]->town->primaryRes.toEnum())
 			{
 			case EGameResID::MERCURY:
@@ -531,7 +538,8 @@ void OptionsTab::SelectionWindow::loadFromSeat()
 
 	allowedBonus.push_back(PlayerStartingBonus::GOLD);
 
-	if(initialFaction.isValid())
+	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock offers Resource only for a chosen town
+	if(initialFaction.isValid() || initialFaction == FactionID::RANDOM)
 		allowedBonus.push_back(PlayerStartingBonus::RESOURCE);
 }
 

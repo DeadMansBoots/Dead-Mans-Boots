@@ -192,11 +192,20 @@ bool ModStateController::uninstallMod(QString modname)
 
 bool ModStateController::enableMods(QStringList modlist)
 {
+	// DMB (S605, K, November 28th: "we don't need to say "encountered error" when a mod in a list is already enabled"): a mod that is already
+	// enabled is what was asked for, so it is left as it is with no error (stock reports "Mod is already enabled" in an "Operation failed" box)
+	QStringList toEnable;
 	for (const auto & modname : modlist)
+		if (!(modList->isModExists(modname) && modList->isModEnabled(modname)))
+			toEnable.push_back(modname);
+	if (toEnable.isEmpty())
+		return true;
+
+	for (const auto & modname : toEnable)
 		if (!canEnableMod(modname))
 			return false;
 
-	modList->doEnableMods(modlist);
+	modList->doEnableMods(toEnable);
 	return true;
 }
 

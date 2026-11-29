@@ -551,6 +551,17 @@ void AdventureMapInterface::onPlayerCameBack(PlayerColor playerID)
 		onSelectionChanged(GAME->interface()->localState->getCurrentArmy());
 
 	onHeroChanged(nullptr);
+
+	// S613 (K, November 28th: "when a player gets rejoined, the music never transitions back into the game", "it sticks on the main menu track"):
+	// the map's music starts at a turn start (onPlayerTurnStarted, onEnemyTurnStarted), and a player who came back mid-turn gets none, so the
+	// lobby's main menu track played on. The music now starts as the turn in progress calls for: the seat's own turn or another player's
+	const bool ownTurn = GAME->interface()->cb && GAME->interface()->cb->isPlayerMakingTurn(playerID);
+	logGlobal->info("S613: back in the game, %s: the map's music starts for %s", playerID.toString(), ownTurn ? "its own turn" : "another player's turn");
+	if(ownTurn)
+		mapAudio->onPlayerTurnStarted();
+	else
+		mapAudio->onEnemyTurnStarted();
+
 	ENGINE->windows().totalRedraw();
 }
 

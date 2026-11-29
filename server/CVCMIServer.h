@@ -85,10 +85,17 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 		/// hot join: a new player waiting for the host's answer (requestId names the request the host was shown)
 		bool joiner = false;
 		uint32_t requestId = 0;
-		/// S236: the player came back while the seat was in a battle; offered the seats when the battle ends (battleEnded)
+		/// S236, S619: the player came back while a battle was going on; offered the seats when no battle is left (battleEnded)
 		bool waitsForBattle = false;
+		/// S619: a new player the host let in while a battle was going on; let in as a spectator when no battle is left (battleEnded)
+		bool letInAfterBattle = false;
 	};
 	void battleEnded() override;
+	/// S619: a battle is going on somewhere in the game. The game state a joining or returning client is sent (LobbyStartGame) carries no
+	/// battle (CGameState::serialize has no currentBattles), so that client cannot apply the battle's later packs: it waits until none is left
+	bool anyBattleRunning() const;
+	/// one of the seats kept under this secret is in a battle (for the one-line answer to the waiting player)
+	bool rejoinSeatInBattle(const std::string & secret) const;
 	uint32_t nextJoinRequest = 1;
 	bool joinOpen() const;
 	/// the host's choice (JoinPolicy), when it made one: it replaces the settings server.allowJoin and server.allowRejoin

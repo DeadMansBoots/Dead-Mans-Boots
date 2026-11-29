@@ -168,7 +168,7 @@ void CVCMIServer::purgePendingRejoin()
 	for(auto waiting = pendingRejoin.begin(); waiting != pendingRejoin.end();)
 	{
 		// a connection that was offered its seats has a person to answer: 3 minutes; one that waits for its seat's battle to end: 30 minutes (S236)
-		if(now - waiting->since > std::chrono::seconds(waiting->waitsForBattle ? 1800 : (waiting->offered || waiting->joiner) ? 180 : 20))
+		if(now - waiting->since > std::chrono::seconds((waiting->waitsForBattle || waiting->letInAfterBattle) ? 1800 : (waiting->offered || waiting->joiner) ? 180 : 20))
 		{
 			if(auto network = waiting->connection->getConnection())
 				network->close();
@@ -254,22 +254,22 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 			connection->close();
 			return true;
 		}
-		for(const PlayerColor & seat : rejoinSeats.at(shown))
-			if(gh && gh->gameState().getBattle(seat))
-			{
-				// a battle opened while the player was deciding: the same one-line answer as before the offer
-				LobbyShowMessage why;
-				why.message.appendRawString("Your seat is in a battle that is still going on. You will be let back in when it ends.");
-				candidate->sendPack(why);
-				PendingRejoin again;
-				again.connection = candidate;
-				again.since = std::chrono::steady_clock::now();
-				again.secret = shown;
-				again.request = kept;
-				again.waitsForBattle = true;
-				pendingRejoin.push_back(again);
-				return true;
-			}
+		if(anyBattleRunning())
+		{
+			// a battle opened while the player was deciding: the same one-line answer as before the offer (S619: any battle, not only the seat's)
+			LobbyShowMessage why;
+			why.message.appendRawString(rejoinSeatInBattle(shown) ? "Your seat is in a battle that is still going on. You will be let back in when it ends."
+				: "A battle is going on in the game. You will be let back in when it ends.");
+			candidate->sendPack(why);
+			PendingRejoin again;
+			again.connection = candidate;
+			again.since = std::chrono::steady_clock::now();
+			again.secret = shown;
+			again.request = kept;
+			again.waitsForBattle = true;
+			pendingRejoin.push_back(again);
+			return true;
+		}
 		rejoinConnected(candidate, *kept, shown);
 		return true;
 	}
@@ -282,13 +282,16 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	}
 	// DMB (R12, October 31st: a client that came back with its battle open got no battle window, only a black screen): a seat that is in a battle cannot come back
 	// until the battle ends. The seat stays kept for its secret, the player is told why in one line, and the connection waits (closed by the 20 second purge)
-	for(const PlayerColor & seat : rejoinSeats.at(shown))
+	// S619 (K, November 28th: "new crash on attempted rejoin"): any battle, not only the seat's. The game state the client is sent carries no battle
+	// (CGameState::serialize has no currentBattles), so a client let back in while another player's battle was ending crashed on that battle's
+	// BattleResultsApplied (restorePreBattleState found no battle). It waits for every battle to end
+	if(anyBattleRunning())
 	{
-		if(!gh || !gh->gameState().getBattle(seat))
-			continue;
-		logNetwork->info("Connection that wanted to come back was told to wait: seat %s is in a battle", seat.toString());
+		logNetwork->info("Connection that wanted to come back was told to wait: %d battle(s) going on, its own seat in one: %d",
+			static_cast<int>(gh->gameState().currentBattles.size()), rejoinSeatInBattle(shown));
 		LobbyShowMessage why;
-		why.message.appendRawString("Your seat is in a battle that is still going on. You will be let back in when it ends.");
+		why.message.appendRawString(rejoinSeatInBattle(shown) ? "Your seat is in a battle that is still going on. You will be let back in when it ends."
+			: "A battle is going on in the game. You will be let back in when it ends.");
 		candidate->sendPack(why);
 		// S236 (OmniAI Dev's case 2, November 15th: the player stayed out after the battle): the connection waits with its secret and request until the
 		// battle ends (battleEnded), then is offered its seats as below; before, it kept neither and was closed by the 20 second purge
@@ -321,17 +324,57 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	return true;
 }
 
+bool CVCMIServer::anyBattleRunning() const
+{
+	return gh && !gh->gameState().currentBattles.empty();
+}
+
+bool CVCMIServer::rejoinSeatInBattle(const std::string & secret) const
+{
+	if(!gh || !vstd::contains(rejoinSeats, secret))
+		return false;
+	for(const PlayerColor & seat : rejoinSeats.at(secret))
+		if(gh->gameState().getBattle(seat))
+			return true;
+	return false;
+}
+
 void CVCMIServer::battleEnded()
 {
-	// S236: a player who came back while the seat's battle went on (the stand-in played it, S239) is offered the seats now, as the normal path does
+	// S236: a player who came back while the seat's battle went on (the stand-in played it, S239) is offered the seats now, as the normal path does.
+	// S619: only when no battle is left anywhere, since the state the client will be sent carries none
+	if(anyBattleRunning())
+	{
+		logNetwork->info("A battle has ended and %d more are going on: whoever waits to come back or to be let in keeps waiting (S619)",
+			static_cast<int>(gh->gameState().currentBattles.size()));
+		return;
+	}
+	// S619: a new player the host let in while a battle went on is let in now, through the host's own answer
+	std::vector<uint32_t> letIn;
+	for(const auto & waiting : pendingRejoin)
+		if(waiting.joiner && waiting.letInAfterBattle)
+			letIn.push_back(waiting.requestId);
+	if(!letIn.empty())
+	{
+		std::shared_ptr<GameConnection> host;
+		for(const auto & each : activeConnections)
+			if(each->connectionID == hostClientId)
+				host = each;
+		for(const uint32_t requestId : letIn)
+		{
+			logNetwork->info("No battle is left: the new player of request %d, let in by the host during a battle, comes in now (S619)", requestId);
+			if(host)
+			{
+				JoinRequestAnswer yes;
+				yes.requestId = requestId;
+				yes.accept = true;
+				answerJoin(host, yes);
+			}
+		}
+	}
 	for(auto & waiting : pendingRejoin)
 	{
 		if(!waiting.waitsForBattle || !waiting.request || !rejoinOpen() || !vstd::contains(rejoinSeats, waiting.secret))
-			continue;
-		bool stillFighting = false;
-		for(const PlayerColor & seat : rejoinSeats.at(waiting.secret))
-			stillFighting = stillFighting || (gh && gh->gameState().getBattle(seat));
-		if(stillFighting)
 			continue;
 		RejoinOffer offer;
 		for(const PlayerColor & seat : rejoinSeats.at(waiting.secret))
@@ -386,6 +429,31 @@ void CVCMIServer::answerJoin(const std::shared_ptr<GameConnection> & host, const
 		}
 		if(auto network = c->getConnection())
 			network->close();
+		return;
+	}
+	// S619: the game state the new player is sent carries no battle, so while one is going on the player waits and is let in when none is left
+	// (battleEnded calls this again with the host's yes)
+	if(anyBattleRunning())
+	{
+		logNetwork->info("The host let the new player of request %d in while %d battle(s) are going on: it comes in when they end (S619)",
+			answer.requestId, static_cast<int>(gh->gameState().currentBattles.size()));
+		try
+		{
+			LobbyShowMessage wait;
+			wait.message.appendRawString("The host let you in. A battle is going on in the game: you will come in when it ends.");
+			c->sendPack(wait);
+		}
+		catch(const std::exception &)
+		{
+		}
+		PendingRejoin again;
+		again.connection = c;
+		again.since = std::chrono::steady_clock::now();
+		again.request = request;
+		again.joiner = true;
+		again.requestId = answer.requestId;
+		again.letInAfterBattle = true;
+		pendingRejoin.push_back(again);
 		return;
 	}
 	// let in as a spectator: what a returning guest is sent, with no seat

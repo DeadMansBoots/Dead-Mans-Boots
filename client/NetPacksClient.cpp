@@ -830,7 +830,7 @@ public:
 		if(!colour.empty())
 			colour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(colour[0])));
 		const std::string message = (name.empty() ? colour : name + " (" + colour + ")") + " lost the connection.\n\n"
-			"Wait for them to come back, or let the computer play their seat until they do. To choose again later, type !waiting in the chat.";
+			"Wait for them to come back, or let the computer play their seat until they do.\nTo choose again later, type !waiting in the chat.";
 		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 110), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
 		// DMB's own buttons, as AI Settings' and Seat Settings' are (K, S381, S382, S445: the grain on every DMB metal button): the generated plate
 		// (AssetGenerator's RanShowButtonSmall, 32 pixels tall) with its words engraved at 14-pixel capitals

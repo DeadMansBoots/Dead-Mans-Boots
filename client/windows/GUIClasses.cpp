@@ -1631,7 +1631,8 @@ CThievesGuildWindow::CThievesGuildWindow(const CGObjectInstance * _owner):
 				int rowStartY = ypos + (j ? 4 : 0);
 
 				for(size_t i=0; i < rowLength[j]; i++)
-					cells.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("itgflags"), players[i + j*4].getNum(), 0, rowStartX + (int)i*12, rowStartY));
+					// DMB (S629, K, November 29th: "thieves guild needs persistence help for changed seat colors"): the seat's picked colour
+					cells.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("itgflags"), DmbSeatColours::shown(players[i + j*4]).getNum(), 0, rowStartX + (int)i*12, rowStartY));
 			}
 		}
 	}
@@ -1642,7 +1643,7 @@ CThievesGuildWindow::CThievesGuildWindow(const CGObjectInstance * _owner):
 	int counter = 0;
 	for(auto & iter : tgi.colorToBestHero)
 	{
-		banners.push_back(std::make_shared<CPicture>(ImagePath::builtin(colorToBox[iter.first.getNum()]), 253 + 66 * counter, 334));
+		banners.push_back(std::make_shared<CPicture>(ImagePath::builtin(colorToBox[DmbSeatColours::shown(iter.first).getNum()]), 253 + 66 * counter, 334)); // S629
 		if(iter.second.portraitSource.isValid())
 		{
 			bestHeroes.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("PortraitsSmall"), iter.second.getIconIndex(), 0, 260 + 66 * counter, 360));

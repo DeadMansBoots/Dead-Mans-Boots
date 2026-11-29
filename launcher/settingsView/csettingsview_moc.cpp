@@ -1205,7 +1205,8 @@ void CSettingsView::fillMenuBackgrounds()
 	const QSignalBlocker quiet(menuBackgroundCombo);
 	menuBackgroundCombo->clear();
 	menuBackgroundCombo->addItem(tr("Random"), QString("random"));
-	menuBackgroundCombo->addItem(tr("As the active mods set it"), QString("default"));
+	// S621 (K, November 29th: "Yeah, probably just default. but the actual default setting for DMB should be random and random")
+	menuBackgroundCombo->addItem(tr("Default"), QString("default"));
 	for(const auto & era : MenuBackgrounds::eras())
 		if(!era.sprites.empty()) // a release is a choice with buttons that go with its picture, as the game's pool has it
 			menuBackgroundCombo->addItem(tr(era.title.c_str()), QString::fromStdString(era.id));
@@ -1231,7 +1232,7 @@ void CSettingsView::fillLoadingScreens()
 	const QSignalBlocker quiet(loadingScreenCombo);
 	loadingScreenCombo->clear();
 	loadingScreenCombo->addItem(tr("Random"), QString("random"));
-	loadingScreenCombo->addItem(tr("The game's own"), QString("default"));
+	loadingScreenCombo->addItem(tr("Default"), QString("default")); // S621, as the main menu's list
 	for(const auto & file : MenuBackgrounds::loadingScreens()) // a picture dropped into the LoadingScreens folder
 		loadingScreenCombo->addItem(QString::fromStdString(file.title), QString::fromStdString(file.id));
 	// a picture that is no longer in the folder stays as the setting says until it is changed

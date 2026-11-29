@@ -713,7 +713,7 @@ CFlagBox::CFlagBoxTooltipBox::CFlagBoxTooltipBox()
 	{
 		if(SEL->getPlayerInfo(j).canHumanPlay || SEL->getPlayerInfo(j).canComputerPlay)
 		{
-			teams[SEL->getPlayerInfo(j).team].insert(j);
+			teams[GAME->server().getPlayerTeamId(j).getNum()].insert(j); // DMB (S626): the seat's picked team, as the game uses
 		}
 	}
 
@@ -727,7 +727,7 @@ CFlagBox::CFlagBoxTooltipBox::CFlagBoxTooltipBox()
 		int curx = 128 - 9 * team.size();
 		for(const auto & player : team)
 		{
-			iconsFlags.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS.DEF"), player, 0, curx, 75 + 50 * curIdx));
+			iconsFlags.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS.DEF"), DmbSeatColours::shown(player).getNum(), 0, curx, 75 + 50 * curIdx)); // S626: the picked colour
 			curx += 18;
 		}
 		++curIdx;

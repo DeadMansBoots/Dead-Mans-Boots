@@ -253,10 +253,22 @@ PlayerInfo & LobbyInfo::getPlayerInfo(PlayerColor color)
 
 TeamID LobbyInfo::getPlayerTeamId(const PlayerColor & color)
 {
-	if(color.isValidPlayer())
-		return getPlayerInfo(color).team;
-	else
+	if(!color.isValidPlayer())
 		return TeamID::NO_TEAM;
+	// DMB (S626, S628, K, November 29th: "the right-side (chat hidden) view of the teams showed red green and orange on one team ... but red purple and pink
+	// are actually on a team"): the team the host picked for the seat (the Team dropdown, handicap "team", 1 to 8) is the team the game uses
+	// (CGameState::initPlayerStates); the lobby read the map's team here, so its views disagreed with the game
+	if(si)
+	{
+		const auto seat = si->playerInfos.find(color);
+		if(seat != si->playerInfos.end())
+		{
+			const int chosen = seat->second.handicap.seatValue("team", 0);
+			if(chosen >= 1 && chosen <= PlayerColor::PLAYER_LIMIT_I)
+				return TeamID(chosen - 1);
+		}
+	}
+	return getPlayerInfo(color).team;
 }
 
 BattleOnlyModeStartInfo::BattleOnlyModeStartInfo()

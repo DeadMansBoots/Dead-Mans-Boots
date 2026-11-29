@@ -38,6 +38,8 @@ public:
 	virtual bool seatHandedBackFrom(const PlayerColor & player, GameConnectionID connectionID) const { return false; }
 	/// DMB (S236): a battle has ended; a player who waits to come back to a seat that was in it is offered the seat
 	virtual void battleEnded() {}
+	/// DMB (S611): the host's !waiting asks again about every seat that waits for a player who dropped
+	virtual void askAboutDroppedSeats() {}
 	virtual bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const = 0;
 	virtual void applyPack(CPackForClient & pack) = 0;
 	virtual void sendPack(CPackForClient & pack, GameConnectionID connectionID) = 0;

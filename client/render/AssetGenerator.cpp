@@ -210,7 +210,8 @@ void AssetGenerator::initialize()
 		animationFiles[AnimationPath::builtin("SPRITES/" + name)] = createPlateButton(name, "SCNRBEG", width, 22);
 	}
 	// S319 (K, November 17th: "the gold buttons are WAYYYYY TOO BIG"): the same gold bar as tall as the check mark button beside it (32)
-	for(int width : {280, 250})
+	// S611: 340, the host's question when a player drops ("LET THE COMPUTER PLAY" in the engraved capitals needs about 300)
+	for(int width : {340, 280, 250})
 	{
 		const std::string name = "RanShowButtonSmall" + std::to_string(width);
 		animationFiles[AnimationPath::builtin("SPRITES/" + name)] = createPlateButton(name, "SCNRBEG", width, 22, 32);

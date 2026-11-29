@@ -97,6 +97,39 @@ struct DLL_LINKAGE AiTakeOver : public CPackForClient
 	}
 };
 
+/// DMB (S611, K, November 28th: "The host needs to be prompted"): a human's connection dropped in a running game; the host chooses whether the seat waits
+/// for the player or the computer plays it (server to the host's client). back = the player came back or the computer took the seat: close the question
+struct DLL_LINKAGE SeatDropped : public CPackForClient
+{
+	PlayerColor player;
+	std::string name;
+	bool back = false;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & player;
+		h & name;
+		h & back;
+	}
+};
+
+/// DMB (S611): the host's answer for a dropped seat (client to server): computerPlays = the computer plays it until the player comes back; otherwise it waits
+struct DLL_LINKAGE SeatDroppedAnswer : public CLobbyPackToServer
+{
+	PlayerColor player;
+	bool computerPlays = false;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & player;
+		h & computerPlays;
+	}
+};
+
 /// DMB hot join: a new player connected to the running game; the host is asked (server to the host's client)
 struct DLL_LINKAGE JoinRequestNotice : public CPackForClient
 {

@@ -85,6 +85,16 @@ void PlayerBack::visitTyped(ICPackVisitor & visitor)
 	visitor.visitPlayerBack(*this);
 }
 
+void SeatDropped::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitSeatDropped(*this);
+}
+
+void SeatDroppedAnswer::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitSeatDroppedAnswer(*this);
+}
+
 void JoinRequestNotice::visitTyped(ICPackVisitor & visitor)
 {
 	visitor.visitJoinRequestNotice(*this);

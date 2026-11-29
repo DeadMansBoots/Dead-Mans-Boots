@@ -570,6 +570,14 @@ void CVCMIServer::rejoinConnected(const std::shared_ptr<GameConnection> & c, con
 		sendPack(letGo, hostClientId);
 		seatsHandedBack.insert(seats[i]);
 		gh->onPlayerRejoined(seats[i]);
+		// S611: a seat that waited for its player has them back; the host's question about it closes
+		if(droppedSeats.erase(seats[i]))
+		{
+			SeatDropped back;
+			back.player = seats[i];
+			back.back = true;
+			sendPack(back, hostClientId);
+		}
 	}
 	logNetwork->info("Connection %d came back to a running game and took %d seat(s)", static_cast<int>(c->connectionID), static_cast<int>(seats.size()));
 
@@ -628,6 +636,11 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 	if(const auto * answer = dynamic_cast<const JoinRequestAnswer *>(pack.get()))
 	{
 		answerJoin(c, *answer);
+		return;
+	}
+	if(const auto * seatAnswer = dynamic_cast<const SeatDroppedAnswer *>(pack.get()))
+	{
+		answerSeatDropped(c, *seatAnswer);
 		return;
 	}
 	if(const auto * policy = dynamic_cast<const JoinPolicy *>(pack.get()))
@@ -1200,12 +1213,15 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 	vstd::erase(activeConnections, connection);
 
 	std::vector<PlayerConnectionID> disconnectedPlayerIds;
+	std::string leaverName; // S611: named in the host's question
 	for(const auto & playerEntry : playerNames)
 	{
 		if(playerEntry.second.connection != connection->connectionID)
 			continue;
 
 		disconnectedPlayerIds.push_back(playerEntry.first);
+		if(leaverName.empty())
+			leaverName = playerEntry.second.name;
 		logNetwork->info("Player disconnected from lobby: name='%s', connectionId=%d", playerEntry.second.name, static_cast<int>(connection->connectionID));
 		MetaString disconnectMessage;
 		disconnectMessage.appendTextID("vcmi.lobby.system.playerDisconnected");
@@ -1247,14 +1263,71 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 			const auto * state = gh->gameInfo().getPlayerState(seat, false);
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
-			AiTakeOver takeOver;
-			takeOver.player = seat;
-			takeOver.take = true;
-			logNetwork->info("Seat %s has no player: the host's AI takes it over", seat.toString());
-			gh->onPlayerRejoined(seat); // its interface will say it is ready, and be given the turn if it is the seat's
-			seatsHandedBack.erase(seat);
-			sendPack(takeOver, hostClientId);
+			// S611 (K, November 28th: "BUT THE AI PLAYED A TURN FOR EACH OF US AND NOW WE HAVE TO RESTART ANYWAY", then "The host needs to be prompted"):
+			// the computer no longer takes the seat at once. The seat waits with no player, as in stock 1.7.5, and the host is asked: wait for the
+			// player, or let the computer play it (S013's takeover). Nothing decides for the host; the question comes again with !waiting
+			droppedSeats[seat] = leaverName;
+			SeatDropped ask;
+			ask.player = seat;
+			ask.name = leaverName;
+			logNetwork->info("S611: seat %s ('%s') has no player: the host is asked whether it waits or the computer plays it", seat.toString(), leaverName);
+			sendPack(ask, hostClientId);
 		}
+	}
+}
+
+void CVCMIServer::computerTakesSeat(const PlayerColor & seat)
+{
+	AiTakeOver takeOver;
+	takeOver.player = seat;
+	takeOver.take = true;
+	logNetwork->info("Seat %s has no player: the host's AI takes it over", seat.toString());
+	gh->onPlayerRejoined(seat); // its interface will say it is ready, and be given the turn if it is the seat's
+	seatsHandedBack.erase(seat);
+	sendPack(takeOver, hostClientId);
+}
+
+void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host, const SeatDroppedAnswer & answer)
+{
+	if(!isClientHost(host->connectionID) || !gh || getState() != EServerState::GAMEPLAY)
+		return;
+	const auto waiting = droppedSeats.find(answer.player);
+	if(waiting == droppedSeats.end())
+	{
+		logNetwork->info("S611: the host answered for seat %s, which no longer waits", answer.player.toString());
+		return;
+	}
+	if(!answer.computerPlays)
+	{
+		logNetwork->info("S611: the host chose to wait for seat %s ('%s')", answer.player.toString(), waiting->second);
+		return;
+	}
+	droppedSeats.erase(waiting);
+	const auto * state = gh->gameInfo().getPlayerState(answer.player, false);
+	if(!si->playerInfos[answer.player].connectedPlayerIDs.empty() || !state || state->status != EPlayerStatus::INGAME)
+		return; // the player came back, or the seat is out of the game
+	logNetwork->info("S611: the host lets the computer play seat %s", answer.player.toString());
+	computerTakesSeat(answer.player);
+	SeatDropped done;
+	done.player = answer.player;
+	done.back = true;
+	sendPack(done, hostClientId);
+}
+
+void CVCMIServer::askAboutDroppedSeats()
+{
+	if(droppedSeats.empty())
+	{
+		announceTxt(MetaString::createFromRawString("No seat is waiting for a player who dropped."));
+		return;
+	}
+	for(const auto & [seat, name] : droppedSeats)
+	{
+		SeatDropped ask;
+		ask.player = seat;
+		ask.name = name;
+		logNetwork->info("S611: the host asked to be asked again about seat %s", seat.toString());
+		sendPack(ask, hostClientId);
 	}
 }
 

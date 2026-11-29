@@ -25,6 +25,9 @@
 #include "GameInstance.h"
 #include "gui/WindowHandler.h"
 #include "widgets/MiscWidgets.h"
+#include "widgets/Buttons.h"
+#include "widgets/Images.h"
+#include "windows/CWindowObject.h"
 #include "CMT.h"
 #include "GameChatHandler.h"
 #include "CServerHandler.h"
@@ -789,6 +792,76 @@ void ApplyClientNetPackVisitor::visitAiTakeOver(AiTakeOver & pack)
 		cl.takeOverByAI(pack.player);
 	else
 		cl.releaseAI(pack.player);
+}
+
+namespace
+{
+/// DMB (S611, K, November 28th: "The host needs to be prompted"): a human's connection dropped; the host chooses whether the seat waits for them or the computer
+/// plays it. Either button closes the window (the host is never held in it); "!waiting" in the chat brings the question back while the seat still waits
+class SeatDroppedWindow : public CWindowObject
+{
+	std::shared_ptr<FilledTexturePlayerColored> background;
+	std::shared_ptr<CTextBox> text;
+	std::shared_ptr<CButton> waitButton;
+	std::shared_ptr<CButton> computerButton;
+
+	void answer(bool computerPlays)
+	{
+		SeatDroppedAnswer reply;
+		reply.player = seat;
+		reply.computerPlays = computerPlays;
+		logNetwork->info("S611: the host chose %s for seat %s", computerPlays ? "Let The Computer Play" : "Wait For Them", seat.toString());
+		GAME->server().sendLobbyPack(reply);
+		close();
+	}
+
+public:
+	const PlayerColor seat;
+
+	SeatDroppedWindow(PlayerColor seat, const std::string & name)
+		: CWindowObject(BORDERED)
+		, seat(seat)
+	{
+		OBJECT_CONSTRUCTION;
+		pos.w = 740;
+		pos.h = 200;
+		background = std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, pos.w, pos.h));
+		std::string colour = seat.toString();
+		if(!colour.empty())
+			colour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(colour[0])));
+		const std::string message = (name.empty() ? colour : name + " (" + colour + ")") + " lost the connection.\n\n"
+			"Wait for them to come back, or let the computer play their seat until they do. To choose again later, type !waiting in the chat.";
+		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 110), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
+		// DMB's own buttons, as AI Settings' and Seat Settings' are (K, S381, S382, S445: the grain on every DMB metal button): the generated plate
+		// (AssetGenerator's RanShowButtonSmall, 32 pixels tall) with its words engraved at 14-pixel capitals
+		const auto plateButton = [](const Point & at, const std::string & words, const std::function<void()> & onClick)
+		{
+			auto button = std::make_shared<CButton>(at, AnimationPath::builtin("SPRITES/RanShowButtonSmall340"), CButton::tooltip(), onClick);
+			auto lettering = std::make_shared<CEngravedLabel>(0, 0, FONT_BIG, ETextAlignment::CENTER, words);
+			lettering->setLetteringCapitals(14);
+			button->setOverlay(lettering);
+			return button;
+		};
+		waitButton = plateButton(Point(20, 148), "Wait For Them", [this]() { answer(false); });
+		computerButton = plateButton(Point(380, 148), "Let The Computer Play", [this]() { answer(true); });
+		center();
+	}
+};
+}
+
+void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
+{
+	// only the host is asked
+	if(!GAME->server().isHost() || !ENGINE)
+		return;
+	// a question already open for the seat goes: it is asked again (!waiting), or the player came back, or the computer took the seat
+	for(const auto & window : ENGINE->windows().findWindows<SeatDroppedWindow>())
+		if(window->seat == pack.player)
+			window->close();
+	if(pack.back)
+		return;
+	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
+	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name);
 }
 
 void ApplyClientNetPackVisitor::visitJoinRequestNotice(JoinRequestNotice & pack)

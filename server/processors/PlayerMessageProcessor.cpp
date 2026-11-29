@@ -366,6 +366,9 @@ void PlayerMessageProcessor::handleCommand(PlayerColor player, const std::string
 		commandCheaters(player, words);
 	if(words[0] == "!statistic")
 		commandStatistic(player, words);
+	// DMB (S611): the host is asked again about every seat that waits for a player who dropped, so "Wait For Them" can be changed
+	if(words[0] == "!waiting" && gameHandler->gameServer().isPlayerHost(player))
+		gameHandler->gameServer().askAboutDroppedSeats();
 }
 
 void PlayerMessageProcessor::cheatGiveSpells(PlayerColor player, const CGHeroInstance * hero)

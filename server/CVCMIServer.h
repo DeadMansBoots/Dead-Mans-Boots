@@ -24,6 +24,7 @@ struct CPackForLobby;
 struct LobbyGuiAction;
 struct LobbyClientConnected;
 struct JoinRequestAnswer;
+struct SeatDroppedAnswer;
 struct AssignSeat;
 struct JoinPolicy;
 
@@ -102,6 +103,14 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	std::optional<bool> joinPolicy;
 	std::optional<bool> rejoinPolicy;
 	void answerJoin(const std::shared_ptr<GameConnection> & host, const JoinRequestAnswer & answer);
+	/// S611: seats whose player dropped and that wait for the host's choice or for the player (the name the player had)
+	std::map<PlayerColor, std::string> droppedSeats;
+	void answerSeatDropped(const std::shared_ptr<GameConnection> & host, const SeatDroppedAnswer & answer);
+	void computerTakesSeat(const PlayerColor & seat);
+public:
+	/// S611: the host's !waiting: the question about every seat that waits is asked again
+	void askAboutDroppedSeats() override;
+private:
 	void assignSeat(const std::shared_ptr<GameConnection> & host, const AssignSeat & assign);
 	std::map<GameConnectionID, std::string> connectionSecrets;
 	std::map<std::string, std::vector<PlayerColor>> rejoinSeats;

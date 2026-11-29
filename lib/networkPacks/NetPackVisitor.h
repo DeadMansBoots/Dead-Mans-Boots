@@ -199,6 +199,8 @@ public:
 	virtual void visitRejoinOffer(RejoinOffer & pack) {}
 	virtual void visitAiTakeOver(AiTakeOver & pack) {}
 	virtual void visitJoinRequestNotice(JoinRequestNotice & pack) {}
+	virtual void visitSeatDropped(SeatDropped & pack) {}
+	virtual void visitSeatDroppedAnswer(SeatDroppedAnswer & pack) {}
 	virtual void visitJoinRequestAnswer(JoinRequestAnswer & pack) {}
 	virtual void visitJoinAdmitted(JoinAdmitted & pack) {}
 	virtual void visitAssignSeat(AssignSeat & pack) {}

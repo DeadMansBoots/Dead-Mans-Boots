@@ -210,9 +210,11 @@
 					"enum" : [ "gold", "red", "blue", "tan", "green", "orange", "purple", "teal", "pink", "silver", "black" ],
 					"default" : "gold"
 				},
+				// DMB (S604, K November 28th: "need to set the default for the main menu and load screens to random not "the games own""): random,
+				// as mainMenuBackground already is (stock 1.7.5 has no such setting; 3866c4ea2 had set it to the game's own)
 				"loadingScreen" : {
 					"type" : "string",
-					"default" : "default"
+					"default" : "random"
 				},
 				"language" : {
 					"type" : "string",

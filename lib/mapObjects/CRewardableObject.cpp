@@ -16,6 +16,7 @@
 #include "../CCreatureHandler.h"
 #include "../GameLibrary.h"
 #include "../CBonusTypeHandler.h"
+#include "../CSkillHandler.h"
 #include "../callback/GameRandomizer.h"
 #include "../entities/artifact/CArtifact.h"
 #include "../spells/CSpellHandler.h"
@@ -618,6 +619,40 @@ bool limiterWords(const Rewardable::Limiter & limiter, std::vector<std::string> 
 	return true;
 }
 
+/// S609: a reward limiter that is a choice of hero levels, each lowered by one secondary skill (the Library of Enlightenment: level 10, or 8, 6 and 4
+/// with Basic, Advanced and Expert Diplomacy), in words; false when the limiter is anything else
+bool levelChoiceWords(const Rewardable::Limiter & limiter, std::vector<std::string> & out)
+{
+	if(limiter.anyOf.empty() || !limiter.allOf.empty() || !limiter.noneOf.empty() || limiter.heroLevel > 0 || !limiter.secondary.empty())
+		return false;
+	int plain = -1;
+	std::vector<std::string> lowered;
+	for(const auto & branch : limiter.anyOf)
+	{
+		if(!branch || branch->heroLevel <= 0 || branch->secondary.size() > 1)
+			return false;
+		Rewardable::Limiter rest = *branch;
+		rest.heroLevel = 0;
+		rest.secondary.clear();
+		std::vector<std::string> other;
+		if(!limiterWords(rest, other) || !other.empty())
+			return false;
+		if(branch->secondary.empty())
+			plain = branch->heroLevel;
+		else
+		{
+			const auto & [skill, level] = *branch->secondary.begin();
+			if(level < 1 || level > 3)
+				return false;
+			lowered.push_back(std::to_string(branch->heroLevel) + " with " + LIBRARY->generaltexth->levels[level - 1] + " " + skill.toEntity(LIBRARY)->getNameTranslated());
+		}
+	}
+	if(plain < 0)
+		return false;
+	out.push_back("hero level " + std::to_string(plain) + " or higher" + (lowered.empty() ? std::string() : " (" + joinWords(lowered) + ")"));
+	return true;
+}
+
 /// the costs of a prize; a cost the object's own description already states (the School of Magic's "1000 gold") is left out, so the price is said once
 std::string costText(const PrizeSummary & prize, const std::string & description)
 {
@@ -717,6 +752,30 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 			removesItself = true;
 	if(removesItself)
 		kind = "It disappears once taken.";
+	// S609 (K, November 28th: "library of enlightenment doesn't say you have to be level 10 first in the right-click description"): when every prize
+	// needs a hero level the visit rule above does not say (the Library is once per hero, and only from level 10), the level is said after it
+	if(configuration.visitMode != Rewardable::VISIT_LIMITER)
+	{
+		std::vector<std::string> needs;
+		bool restricted = false;
+		for(const auto & info : configuration.info)
+		{
+			if(info.visitType != Rewardable::EEventType::EVENT_FIRST_VISIT)
+				continue;
+			std::vector<std::string> mine;
+			if(!levelChoiceWords(info.limiter, mine))
+			{
+				restricted = false;
+				break;
+			}
+			restricted = true;
+			for(const auto & need : mine)
+				if(!vstd::contains(needs, need))
+					needs.push_back(need);
+		}
+		if(restricted && !needs.empty())
+			kind += " A hero needs " + joinWords(needs) + ".";
+	}
 	std::string text = "\n\n" + std::string(guarded ? "Guarded: win the fight to claim it. " : "") + kind;
 
 	if(hidden)
@@ -750,10 +809,14 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		// entry"), the Gives line is left out, as costText leaves out a price the description states
 		const std::string description = getDescriptionMessage(player, hero);
 		const bool alreadySaid = !parts.empty() && std::all_of(parts.begin(), parts.end(), [&description](const std::string & part) { return statedIn(part, description); });
-		const std::string gives = alreadySaid ? std::string() : joinWords(parts, alternatives ? "or" : "and");
+		// S615 (K, November 28th: "extremely long descriptions for randomized drops list should instead give a summary that says "gives a wide range of
+		// random benefits" or something generic like that instead of giving a list of anything and everything someone might get"): a rolled prize with
+		// more than three possibilities is summed up; a short list (gold or an artifact) still says what it is
+		const bool randomSummary = configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives && parts.size() > 3;
+		const std::string gives = alreadySaid ? std::string() : randomSummary ? std::string("one of a wide range of random benefits") : joinWords(parts, alternatives ? "or" : "and");
 		if(!gives.empty())
 			text += std::string("\n") + (guarded ? "Prize: " : "Gives: ") + (configuration.selectMode == Rewardable::SELECT_PLAYER && alternatives ? "your pick of "
-				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives ? "one of " : "") + gives;
+				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives && !randomSummary ? "one of " : "") + gives;
 		if(configuration.selectMode == Rewardable::SELECT_FIRST && firstVisitRewards > 1)
 		{
 			// a reward that needs a later day is checked first (a water wheel gives more after the first week)

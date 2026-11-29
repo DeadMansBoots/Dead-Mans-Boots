@@ -1565,18 +1565,23 @@ void CVCMIServer::setPlayer(PlayerColor clickedColor)
 		}
 		if(newPlayer == PlayerConnectionID::PLAYER_AI)
 			newPlayer = getIdOfFirstUnallocatedPlayer();
-		if(newPlayer == PlayerConnectionID::PLAYER_AI) //no "free" player -> get just first one
-			newPlayer = playerNames.begin()->first;
+		// DMB (S606, K, November 28th: "when a host is moving players, players that are already seated should not be moved. right now it is almost
+		// impossible to move players to the right size"): stock takes the first player here when nobody is free, pulling that player out of a seat;
+		// with nobody free the seat stays the computer's
 	}
 	else //human clicked -> take next
 	{
+		// S606: the next player who has no seat; a player seated elsewhere is passed over (stock takes the next one, seated or not, and moves it)
 		auto i = playerNames.find(clickedNameID); //clicked one
-		i++; //player AFTER clicked one
-
-		if(i != playerNames.end())
-			newPlayer = i->first;
-		else
-			newPlayer = PlayerConnectionID::PLAYER_AI; //AI if we scrolled through all players
+		newPlayer = PlayerConnectionID::PLAYER_AI; //AI if no player after the clicked one is free
+		for(i++; i != playerNames.end(); i++)
+		{
+			if(!si->getPlayersSettings(i->first))
+			{
+				newPlayer = i->first;
+				break;
+			}
+		}
 	}
 
 	setPlayerConnectedId(clicked, newPlayer); //put player

@@ -20,6 +20,7 @@
 #include "../../CPlayerInterface.h"
 
 #include "../../../lib/GameLibrary.h"
+#include "../../../lib/DmbSeatColours.h"
 #include "../../../lib/callback/CCallback.h"
 #include "../../../lib/entities/artifact/CArtHandler.h"
 #include "../../../lib/texts/CGeneralTextHandler.h"
@@ -138,8 +139,11 @@ int CTradeableItem::getIndex()
 	switch(type)
 	{
 	case EType::RESOURCE:
-	case EType::PLAYER:
 		return id;
+	case EType::PLAYER:
+		// DMB (S630, K, November 29th: "market, trade, etc color menus are all screwed up as well"): the banner of the colour the seat is drawn
+		// in; the item's id stays the seat, which is who the resources go to
+		return DmbSeatColours::shown(PlayerColor(id)).getNum();
 	case EType::ARTIFACT_TYPE:
 	case EType::ARTIFACT:
 		return LIBRARY->artifacts()->getByIndex(id)->getIconIndex();
@@ -180,7 +184,7 @@ void CTradeableItem::hover(bool on)
 		ENGINE->statusbar()->write(GameResID(id).toResource()->getNameTranslated());
 		break;
 	case EType::PLAYER:
-		ENGINE->statusbar()->write(LIBRARY->generaltexth->capColors[id]);
+		ENGINE->statusbar()->write(LIBRARY->generaltexth->capColors[DmbSeatColours::shown(PlayerColor(id)).getNum()]); // DMB (S630)
 		break;
 	}
 }
@@ -349,7 +353,7 @@ PlayersPanel::PlayersPanel(const CTradeableItem::ClickPressedFunctor & clickPres
 		slot = std::make_shared<CTradeableItem>(Rect(slotsPos[slotNum], slotDimension), EType::PLAYER, players[slotNum].num, slotNum);
 		slot->clickPressedCallback = clickPressedCallback;
 		slot->setSelectionWidth(selectionWidth);
-		slot->subtitle->setText(LIBRARY->generaltexth->capColors[players[slotNum].num]);
+		slot->subtitle->setText(LIBRARY->generaltexth->capColors[DmbSeatColours::shown(players[slotNum]).getNum()]); // DMB (S630)
 		slotNum++;
 	}
 	showcaseSlot = std::make_shared<CTradeableItem>(Rect(selectedPos, slotDimension), EType::PLAYER, 0, 0);

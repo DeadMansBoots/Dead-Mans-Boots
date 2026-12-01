@@ -23,6 +23,7 @@
 #include "../render/CanvasImage.h"
 
 #include "../../lib/constants/EntityIdentifiers.h"
+#include "../../lib/DmbSeatColours.h"
 
 #include <SDL_surface.h>
 
@@ -463,7 +464,9 @@ std::shared_ptr<const ISharedImage> ScalableImageShared::loadOrGenerateImage(EIm
 	loadingLocator.defGroup = locator.defGroup;
 	loadingLocator.layer = mode;
 	loadingLocator.scalingFactor = scalingFactor;
-	loadingLocator.playerColored = color;
+	// DMB (S630): a ready-made player-coloured file is looked up by the colour the seat is drawn in (the palette path, Graphics::setPlayerPalette,
+	// already maps the seat; `color` itself stays the seat, the cache's key)
+	loadingLocator.playerColored = DmbSeatColours::shown(color);
 
 	// best case - requested image is already available in filesystem
 	auto loadedFullMatchImage = ENGINE->renderHandler().loadScaledImage(loadingLocator);

@@ -34,6 +34,7 @@
 #include "../../lib/texts/CGeneralTextHandler.h"
 #include "../../lib/texts/TextOperations.h"
 #include "../../lib/GameLibrary.h"
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/IGameSettings.h"
 
 #include <vstd/DateUtils.h>
@@ -415,7 +416,7 @@ void OverviewPanel::update(int to)
 		for(int x = 0; x < PlayerColor::PLAYER_LIMIT_I + 1; x++)
 		{
 			if(y == to && x < PlayerColor::PLAYER_LIMIT_I)
-				content.emplace_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS"), x, 0, 180 + x * fieldSize.x, 35));
+				content.emplace_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS"), DmbSeatColours::shown(PlayerColor(x)).getNum(), 0, 180 + x * fieldSize.x, 35)); // DMB (S630): the seat's picked colour
 			int xStart = (x + (x == 0 ? 0 : 1)) * fieldSize.x + (x == 0 ? fieldSize.x : (fieldSize.x / 2));
 			int yStart = Y_OFFS + (y + 1 - to) * fieldSize.y + (fieldSize.y / 2);
 			PlayerColor tmpColor(x - 1);

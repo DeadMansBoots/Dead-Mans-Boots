@@ -25,6 +25,7 @@
 #include "../../../lib/mapObjects/IMarket.h"
 #include "../../../lib/texts/MetaString.h"
 #include "../../../lib/GameLibrary.h"
+#include "../../../lib/DmbSeatColours.h"
 
 namespace
 {
@@ -151,7 +152,10 @@ CMarketBase::MarketShowcasesParams CTransferResources::getShowcasesParams() cons
 		return MarketShowcasesParams
 		{
 			ShowcaseParams {amountInput ? std::string() : std::to_string(offerSlider->getValue()), bidTradePanel->getHighlightedItemId()}, // the quantity field draws the number
-			ShowcaseParams {LIBRARY->generaltexth->capColors[offerTradePanel->getHighlightedItemId()], offerTradePanel->getHighlightedItemId()}
+			// DMB (S630): the showcase's name and banner (its imageIndex is the CREST58 frame) are the colour the seat is drawn in; the trade
+			// itself goes to the highlighted item's id, the seat
+			ShowcaseParams {LIBRARY->generaltexth->capColors[DmbSeatColours::shown(PlayerColor(offerTradePanel->getHighlightedItemId())).getNum()],
+				DmbSeatColours::shown(PlayerColor(offerTradePanel->getHighlightedItemId())).getNum()}
 		};
 	else
 		return MarketShowcasesParams {std::nullopt, std::nullopt};

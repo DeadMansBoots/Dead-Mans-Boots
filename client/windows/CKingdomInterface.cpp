@@ -612,7 +612,8 @@ void CKingdomInterface::generatePlayerFlags()
 				activateTab(2);
 		});
 	});
-	const std::string name = kingdomShown.isValidPlayer() ? LIBRARY->generaltexth->capColors[kingdomShown.getNum()] : std::string();
+	// DMB (S630): the seat is named by the colour it is drawn in
+	const std::string name = kingdomShown.isValidPlayer() ? LIBRARY->generaltexth->capColors[DmbSeatColours::shown(kingdomShown).getNum()] : std::string();
 	shownPlayerLabel = std::make_shared<CLabel>(x + allPlayersLabel->pos.w + 16, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, name);
 }
 
@@ -629,7 +630,7 @@ void CKingdomInterface::showPlayer(PlayerColor player)
 	if(resdatabar)
 		resdatabar->setShownPlayer(player);
 	if(shownPlayerLabel)
-		shownPlayerLabel->setText(LIBRARY->generaltexth->capColors[player.getNum()]);
+		shownPlayerLabel->setText(LIBRARY->generaltexth->capColors[DmbSeatColours::shown(player).getNum()]); // DMB (S630)
 	shownSignature = kingdomSignature();
 	tabArea->reset();
 	redraw();
@@ -1082,7 +1083,7 @@ CKingdPlayersList::CKingdPlayersList(const std::function<void(PlayerColor)> & on
 		if(!state)
 			continue;
 		widgets.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS"), DmbSeatColours::shown(player).getNum(), 0, 22, y + 4)); // DMB (S424)
-		widgets.push_back(std::make_shared<CLabel>(50, y + 6, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, LIBRARY->generaltexth->capColors[player.getNum()]));
+		widgets.push_back(std::make_shared<CLabel>(50, y + 6, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, LIBRARY->generaltexth->capColors[DmbSeatColours::shown(player).getNum()])); // DMB (S630)
 		for(int i = 0; i < 7; i++)
 			widgets.push_back(std::make_shared<CLabel>(130 + i * 56 + 16, y + 6, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, kingdomShort(state->resources[GameResID(i)])));
 

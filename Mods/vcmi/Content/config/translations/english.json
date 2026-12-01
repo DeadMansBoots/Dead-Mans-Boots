@@ -1285,6 +1285,8 @@
 	"vcmi.dmb.lobby.choicesReset" :"Your previous choices are incompatible with your new map generation selections. Everything else you picked was kept.",
 	"vcmi.dmb.lobby.townReset" : "the town you picked is not available with these settings, so it is back to random",
 	"vcmi.dmb.lobby.heroReset" : "the hero you picked is not available with these settings (banned by the template or taken), so it is back to random",
+	"vcmi.dmb.lobby.seatSettingsReset" : "The player count, template or map size changed, so Seat Settings are back to their defaults for:",
+	"vcmi.dmb.lobby.seatNowColour" : "now",
 	"vcmi.dmb.lobby.seatRemoved" : "this player slot no longer exists, so its town and hero choices are gone",
 	"vcmi.dmb.mapGenerator.template.details.specs" : "Original game specs",
 	"vcmi.dmb.mapGenerator.template.details.layout" : "Layout (one example map)",

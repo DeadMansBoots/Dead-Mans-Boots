@@ -36,6 +36,7 @@
 #include "../lib/serializer/CMemorySerializer.h"
 #include "../lib/serializer/GameConnection.h"
 #include "../lib/texts/CGeneralTextHandler.h"
+#include "../lib/texts/TextIdentifier.h"
 
 // UUID generation
 #include <boost/uuid/uuid.hpp>
@@ -1355,6 +1356,17 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 	// who sits where); only a choice the new map cannot hold is reset, with a message saying which
 	const auto previousInfos = si->playerInfos;
 	const bool keepChoices = si->mode == EStartMode::NEW_GAME && si->mapGenOptions && mi->isRandomMap && mapGenOpts && !previousInfos.empty();
+	// DMB (S627, K, November 29th: "Also, the advanced settings (seat settings) need to persist until the map generation settings are significantly
+	// changed"): a seat keeps its Seat Settings (the handicap with its team, the colour it is drawn in, its own AI, tier and thoughts) through a
+	// change of the generator's settings; a change of the player count, the template or the map size resets them, and the chat says so
+	const bool seatSettingsReset = keepChoices
+		&& (si->mapGenOptions->getHumanOrCpuPlayerCount() != mapGenOpts->getHumanOrCpuPlayerCount()
+			|| si->mapGenOptions->getCompOnlyPlayerCount() != mapGenOpts->getCompOnlyPlayerCount()
+			|| si->mapGenOptions->getMapTemplate() != mapGenOpts->getMapTemplate()
+			|| si->mapGenOptions->getWidth() != mapGenOpts->getWidth()
+			|| si->mapGenOptions->getHeight() != mapGenOpts->getHeight()
+			|| si->mapGenOptions->getLevels() != mapGenOpts->getLevels());
+	std::vector<PlayerColor> resetSeatSettings;
 	std::vector<PlayerColor> resetTown;
 	std::vector<PlayerColor> resetHero;
 	std::vector<PlayerColor> removedSeats;
@@ -1460,7 +1472,18 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 					pset.bonus = PlayerStartingBonus::RANDOM;
 				if(pset.hero == HeroTypeID::NONE && pinfo.heroesNames.empty() && pset.bonus == PlayerStartingBonus::ARTIFACT)
 					pset.bonus = PlayerStartingBonus::RANDOM;
-				pset.handicap = before.handicap;
+				if(!seatSettingsReset)
+				{
+					pset.handicap = before.handicap;
+					pset.shownColor = before.shownColor;
+					pset.aiAdventure = before.aiAdventure;
+					pset.aiBattle = before.aiBattle;
+					pset.aiTier = before.aiTier;
+					pset.aiThoughts = before.aiThoughts;
+				}
+				else if(before.handicap.isCustom() || before.shownColor.isValidPlayer() || !before.aiAdventure.empty() || !before.aiBattle.empty()
+					|| before.aiTier >= 0 || before.aiThoughts)
+					resetSeatSettings.push_back(pset.color);
 			}
 		}
 
@@ -1549,6 +1572,30 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 		list(resetTown, "vcmi.dmb.lobby.townReset");
 		list(resetHero, "vcmi.dmb.lobby.heroReset");
 		list(removedSeats, "vcmi.dmb.lobby.seatRemoved");
+		announceMessage(message);
+	}
+
+	// S627: one chat line naming each seat whose Seat Settings went back to the defaults, by the colour it was drawn in (and the colour it is now)
+	if(!resetSeatSettings.empty())
+	{
+		MetaString message;
+		message.appendTextID("vcmi.dmb.lobby.seatSettingsReset");
+		for(size_t i = 0; i < resetSeatSettings.size(); ++i)
+		{
+			const PlayerColor seat = resetSeatSettings[i];
+			const auto before = previousInfos.find(seat);
+			const PlayerColor wasDrawn = before != previousInfos.end() ? before->second.shown() : seat;
+			message.appendRawString(i == 0 ? " " : ", ");
+			message.appendTextID(TextIdentifier("vcmi.capitalColors", wasDrawn.getNum()).get());
+			if(wasDrawn != seat)
+			{
+				message.appendRawString(" (");
+				message.appendTextID("vcmi.dmb.lobby.seatNowColour");
+				message.appendRawString(" ");
+				message.appendTextID(TextIdentifier("vcmi.capitalColors", seat.getNum()).get());
+				message.appendRawString(")");
+			}
+		}
 		announceMessage(message);
 	}
 }

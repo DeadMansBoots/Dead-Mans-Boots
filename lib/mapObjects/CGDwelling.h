@@ -48,6 +48,10 @@ public:
 	ResourceSet dailyIncome() const override;
 	std::vector<CreatureID> providedCreatures() const override;
 	AnimationPath getKingdomOverviewImage() const;
+	/// DMB (S632, K, November 29th: "craeture generation structures should also offer the upgrade versions ... let's just make all versions have both
+	/// by default. with the setting off, the game behaves as it does in vanilla"): each level also offers the upgrades of its creatures and the
+	/// creatures they upgrade from, from the level's one pool. Called once at the start of a game when the Extra Option is on
+	void addAllVersions();
 
 protected:
 	void serializeJsonOptions(JsonSerializeFormat & handler) override;
@@ -69,7 +73,10 @@ private:
 	bool wasVisited (PlayerColor player) const override;
 
 	void updateGuards(IGameEventCallback & gameEvents) const;
-	void heroAcceptsCreatures(IGameEventCallback & gameEvents, const CGHeroInstance *h) const;
+	/// pick: which creature of the first level joins (level 1, free); 0 is the dwelling's own
+	void heroAcceptsCreatures(IGameEventCallback & gameEvents, const CGHeroInstance *h, size_t pick = 0) const;
+	/// DMB (S632): a level-1 dwelling that offers more than one version asks which joins
+	bool freeChoice() const;
 
 public:
 	template <typename Handler> void serialize(Handler &h)

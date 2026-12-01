@@ -21,6 +21,7 @@
 #include "../GameSettings.h"
 #include "../DmbSeatBonuses.h"
 #include "../CCreatureHandler.h"
+#include "../mapObjects/CGDwelling.h"
 #include "../CSkillHandler.h"
 #include "../spells/CSpellHandler.h"
 #include "../entities/building/CBuilding.h"
@@ -1375,6 +1376,19 @@ void CGameState::initMapObjects(IGameRandomizer & gameRandomizer)
 
 	for(auto & obj : map->getObjects())
 		obj->initObj(gameRandomizer);
+
+	// DMB (S632, K, November 29th: "craeture generation structures should also offer the upgrade versions ... with the setting off, the game
+	// behaves as it does in vanilla"): the Extra Option "Dwellings Offer Upgrades", on by default; off leaves every dwelling as stock has it
+	if(scenarioOps && scenarioOps->extraOptionsInfo.dwellingsOfferUpgrades)
+	{
+		int dwellings = 0;
+		for(auto & dwelling : map->getObjects<CGDwelling>())
+		{
+			dwelling->addAllVersions();
+			++dwellings;
+		}
+		logGlobal->info("S632: dwellings offer every version of their creatures (%d dwellings)", dwellings);
+	}
 
 	logGlobal->debug("\tObject initialization done");
 	for(auto & q : map->getObjects<CGSeerHut>())

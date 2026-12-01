@@ -709,7 +709,9 @@ void CLobbyScreen::updateAfterStateChange()
 		ExtraOptionsInfo info = SEL->getStartInfo()->extraOptionsInfo;
 		info.cheatsAllowed = isMultiplayer ? persistentStorage["startExtraOptions"]["multiPlayer"]["cheatsAllowed"].Bool() : !persistentStorage["startExtraOptions"]["singlePlayer"]["cheatsNotAllowed"].Bool();
 		info.unlimitedReplay = persistentStorage["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["unlimitedReplay"].Bool();
-		if(info.cheatsAllowed != GAME->server().si->extraOptionsInfo.cheatsAllowed || info.unlimitedReplay != GAME->server().si->extraOptionsInfo.unlimitedReplay)
+		info.dwellingsOfferUpgrades = !persistentStorage["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["dwellingsVanilla"].Bool(); // DMB (S632)
+		const auto & current = GAME->server().si->extraOptionsInfo; // (ExtraOptionsInfo.cpp, with its operator==, is not in lib's CMakeLists)
+		if(info.cheatsAllowed != current.cheatsAllowed || info.unlimitedReplay != current.unlimitedReplay || info.dwellingsOfferUpgrades != current.dwellingsOfferUpgrades)
 			GAME->server().setExtraOptionsInfo(info);
 	}
 

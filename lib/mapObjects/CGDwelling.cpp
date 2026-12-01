@@ -27,6 +27,7 @@
 #include "../gameState/CGameState.h"
 #include "../CPlayerState.h"
 #include "../IGameSettings.h"
+#include "../CCreatureHandler.h"
 #include "../CConfigHandler.h"
 #include "../texts/CGeneralTextHandler.h"
 
@@ -204,6 +205,36 @@ void CGDwelling::initObj(IGameRandomizer & gameRandomizer)
 	}
 }
 
+void CGDwelling::addAllVersions()
+{
+	if(ID != Obj::CREATURE_GENERATOR1 && ID != Obj::CREATURE_GENERATOR4)
+		return;
+	for(auto & level : creatures)
+	{
+		std::vector<CreatureID> versions = level.second;
+		const auto add = [&versions](CreatureID creature)
+		{
+			if(creature.hasValue() && !vstd::contains(versions, creature))
+				versions.push_back(creature);
+		};
+		for(const CreatureID & own : level.second)
+		{
+			for(const CreatureID & upgrade : own.toCreature()->upgrades)
+				add(upgrade);
+			for(const auto & other : LIBRARY->creh->objects)
+				if(other && vstd::contains(other->upgrades, own))
+					add(other->getId());
+		}
+		level.second = versions; // the dwelling's own creature stays first (its name in the visit text, its growth)
+	}
+}
+
+bool CGDwelling::freeChoice() const
+{
+	return ID != Obj::REFUGEE_CAMP && !creatures.empty() && creatures[0].second.size() > 1
+		&& LIBRARY->creatures()->getById(creatures[0].second[0])->getLevel() == 1;
+}
+
 void CGDwelling::setPropertyDer(ObjProperty what, ObjPropertyID identifier)
 {
 	switch (what)
@@ -305,6 +336,15 @@ void CGDwelling::onHeroVisit(IGameEventCallback & gameEvents, const CGHeroInstan
 	if(ID == Obj::REFUGEE_CAMP || (ID == Obj::CREATURE_GENERATOR1 && LIBRARY->creatures()->getById(creatures[0].second[0])->getLevel() != 1))
 	{
 		bd.flags |= BlockingDialog::SAFE_TO_AUTOACCEPT;
+	}
+
+	// DMB (S632; the lead's reading, December 1st: "level-1 dwellings let the hero pick which version joins, free"): the free creatures of a
+	// level-1 dwelling that offers more than one version join as the version the player picks (the answer is the picked one + 1; 0 declines)
+	if(freeChoice() && (ID == Obj::CREATURE_GENERATOR1 || ID == Obj::CREATURE_GENERATOR4))
+	{
+		bd.flags |= BlockingDialog::SELECTION;
+		for(const CreatureID & version : creatures[0].second)
+			bd.components.emplace_back(ComponentType::CREATURE, version, creatures[0].first);
 	}
 
 	gameEvents.showBlockingDialog(this, &bd);
@@ -460,9 +500,9 @@ void CGDwelling::updateGuards(IGameEventCallback & gameEvents) const
 	}
 }
 
-void CGDwelling::heroAcceptsCreatures(IGameEventCallback & gameEvents, const CGHeroInstance *h) const
+void CGDwelling::heroAcceptsCreatures(IGameEventCallback & gameEvents, const CGHeroInstance *h, size_t pick) const
 {
-	CreatureID crid = creatures[0].second[0];
+	CreatureID crid = creatures[0].second[pick < creatures[0].second.size() ? pick : 0]; // S632: the version picked (level 1)
 	auto *crs = crid.toCreature();
 	TQuantity count = creatures[0].first;
 
@@ -570,7 +610,8 @@ void CGDwelling::blockingDialogAnswered(IGameEventCallback & gameEvents, const C
 	}
 	else if(answer)
 	{
-		heroAcceptsCreatures(gameEvents, hero);
+		// S632: a yes is 1, a picked version is its place + 1, so the pick is answer - 1 either way
+		heroAcceptsCreatures(gameEvents, hero, freeChoice() ? static_cast<size_t>(answer - 1) : 0);
 	}
 }
 

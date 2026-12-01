@@ -1028,6 +1028,8 @@
 	"vcmi.optionsTab.turnTime.select": "Select turn timer preset",
 	"vcmi.optionsTab.turnTime.unlimited": "Unlimited turn time",
 	"vcmi.optionsTab.unlimitedReplay.help": "{Unlimited battle replay}\nNo limit of replaying battles.",
+	"vcmi.optionsTab.dwellingsOfferUpgrades.help": "{Dwellings offer upgrades}\nEvery creature dwelling on the adventure map offers both the basic and the upgraded creature, from one pool. At a level 1 dwelling you pick which one joins for free. Off: dwellings work as in the original game.",
+	"vcmi.optionsTab.dwellingsOfferUpgrades.hover": "Dwellings offer upgrades",
 	"vcmi.optionsTab.unlimitedReplay.hover": "Unlimited battle replay",
 	"vcmi.otherOptions.availableCreaturesAsDwellingLabel.help": "{Show Available Creatures}\n\nShow the number of creatures available to purchase instead of their growth in town summary (bottom-left corner of town screen).",
 	"vcmi.dmb.seatColourWindows.hover": "Seat windows in the player's colour",

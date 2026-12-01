@@ -2096,6 +2096,8 @@ void CVCMIServer::multiplayerWelcomeMessage()
 		optionIds.emplace_back("vcmi.optionsTab.cheatAllowed.hover");
 	if(si->extraOptionsInfo.unlimitedReplay)
 		optionIds.emplace_back("vcmi.optionsTab.unlimitedReplay.hover");
+	if(si->extraOptionsInfo.dwellingsOfferUpgrades)
+		optionIds.emplace_back("vcmi.optionsTab.dwellingsOfferUpgrades.hover"); // DMB (S632)
 
 	if(!optionIds.size()) // No settings to publish
 		return;

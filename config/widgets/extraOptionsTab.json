@@ -61,6 +61,13 @@
 					"image": "lobby/checkbox",
 					"callback" : "setAllowJoin",
 					"help" : "vcmi.optionsTab.allowJoin"
+				},
+				{
+					"name": "buttonDwellingsOfferUpgrades",
+					"image": "lobby/checkbox",
+					"callback" : "setDwellingsOfferUpgrades",
+					"help" : "vcmi.optionsTab.dwellingsOfferUpgrades",
+					"selected" : true
 				}
 			]
 		},
@@ -91,6 +98,13 @@
 					"alignment": "left",
 					"color": "yellow",
 					"text": "vcmi.optionsTab.allowJoin.hover"
+				},
+				{
+					"name": "labelDwellingsOfferUpgrades",
+					"font": "small",
+					"alignment": "left",
+					"color": "yellow",
+					"text": "vcmi.optionsTab.dwellingsOfferUpgrades.hover"
 				}
 			]
 		}

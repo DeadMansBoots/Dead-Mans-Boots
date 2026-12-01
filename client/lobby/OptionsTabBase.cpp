@@ -132,6 +132,16 @@ OptionsTabBase::OptionsTabBase(const JsonPath & configPath)
 		GAME->server().sendLobbyPack(policy);
 	});
 
+	// DMB (S632): "Dwellings Offer Upgrades", on by default; remembered as "dwellingsVanilla" (true when the host turned it off)
+	addCallback("setDwellingsOfferUpgrades", [&](int index){
+		bool isMultiplayer = GAME->server().loadMode == ELoadMode::MULTI;
+		Settings entry = persistentStorage.write["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["dwellingsVanilla"];
+		entry->Bool() = !index;
+		ExtraOptionsInfo info = SEL->getStartInfo()->extraOptionsInfo;
+		info.dwellingsOfferUpgrades = index;
+		GAME->server().setExtraOptionsInfo(info);
+	});
+
 	addCallback("setUnlimitedReplay", [&](int index){
 		bool isMultiplayer = GAME->server().loadMode == ELoadMode::MULTI;
 		Settings entry = persistentStorage.write["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["unlimitedReplay"];
@@ -437,6 +447,12 @@ void OptionsTabBase::recreate(bool campaign)
 	{
 		buttonAllowJoin->setSelectedSilent(settings["server"]["allowJoin"].Bool());
 		buttonAllowJoin->block(GAME->server().isGuest());
+	}
+
+	if(auto buttonDwellings = widget<CToggleButton>("buttonDwellingsOfferUpgrades"))
+	{
+		buttonDwellings->setSelectedSilent(SEL->getStartInfo()->extraOptionsInfo.dwellingsOfferUpgrades);
+		buttonDwellings->block(GAME->server().isGuest());
 	}
 
 	if(auto buttonUnlimitedReplay = widget<CToggleButton>("buttonUnlimitedReplay"))

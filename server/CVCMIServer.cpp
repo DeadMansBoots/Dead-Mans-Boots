@@ -1596,7 +1596,7 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 				message.appendRawString(")");
 			}
 		}
-		announceMessage(message);
+		announceTxt(message); // a line in the lobby chat (the approved plan), not a window to close
 	}
 }
 

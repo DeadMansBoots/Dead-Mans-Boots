@@ -1606,7 +1606,7 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 	if(comeBack)
 	{
 		GAME->mainmenu()->menu->switchToTab("main");
-		CInfoWindow::showYesNoDialog("You lost the connection to this game. Reconnect?", {},
+		CInfoWindow::showYesNoDialog(LIBRARY->generaltexth->translate("vcmi.dmb.reconnect.ask"), {},
 			[this, comeBackAddress, comeBackPort]() { beginAutoRejoin(comeBackAddress, comeBackPort); },
 			[]() { logNetwork->info("Reconnect: the player chose not to come back now"); });
 	}

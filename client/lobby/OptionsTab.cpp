@@ -120,11 +120,16 @@ void OptionsTab::recreate()
 	entries.clear();
 	humanPlayers = 0;
 
+	// DMB (S546 audit, with S426 and S463): close() throws unless the window is the top one (WindowBase::close), and a lobby update can come
+	// while another window (a message box) is over a seat's tooltip or hero overview; such a window is left to close itself (the right
+	// button's release, or its own click) instead of stopping the update halfway
 	for (auto tooltipWindow : ENGINE->windows().findWindows<CPlayerOptionTooltipBox>())
-		tooltipWindow->close();
+		if(ENGINE->windows().isTopWindow(tooltipWindow.get()))
+			tooltipWindow->close();
 
 	for (auto heroOverview : ENGINE->windows().findWindows<CHeroOverview>())
-		heroOverview->close();
+		if(ENGINE->windows().isTopWindow(heroOverview.get()))
+			heroOverview->close();
 
 	// DMB (S002): an open AI Settings window shows the seat as the lobby state now holds it
 	for(auto aiWindow : ENGINE->windows().findWindows<AISettingsWindow>())

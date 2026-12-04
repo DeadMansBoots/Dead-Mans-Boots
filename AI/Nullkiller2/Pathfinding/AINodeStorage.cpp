@@ -283,8 +283,10 @@ void AINodeStorage::commit(CDestinationNodeInfo & destination, const PathNodeInf
 
 			if(isWhirlpoolTeleport)
 			{
-				if(dstNode->actor->creatureSet->Slots().size() == 1
-					&& dstNode->actor->creatureSet->Slots().begin()->second->getCount() == 1)
+				// a hero without stacks is led by its commander, whirlpool takes nothing from it
+				if(dstNode->actor->creatureSet->Slots().empty()
+					|| (dstNode->actor->creatureSet->Slots().size() == 1
+						&& dstNode->actor->creatureSet->Slots().begin()->second->getCount() == 1))
 				{
 					return;
 				}
@@ -293,14 +295,6 @@ void AINodeStorage::commit(CDestinationNodeInfo & destination, const PathNodeInf
 					{
 						return pair.second->getCount() * pair.second->getCreatureID().toCreature()->getAIValue();
 					});
-
-				if(weakest == dstNode->actor->creatureSet->Slots().end())
-				{
-					logAi->debug("Empty army entering whirlpool detected at tile %s", dstNode->coord.toString());
-					destination.blocked = true;
-
-					return;
-				}
 
 				if(dstNode->actor->creatureSet->getFreeSlots().size())
 					dstNode->armyLoss += weakest->second->getCreatureID().toCreature()->getAIValue();

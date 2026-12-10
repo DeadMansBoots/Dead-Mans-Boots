@@ -228,6 +228,10 @@ class CLoadingScreen : virtual public CWindowObject, virtual public Load::Progre
 	std::shared_ptr<CPicture> loadFrame;
 	std::vector<std::shared_ptr<CAnimImage>> progressBlocks;
 	std::shared_ptr<CLabel> phaseLabel;
+	/// S699, S701, S702: while a map generator makes the game's map here (it has no time limit now), the way out: ends the generator
+	std::shared_ptr<CButton> cancelButton;
+	bool cancelShown = false;
+	bool cancelPressed = false;
 
 	ImagePath getBackground();
 

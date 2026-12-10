@@ -2667,9 +2667,10 @@ void MapGenTab::generate()
 	dropUnapprovedTemplate();
 	if(generating && *generating)
 	{
-		// a generator child is already running; restate its status so the
-		// ignored click still gives visible feedback
-		ENGINE->statusbar()->write(tabText("generate.running"));
+		// S699, S701, S702: the generator has no time limit now, so the player's way out is this button again: it ends the run
+		// (the whole tree of programs), and the worker below clears the busy flag and the status line
+		MapGenerators::cancel();
+		ENGINE->statusbar()->write(tabText("generate.cancelling"));
 		return;
 	}
 
@@ -2828,7 +2829,18 @@ void MapGenTab::generate()
 			int exitCode = -1;
 			try
 			{
-				exitCode = MapGenerators::run(gen, args, logPath, std::chrono::minutes(10));
+				exitCode = MapGenerators::run(gen, args, logPath, std::nullopt); // S699: no time limit; the Generate button again cancels
+			}
+			catch(const MapGenerators::Cancelled &)
+			{
+				logGlobal->info("Map generator %s: cancelled by the player", gen.name);
+				ENGINE->dispatchMainThread([flag, runningText]()
+				{
+					*flag = false;
+					ENGINE->statusbar()->clearIfMatching(runningText);
+					ENGINE->statusbar()->write(tabText("generate.cancelled"));
+				});
+				return;
 			}
 			catch(const std::exception & e)
 			{

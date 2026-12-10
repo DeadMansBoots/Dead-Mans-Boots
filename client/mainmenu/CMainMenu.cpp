@@ -55,6 +55,7 @@
 #include "../../lib/filesystem/CCompressedStream.h"
 #include "../../lib/filesystem/MenuBackgrounds.h"
 #include "../../lib/modding/ModScope.h"
+#include "../../lib/modding/MapGenerators.h"
 #include "../../lib/mapping/CMapInfo.h"
 #include "../../lib/modding/CModHandler.h"
 #include "../../lib/VCMIDirs.h"
@@ -1264,6 +1265,27 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 		if(const auto ornament = findBarOrnamentTop(shownPicture, static_cast<int>(loadbarConfig["x"].Integer()) + barShift.x, static_cast<int>(loadbarConfig["x"].Integer() + loadbarConfig["size"].Integer() * loadbarConfig["amount"].Integer()) + barShift.x, static_cast<int>(loadbarConfig["y"].Integer()) + barShift.y))
 			phasePos.y = std::min(phasePos.y, *ornament - 11);
 	phaseLabel = std::make_shared<CLabel>(phasePos.x, phasePos.y, FONT_MEDIUM, ETextAlignment::CENTER, Colors::YELLOW, "");
+
+	// S699, S701, S702 (K: the 10 minute limit on map generation is gone): a "Cancel" button under the load bar while a generator is making
+	// the map in this game (MapGenerators::isRunning, so the host's screen only); it ends the generator and its whole tree, the server tells
+	// every player the map was not made, and the lobby stays as it was. Shown by tick, hidden otherwise.
+	cancelButton = std::make_shared<CButton>(Point(0, 0), AnimationPath::builtin("GSPBUT2.DEF"),
+		CButton::tooltip(LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancel"), LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancelHelp")),
+		[this]()
+		{
+			logGlobal->info("Load screen: the player cancelled the map generator");
+			cancelPressed = true; // tick hides the button
+			MapGenerators::cancel();
+		});
+	cancelButton->setTextOverlay(LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancel"), FONT_SMALL, Colors::WHITE);
+	{
+		int barBottom = static_cast<int>(phasePos.y) + 36;
+		if(!progressBlocks.empty())
+			barBottom = progressBlocks.front()->pos.y - pos.y + progressBlocks.front()->pos.h;
+		const int y = std::min(barBottom + 8, std::max(pos.h - cancelButton->pos.h - 6, 0));
+		cancelButton->moveBy(Point((pos.w - cancelButton->pos.w) / 2, y));
+	}
+	cancelButton->setEnabled(false);
 }
 
 void CLoadingScreen::setPhase(const std::string & text)
@@ -1281,6 +1303,16 @@ CLoadingScreen::~CLoadingScreen()
 
 void CLoadingScreen::tick(uint32_t msPassed)
 {
+	if(cancelButton)
+	{
+		const bool offer = MapGenerators::isRunning() && !cancelPressed;
+		if(offer != cancelShown)
+		{
+			cancelShown = offer;
+			cancelButton->setEnabled(offer);
+		}
+	}
+
 	if(!progressBlocks.empty())
 	{
 		int status = float(get()) / 255.f * progressBlocks.size();

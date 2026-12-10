@@ -713,7 +713,12 @@ void CVCMIServer::setState(EServerState value)
 	state = value;
 
 	if (state == EServerState::SHUTDOWN)
+	{
+		// S699, S701, S702: a map generator still making the game's map is ended first, whole tree, or the stop below waits for it (and a generator
+		// left running after the game was left kept the processor)
+		MapGenerators::cancel();
 		networkHandler->stop();
+	}
 }
 void CVCMIServer::startDiscoveryListener()
 {
@@ -940,6 +945,13 @@ bool CVCMIServer::prepareToStartGame()
 	{
 		logGlobal->error("Failed to launch game: %s", e.what());
 		announceMessage(e.getFullErrorMsg());
+	}
+	catch(const MapGenerators::Cancelled & e)
+	{
+		// S699: the host pressed Cancel on the loading screen (or the server is shutting down): not a failure, so no report is sent; every player is
+		// told, and the lobby stays as it was
+		logGlobal->info("Game start cancelled: %s", e.what());
+		announceMessage(MetaString::createFromTextID("vcmi.dmb.mapGenerator.cancelled"));
 	}
 	catch(const IdentifierResolutionException & e)
 	{

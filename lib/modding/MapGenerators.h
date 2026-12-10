@@ -66,18 +66,40 @@ namespace MapGenerators
 	/// colours), --bio.compOnly (the players only the computer takes) and --teams "red,blue;tan,green"
 	/// (teams of two or more).
 	/// Throws std::runtime_error with the reason when the generator is missing, not vouched for by
-	/// DMB's mod catalog, or fails; the server shows it and the lobby stays open.
+	/// DMB's mod catalog, or fails; the server shows it and the lobby stays open. It has no time limit;
+	/// cancel() ends it (Cancelled).
 	/// `progress`, when given, follows the generator's stages (Phase), for the players' load screens.
 	DLL_LINKAGE boost::filesystem::path generateForGame(const CMapGenOptions & options, const StartInfo & start, int seed,
 		Load::Progress * progress = nullptr);
 
-	/// Runs a generator's command with these arguments and waits for it, at most `timeout`, after which
-	/// it is ended. Both its output streams go to `logPath`, and it opens no console window over the
-	/// game. Returns its exit code; throws std::runtime_error when it cannot start or runs too long.
+	/// Thrown by run when cancel() ended the generator (S699, S701, S702)
+	struct DLL_LINKAGE Cancelled : public std::runtime_error
+	{
+		explicit Cancelled(const std::string & what) : std::runtime_error(what) {}
+	};
+
+	/// Runs a generator's command with these arguments and waits for it. Both its output streams go to `logPath`, and it opens no
+	/// console window over the game. Returns its exit code; throws std::runtime_error when it cannot start, and Cancelled when
+	/// cancel() ended it.
+	/// S699, S701, S702 (K: "WHY IS THERE A 10 MINUTE GLOBAL GATE ON MAPGEN", "WE NEED TO REMOVE THAT"): a map for a game or
+	/// from the lobby's tab has no time limit, a big map takes as long as it takes; the player ends it with cancel() (the loading
+	/// screen's "Cancel" button, the server shutting down). `timeout` is for a caller that has its own reason for a limit
+	/// (the lobby's preview and its band probe, which run unseen); the game's own runs pass nothing.
+	/// However the run ends (done, cancelled, timed out, an exception, the game itself quitting or crashing), the whole tree of
+	/// programs the generator started ends with it: on Windows the command (cmd.exe for a .cmd, and the node it starts) lives in
+	/// a job object that kills everything in it when it is closed or ended.
 	/// While it runs, the stages it announces set currentPhase() and `progress`.
-	/// `announcesPhases` false: the stages it announces are not read (the lobby's preview, which may run while a game's map is made).
+	/// `announcesPhases` false: the stages it announces are not read (the lobby's preview, which may run while a game's map is made),
+	/// and cancel() does not end it.
 	DLL_LINKAGE int run(const MapGeneratorInfo & generator, const std::vector<std::string> & args,
-		const boost::filesystem::path & logPath, std::chrono::seconds timeout, Load::Progress * progress = nullptr, bool announcesPhases = true);
+		const boost::filesystem::path & logPath, std::optional<std::chrono::seconds> timeout, Load::Progress * progress = nullptr, bool announcesPhases = true);
+
+	/// Ends the generator runs that announce phases (a game's map, the tab's Generate) that are going now, whole tree included;
+	/// each throws Cancelled. Any thread may call it; with none running it does nothing.
+	DLL_LINKAGE void cancel();
+
+	/// A run that announces phases is going in this process, so cancel() has something to end (the loading screen offers "Cancel" then)
+	DLL_LINKAGE bool isRunning();
 	/// The arguments generateForGame gives the generator for these options and this game's players (every argument it lists above),
 	/// with `outPath`, the .vmap it is told to write in the user's Maps/RandomMaps, set. The lobby's preview of the current settings
 	/// (client/lobby/MapGenPreview.h) runs the generator with the same arguments, so the picture is of the map Begin would make.

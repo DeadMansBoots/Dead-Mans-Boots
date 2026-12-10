@@ -32,32 +32,125 @@
 // the v1 API, as the engine's own launcher code uses it
 #include <boost/process/v1/child.hpp>
 #include <boost/process/v1/io.hpp>
+#include <boost/process/v1/extend.hpp>
 #ifdef VCMI_WINDOWS
 #include <boost/process/v1/windows.hpp>
 #endif
 #else
 #include <boost/process/child.hpp>
 #include <boost/process/io.hpp>
+#include <boost/process/extend.hpp>
 #ifdef VCMI_WINDOWS
 #include <boost/process/windows.hpp>
 #endif
+#endif
+
+#ifdef VCMI_WINDOWS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 VCMI_LIB_NAMESPACE_BEGIN
 
 namespace
 {
-/// the game is a window program, so on Windows a console program it starts, cmd.exe for a .cmd
-/// included, would open a console window over the game unless told not to
-template<typename... Properties>
-std::unique_ptr<boost::process::child> startChild(Properties &&... properties)
+/// S699, S701, S702: the generator is a tree of programs (cmd.exe starts node through generate.cmd), and ending the child ends cmd.exe
+/// only; the node under it kept running, at full speed, after a limit, a cancel or a quit. On Windows the tree lives in a job object
+/// that is set to kill everything in it when it is closed, so it ends whole however the game ends: a cancel, the run finishing,
+/// an exception, the game quitting, and a crash of the game itself (the handle closes with the process)
+class ProcessTree
 {
 #ifdef VCMI_WINDOWS
-	return std::make_unique<boost::process::child>(std::forward<Properties>(properties)..., boost::process::windows::create_no_window);
+	HANDLE job = nullptr;
+#endif
+	std::atomic<bool> joined{false};
+
+public:
+	ProcessTree()
+	{
+#ifdef VCMI_WINDOWS
+		job = CreateJobObjectW(nullptr, nullptr);
+		if(job)
+		{
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+			info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+			if(!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info)))
+			{
+				logGlobal->warn("Map generator: the job object could not be set to end its programs when closed (error %d)", static_cast<int>(GetLastError()));
+				CloseHandle(job);
+				job = nullptr;
+			}
+		}
+		else
+			logGlobal->warn("Map generator: no job object could be made (error %d)", static_cast<int>(GetLastError()));
+#endif
+	}
+
+	~ProcessTree()
+	{
+#ifdef VCMI_WINDOWS
+		if(job)
+			CloseHandle(job); // ends every program still in it
+#endif
+	}
+
+	ProcessTree(const ProcessTree &) = delete;
+	ProcessTree & operator=(const ProcessTree &) = delete;
+
+	/// puts the freshly started (still suspended) process in the tree; false when that failed
+	bool add(void * process)
+	{
+#ifdef VCMI_WINDOWS
+		if(job && AssignProcessToJobObject(job, static_cast<HANDLE>(process)))
+		{
+			joined = true;
+			return true;
+		}
+		logGlobal->warn("Map generator: its process could not be put in the job object (error %d); only the first program is ended when it is cancelled", static_cast<int>(GetLastError()));
+#endif
+		return false;
+	}
+
+	/// ends every program of the tree, or only `first` when the tree could not be made
+	void end(boost::process::child & first)
+	{
+#ifdef VCMI_WINDOWS
+		if(joined)
+		{
+			TerminateJobObject(job, 1);
+			return;
+		}
+#endif
+		first.terminate();
+	}
+};
+
+/// the game is a window program, so on Windows a console program it starts, cmd.exe for a .cmd
+/// included, would open a console window over the game unless told not to. S699: on Windows the process
+/// starts suspended and runs once it is in `tree`, so nothing it starts can be outside the job
+template<typename... Properties>
+std::unique_ptr<boost::process::child> startChild(const std::shared_ptr<ProcessTree> & tree, Properties &&... properties)
+{
+#ifdef VCMI_WINDOWS
+	return std::make_unique<boost::process::child>(std::forward<Properties>(properties)..., boost::process::windows::create_no_window,
+		boost::process::extend::on_setup = [](auto & exec) { exec.creation_flags |= CREATE_SUSPENDED; },
+		boost::process::extend::on_success = [tree](auto & exec)
+		{
+			tree->add(exec.proc_info.hProcess);
+			ResumeThread(exec.proc_info.hThread);
+		});
 #else
 	return std::make_unique<boost::process::child>(std::forward<Properties>(properties)...);
 #endif
 }
+
+std::atomic<int> cancelEpoch{0};
+std::atomic<int> runsAnnouncing{0};
 
 std::mutex phaseMutex;
 MapGenerators::Phase phaseNow;
@@ -348,8 +441,9 @@ boost::filesystem::path MapGenerators::generateForGame(const CMapGenOptions & op
 	boost::filesystem::remove(outPath, removeError);
 	if(removeError)
 		throw std::runtime_error(generator->name + ": the map an earlier run left at " + outPath.string() + " could not be removed: " + removeError.message());
-	// a big map takes a minute or two; a generator still running after ten has hung
-	const int exitCode = run(*generator, args, logPath, std::chrono::minutes(10), progress);
+	// S699, S701, S702 (K, December 10th: "WE NEED TO REMOVE THAT"): no time limit; a big map takes as long as it takes, and the player
+	// can cancel it (MapGenerators::cancel, the loading screen's button)
+	const int exitCode = run(*generator, args, logPath, std::nullopt, progress);
 	if(exitCode != 0 || !boost::filesystem::exists(outPath))
 	{
 		const std::string reason = errorLine(logPath);
@@ -358,13 +452,29 @@ boost::filesystem::path MapGenerators::generateForGame(const CMapGenOptions & op
 	return outPath;
 }
 
+void MapGenerators::cancel()
+{
+	logGlobal->info("Map generator: the runs going are cancelled (%d)", runsAnnouncing.load());
+	cancelEpoch++;
+}
+
+bool MapGenerators::isRunning()
+{
+	return runsAnnouncing > 0;
+}
+
 int MapGenerators::run(const MapGeneratorInfo & generator, const std::vector<std::string> & args,
-	const boost::filesystem::path & logPath, std::chrono::seconds timeout, Load::Progress * progress, bool announcesPhases)
+	const boost::filesystem::path & logPath, std::optional<std::chrono::seconds> timeout, Load::Progress * progress, bool announcesPhases)
 {
 	// the stages this run announces; none once it ends, however it ends. A run that does not announce them (the lobby's preview) leaves them to a game's run
 	if(announcesPhases)
 		setPhase({});
 	auto clearPhase = vstd::makeScopeGuard([announcesPhases]() { if(announcesPhases) setPhase({}); });
+	// S699: a run that announces phases is the one the player waits for and may cancel (cancel() moves the epoch on)
+	const int startedAtEpoch = cancelEpoch;
+	if(announcesPhases)
+		runsAnnouncing++;
+	auto notRunning = vstd::makeScopeGuard([announcesPhases]() { if(announcesPhases) runsAnnouncing--; });
 	std::streamoff logRead = 0;
 
 	const std::string command = generator.command.string();
@@ -374,27 +484,37 @@ int MapGenerators::run(const MapGeneratorInfo & generator, const std::vector<std
 	boost::system::error_code removeLog;
 	boost::filesystem::remove(logPath, removeLog);
 	std::error_code ec;
+	// S699, S701, S702: the tree is declared before the child, so it is closed after it, and closing it ends whatever the generator left
+	const auto tree = std::make_shared<ProcessTree>();
 	std::unique_ptr<boost::process::child> child;
 	// one handle for both streams: two handles on the file each write from its start and overwrite each
 	// other, the "Error: " line the player is shown included (MapGen's finding)
 	if(ext == ".cmd" || ext == ".bat")
 	{
-		child = startChild(batchCommandLine(command, args), ec, (boost::process::std_out & boost::process::std_err) > logPath);
+		child = startChild(tree, batchCommandLine(command, args), ec, (boost::process::std_out & boost::process::std_err) > logPath);
 	}
 	else
-		child = startChild(command, args, ec, (boost::process::std_out & boost::process::std_err) > logPath);
+		child = startChild(tree, command, args, ec, (boost::process::std_out & boost::process::std_err) > logPath);
 	if(ec)
 		throw std::runtime_error(generator.name + " could not start: " + ec.message());
 
 	// Boost's wait_for is deprecated as unreliable, so the child is looked at five times a second
 	// instead, reading the stages it announced meanwhile
-	const auto deadline = std::chrono::steady_clock::now() + timeout;
+	const auto deadline = timeout ? std::chrono::steady_clock::now() + *timeout : std::chrono::steady_clock::time_point::max();
 	while(child->running())
 	{
+		if(announcesPhases && cancelEpoch != startedAtEpoch)
+		{
+			tree->end(*child);
+			child->wait();
+			logGlobal->info("Map generator %s: cancelled, its programs ended", generator.name);
+			throw MapGenerators::Cancelled(generator.name + " was cancelled");
+		}
 		if(std::chrono::steady_clock::now() > deadline)
 		{
-			child->terminate();
-			throw std::runtime_error(generator.name + " did not finish in " + std::to_string(timeout.count() / 60) + " minutes");
+			tree->end(*child);
+			child->wait();
+			throw std::runtime_error(generator.name + " did not finish in " + std::to_string(timeout->count() / 60) + " minutes");
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
 		if(announcesPhases)

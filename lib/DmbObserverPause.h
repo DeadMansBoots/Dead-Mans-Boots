@@ -16,4 +16,14 @@ namespace DmbObserverPause
 {
 inline std::atomic<bool> paused{false};
 inline std::atomic<int> steps{0};
+/// S704 (K, December 10th: "games are getting desynced with two players in spectator mode, the host can change the speed, but the other can't. theres no sync of
+/// speed or pause state for observers"): every observer asks the server (ObserverControl) and the server tells every connection the state (ObserverState), so the
+/// pause, the steps and the speed are one game state. The server keeps stepsTotal (every step asked since the game began) and speedMs (the enemy heroes' ms a tile,
+/// -1 until anyone sets one); a client keeps what the server last told it in seen*, which the observer bar follows (the host's client writes OmniAI's PAUSE and STEP
+/// files from it). Separate variables, because the server and the host's client share this process and the server reads paused and steps to hold requests.
+inline std::atomic<int> stepsTotal{0};
+inline std::atomic<int> speedMs{-1};
+inline std::atomic<bool> seenPaused{false};
+inline std::atomic<int> seenStepsTotal{0};
+inline std::atomic<int> seenSpeedMs{-1};
 }

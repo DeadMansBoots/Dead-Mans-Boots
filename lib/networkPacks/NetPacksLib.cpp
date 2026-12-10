@@ -95,6 +95,16 @@ void SeatDroppedAnswer::visitTyped(ICPackVisitor & visitor)
 	visitor.visitSeatDroppedAnswer(*this);
 }
 
+void ObserverControl::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitObserverControl(*this);
+}
+
+void ObserverState::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitObserverState(*this);
+}
+
 void JoinRequestNotice::visitTyped(ICPackVisitor & visitor)
 {
 	visitor.visitJoinRequestNotice(*this);

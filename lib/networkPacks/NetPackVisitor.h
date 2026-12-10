@@ -201,6 +201,8 @@ public:
 	virtual void visitJoinRequestNotice(JoinRequestNotice & pack) {}
 	virtual void visitSeatDropped(SeatDropped & pack) {}
 	virtual void visitSeatDroppedAnswer(SeatDroppedAnswer & pack) {}
+	virtual void visitObserverControl(ObserverControl & pack) {}
+	virtual void visitObserverState(ObserverState & pack) {}
 	virtual void visitJoinRequestAnswer(JoinRequestAnswer & pack) {}
 	virtual void visitJoinAdmitted(JoinAdmitted & pack) {}
 	virtual void visitAssignSeat(AssignSeat & pack) {}

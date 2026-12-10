@@ -644,6 +644,11 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 		answerSeatDropped(c, *seatAnswer);
 		return;
 	}
+	if(const auto * observerControl = dynamic_cast<const ObserverControl *>(pack.get()))
+	{
+		applyObserverControl(*observerControl);
+		return;
+	}
 	if(const auto * policy = dynamic_cast<const JoinPolicy *>(pack.get()))
 	{
 		// DMB hot join control: only the host's choice counts; it works in the lobby and in the running game
@@ -1325,6 +1330,36 @@ void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host
 	done.player = answer.player;
 	done.back = true;
 	sendPack(done, hostClientId);
+}
+
+void CVCMIServer::applyObserverControl(const ObserverControl & control)
+{
+	// S704 (K, December 10th: "games are getting desynced with two players in spectator mode, the host can change the speed, but the other can't. theres no
+	// sync of speed or pause state for observers, so that needs fixed"): any observer sets the pause, the steps and the speed, here, where the game holds its
+	// requests (DmbObserverPause), and every connection is told what they are now, so every bar shows the same
+	if(!gh || getState() != EServerState::GAMEPLAY)
+		return;
+	if(control.pause >= 0)
+	{
+		DmbObserverPause::paused = control.pause != 0;
+		if(!control.pause)
+			DmbObserverPause::steps = 0;
+	}
+	if(control.steps > 0 && DmbObserverPause::paused)
+	{
+		DmbObserverPause::steps += control.steps;
+		DmbObserverPause::stepsTotal += control.steps;
+	}
+	if(control.speed >= 0)
+		DmbObserverPause::speedMs = control.speed;
+	ObserverState state;
+	state.paused = DmbObserverPause::paused;
+	state.stepsTotal = DmbObserverPause::stepsTotal;
+	state.speed = DmbObserverPause::speedMs;
+	logNetwork->info("S704: the observers' game is %s, %d step(s) asked, speed %d ms a tile", state.paused ? "paused" : "running", state.stepsTotal, state.speed);
+	for(const auto & each : activeConnections)
+		each->sendPack(state);
+	releaseHeldPacks();
 }
 
 void CVCMIServer::askAboutDroppedSeats()

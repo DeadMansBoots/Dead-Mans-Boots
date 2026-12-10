@@ -9,6 +9,7 @@
  */
 #include "StdInc.h"
 #include "ClientNetPackVisitors.h"
+#include "../lib/DmbObserverPause.h"
 
 #include "Client.h"
 #include "CPlayerInterface.h"
@@ -862,6 +863,15 @@ void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 		return;
 	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
 	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name);
+}
+
+void ApplyClientNetPackVisitor::visitObserverState(ObserverState & pack)
+{
+	// S704: what every observer shares; the observer bars follow it (ObserverBar::tick), and the host's writes OmniAI's PAUSE and STEP files from it
+	logNetwork->info("S704: the observers' game is %s, %d step(s) asked, speed %d ms a tile", pack.paused ? "paused" : "running", pack.stepsTotal, pack.speed);
+	DmbObserverPause::seenPaused = pack.paused;
+	DmbObserverPause::seenStepsTotal = pack.stepsTotal;
+	DmbObserverPause::seenSpeedMs = pack.speed;
 }
 
 void ApplyClientNetPackVisitor::visitJoinRequestNotice(JoinRequestNotice & pack)

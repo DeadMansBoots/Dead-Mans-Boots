@@ -130,6 +130,41 @@ struct DLL_LINKAGE SeatDroppedAnswer : public CLobbyPackToServer
 	}
 };
 
+/// DMB (S704): an observer sets what every observer shares (client to server): pause = 1 pauses, 0 resumes, -1 leaves it; steps = steps to let through while
+/// paused; speed = the enemy heroes' ms a tile, -1 leaves it. The server answers every connection with ObserverState.
+struct DLL_LINKAGE ObserverControl : public CLobbyPackToServer
+{
+	int8_t pause = -1;
+	int32_t steps = 0;
+	int32_t speed = -1;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & pause;
+		h & steps;
+		h & speed;
+	}
+};
+
+/// DMB (S704): the pause, the steps asked so far and the speed every observer shares (server to every connection)
+struct DLL_LINKAGE ObserverState : public CPackForClient
+{
+	bool paused = false;
+	int32_t stepsTotal = 0;
+	int32_t speed = -1;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & paused;
+		h & stepsTotal;
+		h & speed;
+	}
+};
+
 /// DMB hot join: a new player connected to the running game; the host is asked (server to the host's client)
 struct DLL_LINKAGE JoinRequestNotice : public CPackForClient
 {

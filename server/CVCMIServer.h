@@ -25,6 +25,7 @@ struct LobbyGuiAction;
 struct LobbyClientConnected;
 struct JoinRequestAnswer;
 struct SeatDroppedAnswer;
+struct ObserverControl;
 struct AssignSeat;
 struct JoinPolicy;
 
@@ -106,6 +107,8 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// S611: seats whose player dropped and that wait for the host's choice or for the player (the name the player had)
 	std::map<PlayerColor, std::string> droppedSeats;
 	void answerSeatDropped(const std::shared_ptr<GameConnection> & host, const SeatDroppedAnswer & answer);
+	/// S704: an observer's pause, step or speed (any connection in a running game: the bar is shown to the people watching); then every connection is told the state
+	void applyObserverControl(const ObserverControl & control);
 	void computerTakesSeat(const PlayerColor & seat);
 public:
 	/// S611: the host's !waiting: the question about every seat that waits is asked again

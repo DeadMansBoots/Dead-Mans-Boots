@@ -20,6 +20,7 @@
 #include "../widgets/TextControls.h"
 
 #include "../../lib/DmbObserverPause.h"
+#include "../../lib/networkPacks/DmbRejoin.h"
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/VCMIDirs.h"
 #include "../../lib/callback/CCallback.h"
@@ -47,8 +48,6 @@ std::string battlesText()
 	return settings["session"]["spectate-skip-battle"].Bool() ? "Battles: Skip" : "Battles: Watch";
 }
 const char * const BATTLES_HELP = "Battles: watch or skip the battles that begin from now on";
-/// K, November 5th: "time controls only belong to the host always, and time only controls the speed of the AI players": Pause, Step and Speed are the host's
-const char * const HOST_ONLY_HELP = "Pause, Step and Speed: only the host of the game controls the AI's time";
 }
 
 boost::filesystem::path ObserverBar::flagFolder()
@@ -63,6 +62,11 @@ void ObserverBar::clearFlags()
 	boost::filesystem::remove(flagFolder() / "STEP", ignored);
 	DmbObserverPause::paused = false;
 	DmbObserverPause::steps = 0;
+	DmbObserverPause::stepsTotal = 0;
+	DmbObserverPause::speedMs = -1;
+	DmbObserverPause::seenPaused = false;
+	DmbObserverPause::seenStepsTotal = 0;
+	DmbObserverPause::seenSpeedMs = -1;
 }
 
 ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
@@ -72,8 +76,9 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	if(ownsFlags)
 		clearFlags();
 	else
-		paused = DmbObserverPause::paused; // the bar on a battle window shows the state the game is in, it does not reset it
-	canPause = GAME->server().isHost();
+		paused = DmbObserverPause::seenPaused; // the bar on a battle window shows the state the game is in, it does not reset it
+	isHost = GAME->server().isHost();
+	stepsWritten = DmbObserverPause::seenStepsTotal;
 
 	const auto font = ENGINE->renderHandler().loadFont(FONT_SMALL);
 	const int pauseWidth = static_cast<int>(std::max(font->getStringWidth("Pause"), font->getStringWidth("Resume")));
@@ -87,11 +92,11 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	background = std::make_shared<TransparentFilledRectangle>(Rect(0, 0, width, HEIGHT), ColorRGBA(0, 0, 0, 170), ColorRGBA(212, 175, 55, 255), 1);
 	pauseArea = Rect(PAD - 4, 0, pauseWidth + 8, HEIGHT);
 	stepArea = Rect(PAD + pauseWidth + GAP - 4, 0, stepWidth + 8, HEIGHT);
-	pauseLabel = std::make_shared<CLabel>(PAD + pauseWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canPause ? Colors::YELLOW : ColorRGBA(120, 120, 120, 255), paused ? "Resume" : "Pause");
-	stepLabel = std::make_shared<CLabel>(PAD + pauseWidth + GAP + stepWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canPause ? Colors::WHITE : ColorRGBA(120, 120, 120, 255), "Step");
+	pauseLabel = std::make_shared<CLabel>(PAD + pauseWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, paused ? "Resume" : "Pause");
+	stepLabel = std::make_shared<CLabel>(PAD + pauseWidth + GAP + stepWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, "Step");
 	const int speedX = PAD + pauseWidth + GAP + stepWidth + GAP;
 	speedArea = Rect(speedX - 4, 0, speedWidth + 8, HEIGHT);
-	speedLabel = std::make_shared<CLabel>(speedX + speedWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canPause ? Colors::YELLOW : ColorRGBA(120, 120, 120, 255),
+	speedLabel = std::make_shared<CLabel>(speedX + speedWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW,
 		speedText(static_cast<int>(settings["adventure"]["enemyMoveTime"].Float())));
 	const int battlesX = speedX + speedWidth + GAP;
 	battlesArea = Rect(battlesX - 4, 0, battlesWidth + 8, HEIGHT);
@@ -123,8 +128,6 @@ void ObserverBar::clickPressed(const Point & cursorPosition)
 	const Point local = cursorPosition - pos.topLeft();
 	if(speedArea.isInside(local))
 	{
-		if(!canPause)
-			return; // a guest does not set the AI's speed: the label is grey and says why
 		// the next stock speed, after the current one (a value between two goes to the faster)
 		const int now = static_cast<int>(settings["adventure"]["enemyMoveTime"].Float());
 		int next = SPEEDS[0];
@@ -136,10 +139,9 @@ void ObserverBar::clickPressed(const Point & cursorPosition)
 				break;
 			}
 		}
-		Settings entry = settings.write["adventure"]["enemyMoveTime"];
-		entry->Float() = next;
-		speedLabel->setText(speedText(next));
-		logGlobal->info("Observer: enemy hero speed %d ms a tile", next);
+		// S704: asked of the server; every bar, this one included, takes the speed when the server's answer comes (tick)
+		logGlobal->info("Observer: enemy hero speed %d ms a tile asked", next);
+		ask(-1, 0, next);
 		return;
 	}
 	if(battlesArea.isInside(local))
@@ -151,36 +153,41 @@ void ObserverBar::clickPressed(const Point & cursorPosition)
 		logGlobal->info("Observer: battles that begin from now on are %s", settings["session"]["spectate-skip-battle"].Bool() ? "skipped" : "watched");
 		return;
 	}
-	if(!canPause)
-		return; // a guest cannot pause the host's AI: the buttons are grey and say why
 	logGlobal->debug("Observer bar clicked at %d,%d (bar at %d,%d)", cursorPosition.x, cursorPosition.y, pos.x, pos.y);
+	if(pauseArea.isInside(local))
+		ask(paused ? 0 : 1, 0, -1);
+	else if(stepArea.isInside(local) && paused)
+		ask(-1, 1, -1); // one action: the server lets one held request through; OmniAI makes one hero move (the host writes STEP, OmniAI deletes it after) and holds again
+}
+
+void ObserverBar::ask(int pause, int steps, int speed)
+{
+	ObserverControl control;
+	control.pause = static_cast<int8_t>(pause);
+	control.steps = steps;
+	control.speed = speed;
+	GAME->server().sendLobbyPack(control);
+}
+
+void ObserverBar::writeFlags(bool pausedNow, int stepsTotal)
+{
 	boost::system::error_code ignored;
 	boost::filesystem::create_directories(flagFolder(), ignored);
-	if(pauseArea.isInside(local))
+	if(pausedNow)
+		std::ofstream((flagFolder() / "PAUSE").string()).put('1');
+	else
 	{
-		setPaused(!paused);
-		if(paused)
-			std::ofstream((flagFolder() / "PAUSE").string()).put('1');
-		else
-		{
-			boost::filesystem::remove(flagFolder() / "PAUSE", ignored);
-			boost::filesystem::remove(flagFolder() / "STEP", ignored);
-		}
+		boost::filesystem::remove(flagFolder() / "PAUSE", ignored);
+		boost::filesystem::remove(flagFolder() / "STEP", ignored);
 	}
-	else if(stepArea.isInside(local) && paused)
-	{
-		// one action: the server lets one held request through; OmniAI makes one hero move (it deletes STEP after it) and holds again
+	if(pausedNow && stepsTotal > stepsWritten)
 		std::ofstream((flagFolder() / "STEP").string()).put('1');
-		DmbObserverPause::steps++;
-	}
+	stepsWritten = stepsTotal;
 }
 
 void ObserverBar::setPaused(bool on)
 {
 	paused = on;
-	DmbObserverPause::paused = on;
-	if(!on)
-		DmbObserverPause::steps = 0;
 	pauseLabel->setText(paused ? "Resume" : "Pause");
 	logGlobal->info("Observer: the game is %s", paused ? "paused" : "running");
 }
@@ -188,15 +195,10 @@ void ObserverBar::setPaused(bool on)
 void ObserverBar::mouseMoved(const Point & cursorPosition, const Point & lastUpdateDistance)
 {
 	const Point local = cursorPosition - pos.topLeft();
-	static const std::string text = HOST_ONLY_HELP;
 	static const std::string battlesHelp = BATTLES_HELP;
 	const auto status = ENGINE->statusbar(); // a battle window has its own console, and a window with none has no status bar to write to
 	if(!status)
 		return;
-	if(!canPause && (pauseArea.isInside(local) || stepArea.isInside(local) || speedArea.isInside(local)))
-		status->write(text);
-	else
-		status->clearIfMatching(text);
 	if(battlesArea.isInside(local))
 		status->write(battlesHelp);
 	else
@@ -206,23 +208,40 @@ void ObserverBar::mouseMoved(const Point & cursorPosition, const Point & lastUpd
 void ObserverBar::hover(bool on)
 {
 	if(!on && ENGINE->statusbar())
-	{
-		ENGINE->statusbar()->clearIfMatching(HOST_ONLY_HELP);
 		ENGINE->statusbar()->clearIfMatching(BATTLES_HELP);
-	}
 }
 
 void ObserverBar::tick(uint32_t msPassed)
 {
 	// the watch console's p and Enter write and remove the same PAUSE file: the bar follows it twice a second, so either control pauses the whole game
-	sinceFlagCheck += msPassed;
-	if(canPause && sinceFlagCheck >= 500)
+	// S704: what the server last said about the pause, the steps and the speed (ObserverState): every observer's bar follows it, and the host's makes OmniAI's flag
+	// files match
+	const bool seenPaused = DmbObserverPause::seenPaused;
+	const int seenSteps = DmbObserverPause::seenStepsTotal;
+	const int seenSpeed = DmbObserverPause::seenSpeedMs;
+	const bool changed = seenPaused != paused || seenSteps != stepsWritten;
+	if(seenPaused != paused)
+		setPaused(seenPaused);
+	if(isHost && changed)
+		writeFlags(seenPaused, seenSteps);
+	else if(!isHost)
+		stepsWritten = seenSteps;
+	if(seenSpeed >= 0 && seenSpeed != static_cast<int>(settings["adventure"]["enemyMoveTime"].Float()))
 	{
+		Settings entry = settings.write["adventure"]["enemyMoveTime"];
+		entry->Float() = seenSpeed;
+		speedLabel->setText(speedText(seenSpeed));
+		logGlobal->info("Observer: enemy hero speed %d ms a tile", seenSpeed);
+	}
+	sinceFlagCheck += msPassed;
+	if(isHost && sinceFlagCheck >= 500)
+	{
+		// the watch console's p and Enter write and remove the same PAUSE file (above, "the bar follows it"): the host's bar asks the server for it, so either control pauses the game for every observer
 		sinceFlagCheck = 0;
 		boost::system::error_code ignored;
 		const bool flag = boost::filesystem::exists(flagFolder() / "PAUSE", ignored);
 		if(flag != paused)
-			setPaused(flag);
+			ask(flag ? 1 : 0, 0, -1);
 	}
 	const auto * callback = GAME->interface() ? GAME->interface()->cb.get() : nullptr;
 	if(!callback)

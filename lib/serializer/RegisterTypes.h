@@ -322,6 +322,8 @@ void registerTypes(Serializer &s)
 	s.template registerType<LobbySetSeatColor>(322); // DMB (S303, S424): the colour a seat is drawn in
 	s.template registerType<SeatDropped>(323); // DMB (S611): the host is asked about a dropped seat
 	s.template registerType<SeatDroppedAnswer>(324); // DMB (S611): the host's answer
+	s.template registerType<ObserverControl>(325); // DMB (S704): an observer's pause, step or speed
+	s.template registerType<ObserverState>(326); // DMB (S704): the pause, steps and speed every observer shares
 }
 
 VCMI_LIB_NAMESPACE_END

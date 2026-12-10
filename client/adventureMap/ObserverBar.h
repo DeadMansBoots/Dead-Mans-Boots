@@ -33,12 +33,18 @@ class ObserverBar : public CIntObject
 	bool paused = false;
 	/// the bar of the adventure map owns the PAUSE and STEP flags (it clears them when it is made and when it goes); the bar on a battle window shares them and clears nothing
 	bool ownsFlags = true;
-	/// only the host's machine runs the AI, and so only it can stop one: the flag files are read on that machine (K, October 22nd: pause is for the host)
-	bool canPause = false;
+	/// only the host's machine runs the AI: the flag files are read on that machine, so only the host's bar writes them (K, October 22nd). S704 (K, December 10th:
+	/// "the host can change the speed, but the other can't"): every observer's bar controls the time, through the server, and every bar follows the server's state
+	bool isHost = false;
 	int shownDay = -1;
 	uint32_t sinceFlagCheck = 0;
-	/// the label and the server's hold (DmbObserverPause) follow
+	int stepsWritten = 0;
+	/// the label follows (the server's hold, DmbObserverPause::paused, is set by the server alone, on an ObserverControl)
 	void setPaused(bool on);
+	/// asks the server (ObserverControl) to pause, resume, step or set the speed; the bar changes when the server's answer comes
+	void ask(int pause, int steps, int speed);
+	/// the flag files of OmniAI's folder, made to match what the server said (the host only)
+	void writeFlags(bool pausedNow, int stepsTotal);
 
 public:
 	/// where the bar sits: top centre of `area` (the map view's rectangle)

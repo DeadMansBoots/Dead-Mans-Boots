@@ -79,6 +79,7 @@ public:
 	void visitAiTakeOver(AiTakeOver & pack) override;
 	void visitJoinRequestNotice(JoinRequestNotice & pack) override;
 	void visitSeatDropped(SeatDropped & pack) override;
+	void visitObserverState(ObserverState & pack) override;
 	void visitJoinAdmitted(JoinAdmitted & pack) override;
 	void visitTeleportDialog(TeleportDialog & pack) override;
 	void visitMapObjectSelectDialog(MapObjectSelectDialog & pack) override;

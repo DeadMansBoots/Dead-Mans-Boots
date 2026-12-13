@@ -384,6 +384,9 @@ BuildingInfo BuildAnalyzer::getBuildingOrPrerequisite(
 				return town->hasBuilt(id);
 			});
 
+			if(missingBuildings.empty())
+				return info;
+
 			auto otherDwelling = [](const BuildingID & id) -> bool
 			{
 				return id.isDwelling();

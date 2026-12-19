@@ -172,6 +172,7 @@ public:
 	CLevelWindow(const CGHeroInstance *hero, PrimarySkill pskill, std::vector<SecondarySkill> &skills, std::function<void(ui32)> callback);
 
 	void close() override;
+	bool awaitsAnswer() const override;
 };
 
 /// Town portal, castle gate window

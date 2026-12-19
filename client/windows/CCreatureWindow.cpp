@@ -867,6 +867,11 @@ CStackWindow::CStackWindow(const CCommanderInstance * commander, std::vector<ui3
 
 CStackWindow::~CStackWindow() = default;
 
+bool CStackWindow::awaitsAnswer() const
+{
+	return info->levelupInfo && !info->levelupInfo->skills.empty(); // closed, it has answered
+}
+
 void CStackWindow::close()
 {
 	if(info->levelupInfo && !info->levelupInfo->skills.empty())

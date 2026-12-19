@@ -55,6 +55,7 @@ public:
 	std::function<void()> onClose; // DMB: run once when the window closes, whichever way (the turn query waits for the no-town warning's close, as in stock)
 
 	void close() override;
+	bool awaitsAnswer() const override;
 	/// DMB (S611): closes the window even when another one lies on it
 	static void closeAnywhere(const std::shared_ptr<CInfoWindow> & window);
 	void showAll(Canvas & to) override;
@@ -67,7 +68,8 @@ public:
 
 	//use only before the game starts! (showYesNoDialog in GAME->interface() must be used then)
 	static void showInfoDialog(const std::string & text, const TCompsInfo & components, PlayerColor player = PlayerColor(1));
-	static void showYesNoDialog(const std::string & text, const TCompsInfo & components, const CFunctionList<void()> & onYes, const CFunctionList<void()> & onNo, PlayerColor player = PlayerColor(1));
+	/// askID must be set when this dialog is an answer to a question asked by server, so that this window does not get closed without answering
+	static void showYesNoDialog(const std::string & text, const TCompsInfo & components, const CFunctionList<void()> & onYes, const CFunctionList<void()> & onNo, PlayerColor player = PlayerColor(1), QueryID askID = QueryID::NONE);
 	static std::shared_ptr<CInfoWindow> create(const std::string & text, PlayerColor playerID = PlayerColor(1), const TCompsInfo & components = TCompsInfo());
 
 	/// create text from title and description: {title}\n\n description

@@ -201,6 +201,7 @@ class CStackWindow : public CWindowObject
 
 	void init();
 	void close() override;
+	bool awaitsAnswer() const override;
 	void showStackExperienceDetailsWindow();
 
 	std::string getCommanderSkillDescription(int skillIndex, int skillLevel);

@@ -612,6 +612,11 @@ void CLevelWindow::createSkillBox()
 	redraw();
 }
 
+bool CLevelWindow::awaitsAnswer() const
+{
+	return !skills.empty(); // closed, it has answered
+}
+
 void CLevelWindow::close()
 {
 	int idx = -1;

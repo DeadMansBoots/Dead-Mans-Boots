@@ -902,6 +902,7 @@ void ModManager::deletePreset(const std::string & presetName)
 void ModManager::activatePreset(const std::string & presetName)
 {
 	modsPreset->activatePreset(presetName);
+	addNewModsToPreset();
 	modsPreset->saveConfigurationState();
 }
 

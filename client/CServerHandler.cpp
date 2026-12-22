@@ -1014,6 +1014,7 @@ void CServerHandler::startGameplay(std::shared_ptr<CGameState> gameState)
 	{
 		ENGINE->windows().clear();
 		ENGINE->windows().pushWindow(adventureInt);
+		client->showAIReplaced(); // DMB (S323)
 		if(cameBack && GAME->interface())
 			adventureInt->onPlayerCameBack(GAME->interface()->playerID);
 	}

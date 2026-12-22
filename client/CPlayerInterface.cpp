@@ -248,6 +248,7 @@ void CPlayerInterface::playerStartsTurn(PlayerColor player)
 		// after map load - remove all active windows and replace them with adventure map
 		ENGINE->windows().clear();
 		ENGINE->windows().pushWindow(adventureInt);
+		GAME->server().client->showAIReplaced(); // DMB (S323)
 	}
 
 	EVENT_HANDLER_CALLED_BY_CLIENT;

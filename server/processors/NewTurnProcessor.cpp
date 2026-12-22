@@ -279,7 +279,7 @@ ResourceSet NewTurnProcessor::generatePlayerIncome(PlayerColor playerID, bool ne
 			int64_t totalIncomeToday = std::min(GameConstants::PLAYER_RESOURCES_CAP, incomeHandicapped[i] + dailyBonusToday);
 			incomeHandicapped[i] = totalIncomeToday;
 		}
-		logGlobal->info("S002: day %d: computer player %s gets the %s's daily income, %d gold", gameHandler->gameState().getDate(Date::DAY), playerID.toString(), difficultyName, incomeHandicapped[EGameResID::GOLD]);
+		logGlobal->info("S002: at the end of day %d computer player %s gets the %s's daily income, %d gold", gameHandler->gameState().getDate(Date::DAY), playerID.toString(), difficultyName, incomeHandicapped[EGameResID::GOLD]);
 	}
 
 	return incomeHandicapped;

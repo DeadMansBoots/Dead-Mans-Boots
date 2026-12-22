@@ -140,9 +140,12 @@ class CClient : public Environment, public IClient
 	};
 	mutable std::vector<AIReplaced> aiReplaced;
 	void noteAIReplaced(const AIReplaced & what, const std::string & detail) const;
-	void showAIReplaced() const;
 
 public:
+	/// Opens that window when there is something to tell and the map is on the screen. Called where the map takes the place of every open window at
+	/// the start of a game: a window opened before that is gone before anyone sees it
+	void showAIReplaced() const;
+
 	std::map<PlayerColor, std::shared_ptr<CGameInterface>> playerint;
 	std::map<PlayerColor, std::shared_ptr<CBattleGameInterface>> battleints;
 

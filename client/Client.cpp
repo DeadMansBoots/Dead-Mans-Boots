@@ -616,10 +616,10 @@ void CClient::showAIReplaced() const
 {
 	// DMB (S323, K, November 17th: "computers should get their ai-type for their name in game"): one window for the whole start, in plain words; the
 	// game goes on behind it and OK closes it
+	if(aiReplaced.empty() || !ENGINE || settings["session"]["headless"].Bool() || ENGINE->windows().findWindows<AdventureMapInterface>().empty())
+		return;
 	const auto list = std::move(aiReplaced);
 	aiReplaced.clear();
-	if(list.empty() || !ENGINE || settings["session"]["headless"].Bool())
-		return;
 	std::string text = "{" + LIBRARY->generaltexth->translate("vcmi.dmb.aiReplaced.title") + "}";
 	static const std::array<std::string, 4> whys = {"notInstalled", "notInstalled", "otherVersion", "broken"};
 	for(const auto & each : list)

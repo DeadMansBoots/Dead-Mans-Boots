@@ -1462,6 +1462,13 @@ void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & f
 	releaseHeldPacks();
 }
 
+void CVCMIServer::tellHost(const MetaString & text)
+{
+	SystemMessage message;
+	message.text = text;
+	sendPack(message, hostClientId);
+}
+
 void CVCMIServer::askAboutDroppedSeats()
 {
 	if(droppedSeats.empty())

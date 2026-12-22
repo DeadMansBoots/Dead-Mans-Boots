@@ -1105,6 +1105,7 @@
 	"vcmi.dmb.aiReplaced.insteadBattle" : "%instead fights its battles instead.",
 	"vcmi.dmb.defeat.hostWatches" : "Other players are still playing, and your computer hosts this game, so it goes on for them while you watch. If you leave, the game ends for them too.",
 	"vcmi.dmb.leave.endsGameForOthers" : "Other players are still playing, and your computer hosts this game: if you leave, it ends for them too.",
+	"vcmi.dmb.kick.nobody" : "Nobody was kicked: no player in this game is called %s. Type the color you see, for example '!kick teal'.",
 	"vcmi.dmb.reconnect.ask" : "You lost the connection to this game. Reconnect?",
 	"vcmi.dmb.battle.heroWears" : "Equipped",
 	"vcmi.dmb.battle.heroWearsNothing" : "Nothing equipped",

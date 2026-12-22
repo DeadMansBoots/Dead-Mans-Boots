@@ -13,6 +13,7 @@
 
 VCMI_LIB_NAMESPACE_BEGIN
 class PlayerColor;
+class MetaString;
 struct CPackForClient;
 
 VCMI_LIB_NAMESPACE_END
@@ -40,6 +41,8 @@ public:
 	virtual void battleEnded() {}
 	/// DMB (S611): the host's !waiting asks again about every seat that waits for a player who dropped
 	virtual void askAboutDroppedSeats() {}
+	/// DMB (S717-KICK): one line in the host's chat, for a command only the host can type
+	virtual void tellHost(const MetaString & text) {}
 	virtual bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const = 0;
 	virtual void applyPack(CPackForClient & pack) = 0;
 	virtual void sendPack(CPackForClient & pack, GameConnectionID connectionID) = 0;

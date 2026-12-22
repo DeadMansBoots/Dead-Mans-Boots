@@ -121,6 +121,7 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 public:
 	/// S611: the host's !waiting: the question about every seat that waits is asked again
 	void askAboutDroppedSeats() override;
+	void tellHost(const MetaString & text) override;
 private:
 	void assignSeat(const std::shared_ptr<GameConnection> & host, const AssignSeat & assign);
 	std::map<GameConnectionID, std::string> connectionSecrets;

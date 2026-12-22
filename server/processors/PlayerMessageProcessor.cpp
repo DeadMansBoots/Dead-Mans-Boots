@@ -90,19 +90,36 @@ void PlayerMessageProcessor::commandKick(PlayerColor player, const std::vector<s
 	if(words.size() == 2)
 	{
 		auto playername = words[1];
+		// S717-KICK: only a player who is still in the game can be meant: by the colour the host sees (picked in the lobby), else by the seat's own colour,
+		// else by its number. Stock 1.7.5 looked at the seats' own colours only and took one that nobody plays, or any number, and marking a player who does
+		// not exist ended the server and every client; so did a picked colour's name (played December 22nd)
 		PlayerColor playerToKick(PlayerColor::CANNOT_DETERMINE);
-		if(std::all_of(playername.begin(), playername.end(), ::isdigit))
-			playerToKick = PlayerColor(std::stoi(playername));
-		else
+		int best = 0;
+		for (PlayerColor color : PlayerColor::ALL_PLAYERS())
 		{
-			for (PlayerColor color : PlayerColor::ALL_PLAYERS())
+			const auto * state = gameHandler->gameInfo().getPlayerState(color, false);
+			if(!state || state->status != EPlayerStatus::INGAME)
+				continue;
+			const auto & seats = gameHandler->gameInfo().getStartInfo()->playerInfos;
+			const auto seat = seats.find(color);
+			const PlayerColor picked = seat != seats.end() && seat->second.shownColor.isValidPlayer() ? seat->second.shownColor : color;
+			const int match = playername == picked.toString() ? 3 : playername == color.toString() ? 2 : playername == std::to_string(color.getNum()) ? 1 : 0;
+			if(match > best)
 			{
-				if(color.toString() == playername)
-					playerToKick = color;
+				best = match;
+				playerToKick = color;
 			}
 		}
 
-		if(playerToKick != PlayerColor::CANNOT_DETERMINE)
+		if(playerToKick == PlayerColor::CANNOT_DETERMINE)
+		{
+			// a command that finds nobody says so to the host, who alone may type it
+			MetaString nobody;
+			nobody.appendTextID("vcmi.dmb.kick.nobody");
+			nobody.replaceRawString(playername);
+			gameHandler->gameServer().tellHost(nobody);
+		}
+		else
 		{
 			PlayerCheated pc;
 			pc.player = playerToKick;

@@ -49,7 +49,8 @@ std::string battlesText()
 }
 const char * const BATTLES_HELP = "Battles: watch or skip the battles that begin from now on";
 /// shown over the grey buttons when DmbObserverPause::mayControlTime leaves this observer out
-const char * const HOST_ONLY_HELP = "Pause, Step and Speed: only the host of the game controls the AI's time";
+const char * const HOST_ONLY_HELP = "Pause, Step and Speed: the host controls time while a person is playing";
+const char * const HOST_ONLY_LINE = "The host controls time";
 }
 
 boost::filesystem::path ObserverBar::flagFolder()
@@ -69,6 +70,7 @@ void ObserverBar::clearFlags()
 	DmbObserverPause::seenPaused = false;
 	DmbObserverPause::seenStepsTotal = 0;
 	DmbObserverPause::seenSpeedMs = -1;
+	DmbObserverPause::seenHumanSeated = false;
 }
 
 ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
@@ -80,7 +82,7 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	else
 		paused = DmbObserverPause::seenPaused; // the bar on a battle window shows the state the game is in, it does not reset it
 	isHost = GAME->server().isHost();
-	canControl = DmbObserverPause::mayControlTime(isHost);
+	canControl = DmbObserverPause::mayControlTime(isHost, DmbObserverPause::seenHumanSeated);
 	stepsWritten = DmbObserverPause::seenStepsTotal;
 	const ColorRGBA grey(120, 120, 120, 255);
 
@@ -106,6 +108,12 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	battlesArea = Rect(battlesX - 4, 0, battlesWidth + 8, HEIGHT);
 	battlesLabel = std::make_shared<CLabel>(battlesX + battlesWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, battlesText());
 	dayLabel = std::make_shared<CLabel>(battlesX + battlesWidth + GAP + dayWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, "Day");
+	// under grey buttons, why they are grey: seen without pointing at them
+	const int lineWidth = static_cast<int>(font->getStringWidth(HOST_ONLY_LINE)) + 2 * PAD;
+	hostLineBackground = std::make_shared<TransparentFilledRectangle>(Rect((width - lineWidth) / 2, HEIGHT, lineWidth, HEIGHT), ColorRGBA(0, 0, 0, 170), ColorRGBA(212, 175, 55, 255), 1);
+	hostLine = std::make_shared<CLabel>(width / 2, HEIGHT + HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, HOST_ONLY_LINE);
+	hostLineBackground->setEnabled(!canControl);
+	hostLine->setEnabled(!canControl);
 
 	addUsedEvents(LCLICK | TIME | MOVE | HOVER);
 }
@@ -236,6 +244,20 @@ void ObserverBar::tick(uint32_t msPassed)
 	{
 		askedForState = true;
 		ask(-1, 0, isHost ? static_cast<int>(settings["adventure"]["enemyMoveTime"].Float()) : -1);
+	}
+	// a person took or left a seat: the three buttons grey or come back
+	const bool mayNow = DmbObserverPause::mayControlTime(isHost, DmbObserverPause::seenHumanSeated);
+	if(mayNow != canControl)
+	{
+		canControl = mayNow;
+		const ColorRGBA grey(120, 120, 120, 255);
+		pauseLabel->setColor(canControl ? Colors::YELLOW : grey);
+		stepLabel->setColor(canControl ? Colors::WHITE : grey);
+		speedLabel->setColor(canControl ? Colors::YELLOW : grey);
+		hostLineBackground->setEnabled(!canControl);
+		hostLine->setEnabled(!canControl);
+		redraw();
+		logGlobal->info("Observer: the time buttons are %s", canControl ? "this watcher's" : "the host's");
 	}
 	const bool seenPaused = DmbObserverPause::seenPaused;
 	const int seenSteps = DmbObserverPause::seenStepsTotal;

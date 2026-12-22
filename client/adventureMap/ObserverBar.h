@@ -26,6 +26,9 @@ class ObserverBar : public CIntObject
 	std::shared_ptr<CLabel> dayLabel;
 	std::shared_ptr<CLabel> speedLabel;
 	std::shared_ptr<CLabel> battlesLabel;
+	/// shown under the bar while this watcher's Pause, Step and Speed are grey
+	std::shared_ptr<TransparentFilledRectangle> hostLineBackground;
+	std::shared_ptr<CLabel> hostLine;
 	Rect speedArea;
 	Rect battlesArea;
 	Rect pauseArea;

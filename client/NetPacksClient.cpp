@@ -872,6 +872,7 @@ void ApplyClientNetPackVisitor::visitObserverState(ObserverState & pack)
 	DmbObserverPause::seenPaused = pack.paused;
 	DmbObserverPause::seenStepsTotal = pack.stepsTotal;
 	DmbObserverPause::seenSpeedMs = pack.speed;
+	DmbObserverPause::seenHumanSeated = pack.humanSeated;
 }
 
 void ApplyClientNetPackVisitor::visitJoinRequestNotice(JoinRequestNotice & pack)

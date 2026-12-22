@@ -19,6 +19,8 @@
 #include "../lib/CConfigHandler.h"
 #include "LobbyNetPackVisitors.h"
 #include "processors/PlayerMessageProcessor.h"
+#include "processors/TurnOrderProcessor.h"
+#include "../lib/battle/BattleInfo.h"
 
 #include "../lib/CThreadHelper.h"
 #include "../lib/GameLibrary.h"
@@ -669,10 +671,10 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 		assignSeat(c, *assign);
 		return;
 	}
-	// DMB: while the host's observer bar pauses a watched game, a player's request waits here (and every one after it, so the order holds); the watcher's own
-	// requests (chat) pass
+	// DMB: while an observer bar pauses a watched game, a computer player's request waits here (and every computer request after it, so their order holds);
+	// a person's requests never wait (observerPauseHolds)
 	const auto * request = dynamic_cast<const CPackForServer *>(pack.get());
-	if(getState() == EServerState::GAMEPLAY && request && !request->player.isSpectator() && (DmbObserverPause::paused || !heldPacks.empty()))
+	if(getState() == EServerState::GAMEPLAY && request && (DmbObserverPause::paused || !heldPacks.empty()) && observerPauseHolds(request->player))
 	{
 		heldPacks.emplace_back(c, std::move(pack));
 		releaseHeldPacks();
@@ -687,6 +689,14 @@ void CVCMIServer::releaseHeldPacks()
 	// unpaused: all of them, in order; paused: one for each step the bar asked for
 	while(!heldPacks.empty() && getState() == EServerState::GAMEPLAY)
 	{
+		// a person has taken the seat since its computer asked: that request is not theirs
+		const auto * waiting = dynamic_cast<const CPackForServer *>(heldPacks.front().second.get());
+		if(waiting && humanHasSeat(waiting->player))
+		{
+			logNetwork->info("S704: a held request of seat %s is dropped, a person has the seat now", waiting->player.toString());
+			heldPacks.pop_front();
+			continue;
+		}
 		if(DmbObserverPause::paused)
 		{
 			int steps = DmbObserverPause::steps.load();
@@ -700,6 +710,92 @@ void CVCMIServer::releaseHeldPacks()
 	}
 	if(getState() != EServerState::GAMEPLAY)
 		heldPacks.clear();
+}
+
+bool CVCMIServer::humanHasSeat(const PlayerColor & seat) const
+{
+	// a seat whose person dropped and is waited for is still a person's seat
+	const auto settings = si->playerInfos.find(seat);
+	return settings != si->playerInfos.end() && (settings->second.isControlledByHuman() || droppedSeats.count(seat));
+}
+
+bool CVCMIServer::anyHumanSeated() const
+{
+	for(const auto & [color, settings] : si->playerInfos)
+	{
+		const auto * state = gh ? gh->gameInfo().getPlayerState(color, false) : nullptr;
+		if(state && state->status == EPlayerStatus::INGAME && humanHasSeat(color))
+			return true;
+	}
+	return false;
+}
+
+bool CVCMIServer::observerPauseHolds(const PlayerColor & player) const
+{
+	// S704 (K, November 5th: "time only controls the speed of the AI players"): the pause holds a computer player on its turn. A person's requests, the
+	// answers a computer owes during a person's turn (and neutral creatures), and every request while a person fights a battle go through
+	if(!gh || !si->playerInfos.count(player) || humanHasSeat(player) || !gh->turnOrder->isPlayerMakingTurn(player))
+		return false;
+	for(const auto & battle : gh->gameState().currentBattles)
+		if(humanHasSeat(battle->getSidePlayer(BattleSide::ATTACKER)) || humanHasSeat(battle->getSidePlayer(BattleSide::DEFENDER)))
+			return false;
+	return true;
+}
+
+bool CVCMIServer::someoneMayControlTime(bool humanSeated) const
+{
+	// an observer bar is on a client with no seat still in the game
+	for(const auto & connection : activeConnections)
+	{
+		bool seated = false;
+		for(const auto & [color, settings] : si->playerInfos)
+		{
+			const auto * state = gh ? gh->gameInfo().getPlayerState(color, false) : nullptr;
+			if(!state || state->status != EPlayerStatus::INGAME)
+				continue;
+			for(const auto & id : settings.connectedPlayerIDs)
+			{
+				const auto name = playerNames.find(id);
+				seated = seated || (name != playerNames.end() && name->second.connection == connection->connectionID);
+			}
+		}
+		if(!seated && DmbObserverPause::mayControlTime(isClientHost(connection->connectionID), humanSeated))
+			return true;
+	}
+	return false;
+}
+
+void CVCMIServer::sendObserverState()
+{
+	ObserverState state;
+	state.paused = DmbObserverPause::paused;
+	state.stepsTotal = DmbObserverPause::stepsTotal;
+	state.speed = DmbObserverPause::speedMs;
+	state.humanSeated = observerHumanSeated;
+	logNetwork->info("S704: the observers' game is %s, %d step(s) asked, speed %d ms a tile, %s", state.paused ? "paused" : "running", state.stepsTotal,
+		state.speed, state.humanSeated ? "a person has a seat" : "computers only");
+	for(const auto & each : activeConnections)
+		each->sendPack(state);
+}
+
+void CVCMIServer::updateObserverTime()
+{
+	// S704: seats change in several ways while a game runs (a join, a drop, a hand-over to the computer, a defeat), so it is looked at with the timers:
+	// the bars follow who has a seat, and a pause ends by itself when nobody left on a bar may end it
+	if(!gh || getState() != EServerState::GAMEPLAY)
+		return;
+	const bool humanSeated = anyHumanSeated();
+	bool changed = humanSeated != observerHumanSeated;
+	observerHumanSeated = humanSeated;
+	if(DmbObserverPause::paused && !someoneMayControlTime(humanSeated))
+	{
+		logNetwork->info("S704: the pause ends, nobody watching may end it");
+		DmbObserverPause::paused = false;
+		DmbObserverPause::steps = 0;
+		changed = true;
+	}
+	if(changed)
+		sendObserverState();
 }
 
 void CVCMIServer::setState(EServerState value)
@@ -806,6 +902,7 @@ void CVCMIServer::onTimer()
 	networkHandler->createTimer(*this, serverUpdateInterval);
 	if (msDelta.count() && !DmbObserverPause::paused && !gameEnded) // DMB (S170): an ended game's turn timers stand still while its clients leave
 		gh->tick(msDelta.count());
+	updateObserverTime();
 	releaseHeldPacks();
 }
 
@@ -1341,8 +1438,13 @@ void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & f
 	if(!gh || getState() != EServerState::GAMEPLAY)
 		return;
 	const bool changes = control.pause >= 0 || control.steps > 0 || control.speed >= 0;
-	if(changes && !DmbObserverPause::mayControlTime(isClientHost(from->connectionID)))
+	observerHumanSeated = anyHumanSeated();
+	if(changes && !DmbObserverPause::mayControlTime(isClientHost(from->connectionID), observerHumanSeated))
+	{
+		logNetwork->info("S704: a change of the watched game's time is refused: a person has a seat and the asker is not the host");
+		sendObserverState();
 		return;
+	}
 	if(control.pause >= 0)
 	{
 		DmbObserverPause::paused = control.pause != 0;
@@ -1356,13 +1458,7 @@ void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & f
 	}
 	if(control.speed >= 0)
 		DmbObserverPause::speedMs = control.speed;
-	ObserverState state;
-	state.paused = DmbObserverPause::paused;
-	state.stepsTotal = DmbObserverPause::stepsTotal;
-	state.speed = DmbObserverPause::speedMs;
-	logNetwork->info("S704: the observers' game is %s, %d step(s) asked, speed %d ms a tile", state.paused ? "paused" : "running", state.stepsTotal, state.speed);
-	for(const auto & each : activeConnections)
-		each->sendPack(state);
+	sendObserverState();
 	releaseHeldPacks();
 }
 

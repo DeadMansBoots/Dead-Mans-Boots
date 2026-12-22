@@ -148,12 +148,13 @@ struct DLL_LINKAGE ObserverControl : public CLobbyPackToServer
 	}
 };
 
-/// DMB (S704): the pause, the steps asked so far and the speed every observer shares (server to every connection)
+/// DMB (S704): the pause, the steps asked so far and the speed every observer shares, and whether a person has a seat (server to every connection)
 struct DLL_LINKAGE ObserverState : public CPackForClient
 {
 	bool paused = false;
 	int32_t stepsTotal = 0;
 	int32_t speed = -1;
+	bool humanSeated = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -162,6 +163,7 @@ struct DLL_LINKAGE ObserverState : public CPackForClient
 		h & paused;
 		h & stepsTotal;
 		h & speed;
+		h & humanSeated;
 	}
 };
 

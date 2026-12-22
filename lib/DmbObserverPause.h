@@ -26,11 +26,14 @@ inline std::atomic<int> speedMs{-1};
 inline std::atomic<bool> seenPaused{false};
 inline std::atomic<int> seenStepsTotal{0};
 inline std::atomic<int> seenSpeedMs{-1};
+/// whether a person has a seat in the watched game, as the server last said (ObserverState)
+inline std::atomic<bool> seenHumanSeated{false};
 
 /// Who may pause, step and set the speed of a watched game. The one place this is decided: the server refuses a change from anyone else and the bar greys the
-/// three buttons. K, December 10th (S704): every observer. His November 5th words said the host only, and he has not chosen between the two.
-inline bool mayControlTime(bool /*isHost*/)
+/// three buttons. While a person has a seat: the host only (K, November 5th: "time controls only belong to the host always"), so a watcher cannot stop a game
+/// someone is playing. With computers only: every observer (K, December 10th, S704), until K chooses between the two.
+inline bool mayControlTime(bool isHost, bool humanSeated)
 {
-	return true;
+	return isHost || !humanSeated;
 }
 }

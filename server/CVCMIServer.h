@@ -63,6 +63,14 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// DMB: requests from players held while the host's observer bar pauses the game (DmbObserverPause), in arrival order
 	std::deque<std::pair<std::shared_ptr<GameConnection>, std::unique_ptr<CPack>>> heldPacks;
 	void releaseHeldPacks();
+	/// S704: what the observer bars share: whether a person has a seat (as last told), whose requests the pause holds, and whether anyone watching may end it
+	bool observerHumanSeated = false;
+	bool humanHasSeat(const PlayerColor & seat) const;
+	bool anyHumanSeated() const;
+	bool observerPauseHolds(const PlayerColor & player) const;
+	bool someoneMayControlTime(bool humanSeated) const;
+	void sendObserverState();
+	void updateObserverTime();
 
 	GameConnectionID currentClientId;
 	PlayerConnectionID currentPlayerId;

@@ -18,6 +18,7 @@ VCMI_LIB_NAMESPACE_BEGIN
 
 class ModDescription;
 class CMapGenOptions;
+class JsonNode;
 struct StartInfo;
 
 /// DMB: a map generator is a mod that carries a program making random maps, and the layout of the
@@ -45,7 +46,8 @@ struct DLL_LINKAGE MapGeneratorInfo
 	/// player's town (generateForGame). Without it, its tab's Generate button makes a map to pick.
 	bool atBegin = false;
 	/// mod.json "arguments": the optional arguments its command takes, which DMB passes only to a
-	/// generator that lists them (a command refuses an argument it does not know): "humanColors"
+	/// generator that lists them (a command refuses an argument it does not know): "humanColors", "heroes",
+	/// "layout", "settingsVersion" (the version forgetOldDefaults left in the settings: from 2 on every number is the player's own)
 	std::set<std::string> arguments;
 };
 
@@ -105,6 +107,14 @@ namespace MapGenerators
 	/// (client/lobby/MapGenPreview.h) runs the generator with the same arguments, so the picture is of the map Begin would make.
 	DLL_LINKAGE std::vector<std::string> gameArguments(const MapGeneratorInfo & generator, const CMapGenOptions & options, const StartInfo & start, int seed,
 		boost::filesystem::path & outPath);
+
+	/// S385, S358 (K: "the sliders always dominate and rule. The exception is \"random\" or \"Template\" those defer"): an older lobby
+	/// stored a number for every slider of the generator's tab, touched or not, and the generator takes a stored number as the player's order. `store` is
+	/// the tab's stored settings ("params", "settingsVersion"), `list` the module's old-defaults.json: {"settingsVersion": 2, "params": {"zoneCells":
+	/// [400, 250], ...}}, every number that was once a slider's plain default. A store without that version loses each number that equals an old default of
+	/// its key, which is Template again; it keeps all the others and gets the version. From then on a number is the player's, whatever it is.
+	/// Returns the count of numbers erased; nothing when the store has the version already or `list` names none (the store is then untouched).
+	DLL_LINKAGE std::optional<int> forgetOldDefaults(JsonNode & store, const JsonNode & list);
 
 	/// The cmd.exe line that runs a .cmd or .bat generator `script` with `args`: cmd /c ""script" "arg" ...", every argument
 	/// in quotes, so & | < > ^ ( ) in a template name or a folder are text. A quote, a percent sign or a line break cannot be

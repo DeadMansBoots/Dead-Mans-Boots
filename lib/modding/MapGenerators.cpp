@@ -411,7 +411,42 @@ std::vector<std::string> MapGenerators::gameArguments(const MapGeneratorInfo & g
 		args.push_back(lever.first == "rivers" ? "--rivers" : "--bio." + lever.first);
 		args.push_back(value.str());
 	}
+	if(generator->arguments.count("settingsVersion") && chosen["settingsVersion"].isNumber()) // S385: the numbers above are the player's own
+	{
+		args.push_back("--settingsVersion");
+		args.push_back(std::to_string(chosen["settingsVersion"].Integer()));
+	}
 	return args;
+}
+
+std::optional<int> MapGenerators::forgetOldDefaults(JsonNode & store, const JsonNode & list)
+{
+	const JsonNode & stored = store;
+	const JsonNode & version = list["settingsVersion"];
+	if(!version.isNumber() || (stored["settingsVersion"].isNumber() && stored["settingsVersion"].Integer() >= version.Integer()))
+		return std::nullopt;
+
+	int erased = 0;
+	if(stored["params"].isStruct())
+	{
+		JsonMap & params = store["params"].Struct();
+		for(const auto & [lever, defaults] : list["params"].Struct())
+		{
+			const auto found = params.find(lever);
+			if(found == params.end() || !found->second.isNumber())
+				continue;
+			const double value = found->second.Float();
+			for(const auto & old : defaults.Vector())
+				if(old.isNumber() && std::abs(value - old.Float()) <= 1e-6 * std::max(1.0, std::abs(old.Float())))
+				{
+					params.erase(found);
+					++erased;
+					break;
+				}
+		}
+	}
+	store["settingsVersion"].Integer() = version.Integer();
+	return erased;
 }
 
 boost::filesystem::path MapGenerators::generateForGame(const CMapGenOptions & options, const StartInfo & start, int seed, Load::Progress * progress)

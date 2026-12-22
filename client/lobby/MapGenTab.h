@@ -111,6 +111,8 @@ class MapGenTab : public InterfaceObjectConfigurable
 	/// that widget's own handlers run
 	void refreshPagesAfterClick();
 	void resetToDefaults();
+	/// S385: once, the numbers an older lobby stored for sliders nobody touched go (MapGenerators::forgetOldDefaults)
+	void forgetOldDefaults();
 	void chooseTemplate();
 	/// the templates the generator's module lists as approved (its approved-templates.json), in lower case
 	std::vector<std::string> approvedNames() const;

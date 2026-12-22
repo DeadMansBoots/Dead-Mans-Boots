@@ -580,6 +580,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	OBJECT_CONSTRUCTION;
 	recActions = 0; // hidden until its lobby button opens it, like the other tabs
 	restoreOwnStateAfterCrash(); // before anything reads the settings
+	forgetOldDefaults();
 	dropUnapprovedTemplate();
 
 	// the mod's own filesystem, so a file of the same name in another mod never stands in
@@ -1060,6 +1061,35 @@ void MapGenTab::restoreOwnStateAfterCrash()
 	boost::filesystem::remove(file, ignored);
 }
 
+/// The old defaults of the generator's sliders: the module's own old-defaults.json, else DMB's copy for the modules published before they had one
+static JsonNode oldDefaultsOf(const std::string & modID)
+{
+	if(const auto folder = AddonCode::modFolder(modID))
+	{
+		std::ifstream in((*folder / "old-defaults.json").c_str(), std::ios::binary);
+		if(in)
+		{
+			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			return JsonNode(text.data(), text.size(), "old-defaults.json");
+		}
+	}
+	const JsonNode known(JsonPath::builtin("config/mapGenOldDefaults.json"));
+	return known[modID];
+}
+
+void MapGenTab::forgetOldDefaults()
+{
+	JsonNode own = persistentStorage["mapGen"];
+	const auto erased = MapGenerators::forgetOldDefaults(own, oldDefaultsOf(generator.modID));
+	if(!erased)
+		return;
+	const JsonNode & kept = own;
+	logGlobal->info("Map generator %s: settings of an older lobby: %d numbers that were only old defaults are Template again, %d kept (settings version %d, S385)",
+		generator.name, *erased, static_cast<int>(kept["params"].Struct().size()), static_cast<int>(kept["settingsVersion"].Integer()));
+	Settings stored = persistentStorage.write["mapGen"];
+	*stored.operator->() = own;
+}
+
 JsonNode MapGenTab::withBandDefaults(JsonNode page) const
 {
 	if(bandValues.empty())
@@ -1364,6 +1394,8 @@ std::shared_ptr<CMapGenOptions> MapGenTab::lobbyOptions() const
 	chosen["map"]["template"].String() = templateName();
 	chosen["params"] = stored["params"];
 	chosen["preset"].String() = preset();
+	if(stored["settingsVersion"].isNumber())
+		chosen["settingsVersion"] = stored["settingsVersion"]; // S385
 	options->setExternalGenerator(generator.modID, chosen);
 	return options;
 }
@@ -1449,6 +1481,8 @@ void MapGenTab::savePreset()
 		preset["map"] = stored["map"];
 		preset["params"] = stored["params"];
 		preset["preset"] = stored["preset"];
+		if(stored["settingsVersion"].isNumber())
+			preset["settingsVersion"] = stored["settingsVersion"]; // S385: a file without it was saved by an older lobby
 		boost::system::error_code ec;
 		boost::filesystem::create_directories(presetFolder(), ec);
 		const auto path = presetFolder() / (name + ".json");
@@ -1485,7 +1519,11 @@ void MapGenTab::loadPreset()
 			const auto path = presetFolder() / (names[index] + ".json");
 			std::ifstream in(path.c_str(), std::ios::binary);
 			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			const JsonNode preset(reinterpret_cast<const std::byte *>(text.data()), text.size(), path.string());
+			JsonNode loadedPreset(reinterpret_cast<const std::byte *>(text.data()), text.size(), path.string());
+			// S385: a file an older lobby saved has a number for every slider, touched or not, as its store had
+			if(const auto erased = MapGenerators::forgetOldDefaults(loadedPreset, oldDefaultsOf(generator.modID)))
+				logGlobal->info("Map generator %s: %s was saved by an older lobby: %d numbers that were only old defaults are Template (S385)", generator.name, path.string(), *erased);
+			const JsonNode & preset = loadedPreset;
 			// the saved settings in place of the tab's, as they were saved
 			{
 				Settings map = persistentStorage.write["mapGen"]["map"];
@@ -2757,6 +2795,11 @@ void MapGenTab::generate()
 		// rivers is a generator flag of its own, not a --bio setting
 		args.push_back(lever.first == "rivers" ? "--rivers" : "--bio." + lever.first);
 		args.push_back(value.str());
+	}
+	if(generator.arguments.count("settingsVersion") && persistentStorage["mapGen"]["settingsVersion"].isNumber()) // S385
+	{
+		args.push_back("--settingsVersion");
+		args.push_back(std::to_string(persistentStorage["mapGen"]["settingsVersion"].Integer()));
 	}
 
 	boost::system::error_code dirEc;

@@ -26,4 +26,11 @@ inline std::atomic<int> speedMs{-1};
 inline std::atomic<bool> seenPaused{false};
 inline std::atomic<int> seenStepsTotal{0};
 inline std::atomic<int> seenSpeedMs{-1};
+
+/// Who may pause, step and set the speed of a watched game. The one place this is decided: the server refuses a change from anyone else and the bar greys the
+/// three buttons. K, December 10th (S704): every observer. His November 5th words said the host only, and he has not chosen between the two.
+inline bool mayControlTime(bool /*isHost*/)
+{
+	return true;
+}
 }

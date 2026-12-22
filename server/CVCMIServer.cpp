@@ -646,7 +646,7 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 	}
 	if(const auto * observerControl = dynamic_cast<const ObserverControl *>(pack.get()))
 	{
-		applyObserverControl(*observerControl);
+		applyObserverControl(c, *observerControl);
 		return;
 	}
 	if(const auto * policy = dynamic_cast<const JoinPolicy *>(pack.get()))
@@ -1332,12 +1332,16 @@ void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host
 	sendPack(done, hostClientId);
 }
 
-void CVCMIServer::applyObserverControl(const ObserverControl & control)
+void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control)
 {
 	// S704 (K, December 10th: "games are getting desynced with two players in spectator mode, the host can change the speed, but the other can't. theres no
-	// sync of speed or pause state for observers, so that needs fixed"): any observer sets the pause, the steps and the speed, here, where the game holds its
-	// requests (DmbObserverPause), and every connection is told what they are now, so every bar shows the same
+	// sync of speed or pause state for observers, so that needs fixed"): an observer sets the pause, the steps and the speed, here, where the game holds its
+	// requests (DmbObserverPause), and every connection is told what they are now, so every bar shows the same. A request that changes nothing is a bar
+	// asking for the state as it is made (the start of the game, a player who joins later); anyone gets that answer
 	if(!gh || getState() != EServerState::GAMEPLAY)
+		return;
+	const bool changes = control.pause >= 0 || control.steps > 0 || control.speed >= 0;
+	if(changes && !DmbObserverPause::mayControlTime(isClientHost(from->connectionID)))
 		return;
 	if(control.pause >= 0)
 	{

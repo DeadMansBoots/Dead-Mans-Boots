@@ -36,6 +36,10 @@ class ObserverBar : public CIntObject
 	/// only the host's machine runs the AI: the flag files are read on that machine, so only the host's bar writes them (K, October 22nd). S704 (K, December 10th:
 	/// "the host can change the speed, but the other can't"): every observer's bar controls the time, through the server, and every bar follows the server's state
 	bool isHost = false;
+	/// DmbObserverPause::mayControlTime: whether this observer's Pause, Step and Speed work (they are grey and say why when not)
+	bool canControl = false;
+	/// the bar has asked the server what the shared pause and speed are (tick)
+	bool askedForState = false;
 	int shownDay = -1;
 	uint32_t sinceFlagCheck = 0;
 	int stepsWritten = 0;

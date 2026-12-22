@@ -26,8 +26,19 @@ void CBattleQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObje
 {
 	assert(result);
 
-	if(result)
-		visitedObject->battleFinished(*gh, visitingHero, *result);
+	if(!result)
+		return;
+
+	// DMB (S717, the server crash of a won battle with nobody left): the winner's last creatures can be ones raised for this battle only; they are gone
+	// when the casualties are counted, and a hero with no army is removed (BattleResultProcessor::battleFinalize). The place then has no hero to give
+	// its reward to: for it the battle ended with nobody standing, which is a draw
+	BattleResult told = *result;
+	if(!visitingHero && told.winner == BattleSide::ATTACKER)
+	{
+		logGlobal->info("The hero that won the battle at %s has no army left and is gone: the place takes it as a draw (S717)", visitedObject->getObjectName());
+		told.winner = BattleSide::NONE;
+	}
+	visitedObject->battleFinished(*gh, visitingHero, told);
 }
 
 CBattleQuery::CBattleQuery(CGameHandler * owner, const IBattleInfo * bi):

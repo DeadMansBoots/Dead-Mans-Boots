@@ -133,6 +133,7 @@ void ChatChip::closePanel()
 		return;
 	closedPanelArea = panel->pos;
 	repaintFrames = 6;
+	panel->releaseFocus(); // DMB (S717): a panel destroyed with the text focus left the text input on, and E, K and every other letter key did nothing
 	removeChild(panel.get(), false);
 	panel.reset();
 	ENGINE->windows().totalRedraw();

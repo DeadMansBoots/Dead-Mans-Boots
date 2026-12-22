@@ -48,13 +48,14 @@ void CAdventureAI::battleStart(const BattleID & battleID, const CCreatureSet * a
 		const auto seat = si->playerInfos.find(*me);
 		if(seat != si->playerInfos.end() && !seat->second.aiBattle.empty())
 		{
-			if(!CDynLibHandler::findAILibrary(seat->second.aiBattle, true).empty())
+			if(CDynLibHandler::whoPlays(seat->second.aiBattle, true).why == CDynLibHandler::Playing::Why::LOADS)
 				battleName = seat->second.aiBattle;
 			else
 				logGlobal->warn("Player %s: the seat's battle AI %s is not installed here; %s fights instead", me->toString(), seat->second.aiBattle, battleName);
 		}
 	}
-	battleAI = CDynLibHandler::getNewBattleAI(battleName);
+	// S323: the one the start's notice named when the launcher's choice cannot load
+	battleAI = CDynLibHandler::getNewBattleAI(CDynLibHandler::whoPlays(battleName, true).name);
 	battleAI->initBattleInterface(env, cbc);
 	battleAI->battleStart(battleID, army1, army2, tile, hero1, hero2, side, replayAllowed);
 }

@@ -18,6 +18,19 @@ double townWeight(int remaining)
 	return std::min(1.0, remaining / 5.0);
 }
 
+void addGains(std::vector<HeroStart> & heroes, const std::vector<HeroNow> & heroesNow)
+{
+	for(HeroStart & start : heroes)
+		for(const HeroNow & hero : heroesNow)
+			if(hero.id == start.id)
+			{
+				const int before = start.seen < 0 ? start.movement : start.seen;
+				if(hero.movement > before)
+					start.movement += hero.movement - before;
+				start.seen = hero.movement;
+			}
+}
+
 int percent(const std::vector<HeroStart> & heroes, const std::vector<TownStart> & towns, const std::vector<HeroNow> & heroesNow, const std::vector<TownNow> & townsNow)
 {
 	const auto findHero = [&heroesNow](int id) -> const HeroNow *

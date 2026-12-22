@@ -259,7 +259,9 @@ ResourceSet NewTurnProcessor::generatePlayerIncome(PlayerColor playerID, bool ne
 	if (!state.isHuman())
 	{
 		// Initialize bonuses for different resources
-		int difficultyIndex = gameHandler->gameState().getStartInfo()->difficulty;
+		// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own tier when the host gave it one, as its starting
+		// resources (S375); stock uses the game's difficulty for every computer player
+		int difficultyIndex = playerSettings->startingTier(false, gameHandler->gameState().getStartInfo()->difficulty);
 		const std::string & difficultyName = GameConstants::DIFFICULTY_NAMES[difficultyIndex];
 		const JsonNode & weeklyBonusesConfig = gameHandler->gameState().getSettings().getValue(EGameSettings::RESOURCES_WEEKLY_BONUSES_AI);
 		const JsonNode & difficultyConfig = weeklyBonusesConfig[difficultyName];
@@ -277,6 +279,7 @@ ResourceSet NewTurnProcessor::generatePlayerIncome(PlayerColor playerID, bool ne
 			int64_t totalIncomeToday = std::min(GameConstants::PLAYER_RESOURCES_CAP, incomeHandicapped[i] + dailyBonusToday);
 			incomeHandicapped[i] = totalIncomeToday;
 		}
+		logGlobal->info("S002: day %d: computer player %s gets the %s's daily income, %d gold", gameHandler->gameState().getDate(Date::DAY), playerID.toString(), difficultyName, incomeHandicapped[EGameResID::GOLD]);
 	}
 
 	return incomeHandicapped;

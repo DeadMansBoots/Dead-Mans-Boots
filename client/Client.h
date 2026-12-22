@@ -128,8 +128,19 @@ class CClient : public Environment, public IClient
 	std::shared_ptr<CGameState> gamestate;
 	int requestCounter = 1;
 	std::set<PlayerColor> advInterfaceReadySent;
-	/// DMB (S002): one line per seat whose own AI is not installed here, shown to the host once the interfaces are made
-	mutable std::vector<std::string> seatAIFallbacks;
+	/// DMB (S002, S323): the AIs the host's settings or the seats chose that cannot play here, each with the seats it was for and what plays
+	/// them instead; shown to the host in one window once the interfaces are made
+	struct AIReplaced
+	{
+		std::string wanted;
+		std::string instead;
+		int why = 0;
+		std::vector<PlayerColor> seats;
+		bool battle = false;
+	};
+	mutable std::vector<AIReplaced> aiReplaced;
+	void noteAIReplaced(const AIReplaced & what, const std::string & detail) const;
+	void showAIReplaced() const;
 
 public:
 	std::map<PlayerColor, std::shared_ptr<CGameInterface>> playerint;

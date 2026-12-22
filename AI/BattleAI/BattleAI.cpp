@@ -200,9 +200,14 @@ static float getStrengthRatio(std::shared_ptr<CBattleInfoCallback> cb, BattleSid
 	return enemy == 0 ? 1.0f : static_cast<float>(our) / enemy;
 }
 
-int getSimulationTurnsCount(const StartInfo * startInfo)
+int getSimulationTurnsCount(const StartInfo * startInfo, const PlayerColor & player)
 {
-	return startInfo->difficulty < 4 ? 2 : 10;
+	// DMB (S002): a computer seat with a tier of its own looks as far ahead as that tier; neutral creatures and a person's auto combat follow the
+	// game's difficulty, as in stock
+	const auto seat = startInfo->playerInfos.find(player);
+	const bool ownTier = seat != startInfo->playerInfos.end() && seat->second.isControlledByAI();
+	const int tier = ownTier ? seat->second.aiTierOr(startInfo->difficulty) : startInfo->difficulty;
+	return tier < 4 ? 2 : 10;
 }
 
 void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
@@ -269,7 +274,7 @@ void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
 	BattleEvaluator evaluator(
 		env, cb, stack, playerID, battleID, side,
 		getStrengthRatio(cb->getBattle(battleID), side),
-		getSimulationTurnsCount(env->game()->getStartInfo()));
+		getSimulationTurnsCount(env->game()->getStartInfo(), playerID));
 
 	result = evaluator.selectStackAction(stack);
 

@@ -1033,7 +1033,7 @@ OptionsTab::HandicapWindow::HandicapWindow()
 				if(i == 0)
 					labels.push_back(std::make_shared<CLabel>(xPos, 38, FONT_TINY, ETextAlignment::TOPLEFT, Colors::WHITE, LIBRARY->generaltexth->translate("vcmi.dmb.lobby.startingResources.seesMap")));
 				// S332: a computer seat played by Nullkiller has the map cheat; the tick shows what it comes to and the host can set it
-				const std::string ai = ps.isControlledByAI() ? AISettingsWindow::resolvedAdventure(ps) : std::string();
+				const std::string ai = ps.isControlledByAI() ? AISettingsWindow::playingAdventure(ps) : std::string();
 				const std::string settingsFile = ai == "Nullkiller" ? "config/ai/nkai/nkai-settings" : (ai == "Nullkiller2" ? "config/ai/nk2ai/nk2ai-settings" : "");
 				const Rect box(xPos + 10, 59 + i * 30, 18, 18);
 				if(settingsFile.empty())
@@ -1297,7 +1297,7 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 		// DMB (S002, K: "a configure AI button where it says computer ... the button text should reflect the currently selected AI"): a computer seat names its AI, with its tier
 		// (the seat's own, or the map's) as a chess piece in the margin beside the row; the host clicks the name for the seat's AI Settings window
 		const bool computerSeat = s->isControlledByAI();
-		labelPlayerName = std::make_shared<CLabel>(55, 10, EFonts::FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, computerSeat ? AISettingsWindow::displayName(AISettingsWindow::resolvedAdventure(*s)) : name, 95);
+		labelPlayerName = std::make_shared<CLabel>(55, 10, EFonts::FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, computerSeat ? AISettingsWindow::displayName(AISettingsWindow::playingAdventure(*s)) : name, 95);
 		if(computerSeat)
 		{
 			// the margin beside the row holds the flag of a seat a human may take; a seat only the computer plays has none, and shows the tier there

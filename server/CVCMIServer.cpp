@@ -21,6 +21,7 @@
 #include "processors/PlayerMessageProcessor.h"
 #include "processors/TurnOrderProcessor.h"
 #include "../lib/battle/BattleInfo.h"
+#include "../lib/callback/CDynLibHandler.h"
 
 #include "../lib/CThreadHelper.h"
 #include "../lib/GameLibrary.h"
@@ -960,13 +961,10 @@ void CVCMIServer::nameComputerSeats()
 	{
 		if(!seat.isControlledByAI())
 			continue;
-		std::string ai = seat.aiAdventure;
-		if(ai.empty())
-		{
-			const bool allied = mi && mi->mapHeader && color.getNum() < static_cast<int>(mi->mapHeader->players.size())
-				&& mi->mapHeader->players[color.getNum()].team != TeamID::NO_TEAM && humanTeams.count(mi->mapHeader->players[color.getNum()].team);
-			ai = settings["ai"][allied ? "adventureAlliedAI" : "adventureEnemyAI"].String();
-		}
+		const bool allied = mi && mi->mapHeader && color.getNum() < static_cast<int>(mi->mapHeader->players.size())
+			&& mi->mapHeader->players[color.getNum()].team != TeamID::NO_TEAM && humanTeams.count(mi->mapHeader->players[color.getNum()].team);
+		// the one that really plays: an AI that cannot load is replaced by VCMI's own, and the seat is named after that one
+		const std::string ai = CDynLibHandler::computerSeatAI(seat, allied);
 		if(!ai.empty())
 			seat.name = shown(ai);
 		logNetwork->info("S323: the computer seat %s is named %s", color.toString(), seat.name);
@@ -1034,6 +1032,8 @@ bool CVCMIServer::prepareToStartGame()
 
 		case EStartMode::LOAD_GAME:
 			logNetwork->info("Preparing to start loaded game");
+			if(!si->campState)
+				nameComputerSeats(); // the lobby named them all "Computer" again (updateStartInfoOnMapChange), and the AIs here may not be the save's
 			if(loadSavedGame(*newGH, *si))
 				started = true;
 			break;

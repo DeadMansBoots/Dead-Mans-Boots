@@ -117,6 +117,8 @@ public:
 	static bool alliedToHuman(const PlayerSettings & seat);
 	/// the AI that plays the seat: its own choice, else the launcher's default, by stored name
 	static std::string resolvedAdventure(const PlayerSettings & seat);
+	/// S323: the one that really plays the seat: resolvedAdventure, or VCMI's own when that cannot load on this PC (the host's)
+	static std::string playingAdventure(const PlayerSettings & seat);
 	static std::string resolvedBattle(const PlayerSettings & seat);
 	/// the tier in effect, 0 (Pawn) to 4 (King): the seat's own, else the map's difficulty
 	static int effectiveTier(const PlayerSettings & seat);

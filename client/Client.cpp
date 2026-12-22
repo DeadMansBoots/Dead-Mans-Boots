@@ -33,6 +33,7 @@
 #include "../lib/battle/CPlayerBattleCallback.h"
 #include "../lib/callback/CCallback.h"
 #include "../lib/callback/CDynLibHandler.h"
+#include "lobby/AISettingsWindow.h"
 #include "../lib/callback/CGlobalAI.h"
 #include "../lib/callback/IGameInfoCallback.h"
 #include "../lib/filesystem/Filesystem.h"
@@ -386,17 +387,29 @@ void CClient::initPlayerInterfaces()
 	}
 
 	if(GAME->server().getAllClientPlayers(GAME->server().logicConnection->connectionID).count(PlayerColor::NEUTRAL))
-		installNewBattleInterface(CDynLibHandler::getNewBattleAI(settings["ai"]["combatNeutralAI"].String()), PlayerColor::NEUTRAL);
+		installNewBattleInterface(CDynLibHandler::getNewBattleAI(CDynLibHandler::whoPlays(settings["ai"]["combatNeutralAI"].String(), true).name), PlayerColor::NEUTRAL);
 
-	// DMB (S002): tell the host which seats' own AIs are missing here and what plays them instead (a save from a PC with another AI mod)
-	if(!seatAIFallbacks.empty() && ENGINE && !settings["session"]["headless"].Bool())
+	// DMB (S002, S323): tell the host which chosen AIs cannot play here and what plays instead (a mod removed since the save, or one made for
+	// another version), the ones for battles too: the computer seats' own or the launcher's, the neutral creatures' and the auto combat's
+	if(GAME->server().isHost())
 	{
-		std::string text = LIBRARY->generaltexth->translate("vcmi.dmb.seatAI.missing");
-		for(const auto & line : seatAIFallbacks)
-			text += "\n" + line;
-		ENGINE->dispatchMainThread([text]() { CInfoWindow::showInfoDialog(text, {}); });
+		const auto battle = [this](const std::string & wanted, const std::vector<PlayerColor> & seats)
+		{
+			const auto answer = CDynLibHandler::whoPlays(wanted, true);
+			if(answer.why != CDynLibHandler::Playing::Why::LOADS)
+				noteAIReplaced({wanted, answer.name, static_cast<int>(answer.why), seats, true}, answer.detail);
+		};
+		for(const auto & [color, seat] : gameState().getStartInfo()->playerInfos)
+			if(seat.isControlledByAI() && gameState().players.count(color))
+			{
+				if(!seat.aiBattle.empty())
+					battle(seat.aiBattle, {color});
+				battle(settings["ai"]["combatEnemyAI"].String(), {color});
+			}
+		battle(settings["ai"]["combatNeutralAI"].String(), {});
+		battle(settings["ai"]["combatAlliedAI"].String(), {});
 	}
-	seatAIFallbacks.clear();
+	showAIReplaced();
 
 	logNetwork->trace("Initialized player interfaces %d ms", GAME->server().th->getDiff());
 }
@@ -503,32 +516,34 @@ void CClient::releaseAI(PlayerColor color)
 
 std::string CClient::aiNameForPlayer(const PlayerSettings & ps, bool battleAI, bool alliedToHuman) const
 {
-	// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
-	// Settings, comes first. One the host's PC does not have (a mod removed since the save) falls through to the rules below, and the
-	// log says which seat changed and to what
+	const char * const kind = battleAI ? "battle" : "adventure";
+	// every choice below that cannot play here is noted with the seat, and what plays instead once that is known
+	std::vector<std::pair<std::string, CDynLibHandler::Playing>> cannot;
+	const auto plays = [&](const std::string & wanted)
 	{
-		const std::string & seatAI = battleAI ? ps.aiBattle : ps.aiAdventure;
-		if(!seatAI.empty())
-		{
-			if(!CDynLibHandler::findAILibrary(seatAI, battleAI).empty())
-			{
-				logNetwork->info("Player %s: the seat's own %s AI %s", ps.color.toString(), battleAI ? "battle" : "adventure", seatAI);
-				return seatAI;
-			}
-			// the rest of this function, as if the seat had no choice of its own
-			PlayerSettings rest = ps;
-			(battleAI ? rest.aiBattle : rest.aiAdventure).clear();
-			const std::string fallback = aiNameForPlayer(rest, battleAI, alliedToHuman);
-			logGlobal->warn("Player %s: the seat's %s AI %s is not installed here and no active mod provides it; %s plays the seat",
-				ps.color.toString(), battleAI ? "battle" : "adventure", seatAI, fallback);
-			seatAIFallbacks.push_back(boost::str(boost::format(LIBRARY->generaltexth->translate("vcmi.dmb.seatAI.missingLine"))
-				% ps.color.toString() % seatAI % fallback));
-			return fallback;
-		}
+		const auto answer = CDynLibHandler::whoPlays(wanted, battleAI);
+		if(answer.why == CDynLibHandler::Playing::Why::LOADS)
+			return true;
+		cannot.emplace_back(wanted, answer);
+		return false;
+	};
+	const auto decided = [&](const std::string & ai)
+	{
+		for(const auto & [wanted, answer] : cannot)
+			noteAIReplaced({wanted, ai, static_cast<int>(answer.why), {ps.color}, battleAI}, answer.detail);
+		return ai;
+	};
+	// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
+	// Settings, comes first. One the host's PC does not have (a mod removed since the save) falls through to the rules below
+	const std::string & seatAI = battleAI ? ps.aiBattle : ps.aiAdventure;
+	if(!seatAI.empty() && plays(seatAI))
+	{
+		logNetwork->info("Player %s: the seat's own %s AI %s", ps.color.toString(), kind, seatAI);
+		return seatAI;
 	}
 	// DMB: an AI plugin from an active mod counts as installed too (CDynLibHandler::findAILibrary)
-	if(ps.name.size() && !CDynLibHandler::findAILibrary(ps.name, battleAI).empty())
-		return ps.name;
+	if(ps.name.size() && CDynLibHandler::whoPlays(ps.name, battleAI).why == CDynLibHandler::Playing::Why::LOADS)
+		return decided(ps.name);
 
 	// Per-colour adventure AI override, so two different AIs can be put on
 	// one map with nobody watching.
@@ -567,19 +582,56 @@ std::string CClient::aiNameForPlayer(const PlayerSettings & ps, bool battleAI, b
 			if(it != m.end() && it->second.isString() && !it->second.String().empty())
 			{
 				const std::string & wanted = it->second.String();
-				if(!CDynLibHandler::findAILibrary(wanted, false).empty())
+				if(plays(wanted))
 				{
 					logNetwork->info("Player %s overridden to adventure AI %s",
 						ps.color.toString(), wanted);
-					return wanted;
+					return decided(wanted);
 				}
-				logNetwork->warn("Player %s asked for adventure AI %s, which is not installed and no active mod provides",
-					ps.color.toString(), wanted);
 			}
 		}
 	}
 
-	return aiNameForPlayer(battleAI, alliedToHuman);
+	// S323: the launcher's default too, when it cannot load, is replaced here and not silently in the loader
+	const std::string byDefault = aiNameForPlayer(battleAI, alliedToHuman);
+	return decided(plays(byDefault) ? byDefault : cannot.back().second.name);
+}
+
+void CClient::noteAIReplaced(const AIReplaced & what, const std::string & detail) const
+{
+	const std::string seat = what.seats.empty() ? std::string("neutral creatures or auto combat") : "player " + what.seats.front().toString();
+	logGlobal->warn("S323: the %s AI %s cannot play for %s: %s; %s plays instead", what.battle ? "battle" : "adventure", what.wanted, seat, detail, what.instead);
+	for(auto & known : aiReplaced)
+		if(known.wanted == what.wanted && known.instead == what.instead && known.why == what.why && known.battle == what.battle)
+		{
+			for(const auto & color : what.seats)
+				if(!vstd::contains(known.seats, color))
+					known.seats.push_back(color);
+			return;
+		}
+	aiReplaced.push_back(what);
+}
+
+void CClient::showAIReplaced() const
+{
+	// DMB (S323, K, November 17th: "computers should get their ai-type for their name in game"): one window for the whole start, in plain words; the
+	// game goes on behind it and OK closes it
+	const auto list = std::move(aiReplaced);
+	aiReplaced.clear();
+	if(list.empty() || !ENGINE || settings["session"]["headless"].Bool())
+		return;
+	std::string text = "{" + LIBRARY->generaltexth->translate("vcmi.dmb.aiReplaced.title") + "}";
+	static const std::array<std::string, 4> whys = {"notInstalled", "notInstalled", "otherVersion", "broken"};
+	for(const auto & each : list)
+	{
+		std::string line = LIBRARY->generaltexth->translate("vcmi.dmb.aiReplaced." + whys.at(each.why));
+		boost::algorithm::replace_all(line, "%wanted", AISettingsWindow::displayName(each.wanted));
+		std::string instead = LIBRARY->generaltexth->translate(each.battle ? "vcmi.dmb.aiReplaced.insteadBattle" : "vcmi.dmb.aiReplaced.instead");
+		boost::algorithm::replace_all(instead, "%instead", AISettingsWindow::displayName(each.instead));
+		boost::algorithm::replace_all(line, "%plays", instead);
+		text += "\n\n" + line;
+	}
+	ENGINE->dispatchMainThread([text]() { CInfoWindow::showInfoDialog(text, {}); });
 }
 
 std::string CClient::aiNameForPlayer(bool battleAI, bool alliedToHuman) const

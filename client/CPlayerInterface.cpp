@@ -2163,7 +2163,7 @@ bool CPlayerInterface::prepareAutoFightingAI(const BattleID &bid, const CCreatur
 	// not asked at the start, and the setting can change during the game); the player is told, and the battle is fought by hand
 	try
 	{
-		autofightingAI = CDynLibHandler::getNewBattleAI(settings["ai"]["combatAlliedAI"].String());
+		autofightingAI = CDynLibHandler::getNewBattleAI(CDynLibHandler::whoPlays(settings["ai"]["combatAlliedAI"].String(), true).name);
 	}
 	catch(const std::exception & e)
 	{

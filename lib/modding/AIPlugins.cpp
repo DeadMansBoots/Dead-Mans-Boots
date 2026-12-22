@@ -59,7 +59,7 @@ std::optional<AIPluginInfo> AIPlugins::read(const ModDescription & mod)
 		info.problem = "its library must be a plain file name in its ai folder, and its mod.json gives \"" + info.library + "\"";
 	else if(!info.adventure && !info.battle)
 		info.problem = "its mod.json names no kind (adventure or battle)";
-	else if(info.abi >= 0 && info.abi != AIAbi::VERSION)
+	else if((info.otherVersion = (info.abi >= 0 ? info.abi != AIAbi::VERSION : info.builtFor != DMB_VERSION_STRING)) && info.abi >= 0)
 		// S293 (OmniAI Dev's rerun: both sides read "DMB 0.1.0"): each side's full version name, the beta number included
 		info.problem = "it was built for AI ABI " + std::to_string(info.abi) + (info.builtFor.empty() ? std::string() : " (DMB " + info.builtFor + ")")
 			+ ", and this game is AI ABI " + std::to_string(AIAbi::VERSION) + " (DMB " DMB_VERSION_STRING "-" DMB_RELEASE_LABEL_TEXT "); rebuild it against the SDK of this DMB";

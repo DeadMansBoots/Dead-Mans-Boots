@@ -37,6 +37,8 @@ struct DLL_LINKAGE AIPluginInfo
 	boost::filesystem::path path;
 	/// empty when the plugin can load, else why it cannot
 	std::string problem;
+	/// the problem is that it was made for another version of the game (a different AI ABI, or another DMB when it declares no ABI)
+	bool otherVersion = false;
 	/// true when the only thing keeping it from loading is that DMB's mod catalog does not vouch for its code (and the player has not chosen to run it anyway;
 	/// a folder that cannot be read is a plain problem, never this):
 	/// a notice with a choice, asked before the game starts (CServerHandler::sendStartGame), never a silent fallback: the loader refuses it unanswered (CDynLibHandler::findAILibrary)

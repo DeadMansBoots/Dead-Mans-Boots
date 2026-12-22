@@ -13,6 +13,8 @@
 #include "CGlobalAI.h"
 
 #include "../VCMIDirs.h"
+#include "../CConfigHandler.h"
+#include "../StartInfo.h"
 #include "../modding/AIPlugins.h"
 #include "../modding/AIAbi.h"
 
@@ -252,6 +254,113 @@ boost::filesystem::path CDynLibHandler::findAILibrary(const std::string & aiName
 #endif
 }
 
+/// VCMI's own AIs, tried in this order when the one asked for cannot run
+static std::vector<std::string> aiFallbacks(bool battle)
+{
+	return battle ? std::vector<std::string>{"BattleAI", "StupidAI"} : std::vector<std::string>{"Nullkiller2", "Nullkiller", "EmptyAI"};
+}
+
+#ifndef STATIC_AI
+/// A plugin's library asked for its AI ABI number without making any AI: a mod.json can promise a version the library is not. Asked once for
+/// each file as it is (the lobby draws its seats often)
+static CDynLibHandler::Playing::Why probeLibrary(const boost::filesystem::path & libpath, bool battle, std::string & detail)
+{
+	using Why = CDynLibHandler::Playing::Why;
+	static std::mutex mutex;
+	static std::map<std::string, std::pair<Why, std::string>> known;
+	boost::system::error_code ec;
+	const std::string key = libpath.string() + (battle ? "|battle|" : "|adventure|") + std::to_string(boost::filesystem::file_size(libpath, ec)) + "|"
+		+ std::to_string(static_cast<int64_t>(boost::filesystem::last_write_time(libpath, ec)));
+	const std::scoped_lock lock(mutex);
+	if(const auto found = known.find(key); found != known.end())
+	{
+		detail = found->second.second;
+		return found->second.first;
+	}
+	const auto answer = [&](Why why, const std::string & text)
+	{
+		known[key] = {why, text};
+		detail = text;
+		return why;
+	};
+	const char * const factory = battle ? "GetNewBattleAI" : "GetNewAI";
+	using TGetAbiFun = int (*)();
+	using TGetBuiltForFun = const char * (*)();
+#ifdef VCMI_WINDOWS
+	HMODULE dll = LoadLibraryExW(libpath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if(!dll)
+		return answer(Why::BROKEN, "its library cannot be opened (Windows error " + std::to_string(GetLastError()) + ")");
+	const bool complete = GetProcAddress(dll, "GetAiName") && GetProcAddress(dll, factory);
+	const auto getAbi = reinterpret_cast<TGetAbiFun>(GetProcAddress(dll, "GetAiAbiVersion"));
+	const auto getBuiltFor = reinterpret_cast<TGetBuiltForFun>(GetProcAddress(dll, "GetAiBuiltFor"));
+#else
+	void * dll = dlopen(libpath.string().c_str(), RTLD_LOCAL | RTLD_LAZY);
+	if(!dll)
+		return answer(Why::BROKEN, "its library cannot be opened");
+	const bool complete = dlsym(dll, "GetAiName") && dlsym(dll, factory);
+	const auto getAbi = reinterpret_cast<TGetAbiFun>(dlsym(dll, "GetAiAbiVersion"));
+	const auto getBuiltFor = reinterpret_cast<TGetBuiltForFun>(dlsym(dll, "GetAiBuiltFor"));
+#endif
+	const std::string other = CDynLibHandler::abiProblem(getAbi != nullptr, getAbi ? getAbi() : 0, getBuiltFor ? getBuiltFor() : nullptr);
+#ifdef VCMI_WINDOWS
+	FreeLibrary(dll);
+#else
+	dlclose(dll);
+#endif
+	if(!complete)
+		return answer(Why::BROKEN, std::string("its library does not export GetAiName and ") + factory);
+	return other.empty() ? answer(Why::LOADS, "") : answer(Why::OTHER_VERSION, other);
+}
+#endif
+
+CDynLibHandler::Playing CDynLibHandler::whoPlays(const std::string & wanted, bool battle)
+{
+	Playing result{wanted, Playing::Why::LOADS, {}};
+#ifndef STATIC_AI
+	if(wanted.empty() || boost::filesystem::exists(VCMIDirs::get().fullLibraryPath("AI", wanted)))
+		return result;
+	result.why = Playing::Why::NOT_INSTALLED;
+	result.detail = "no active mod provides it";
+	for(const auto & plugin : AIPlugins::active())
+	{
+		if(plugin.name != wanted || !(battle ? plugin.battle : plugin.adventure))
+			continue;
+		if(plugin.untrusted) // the start asks about it before it runs (CServerHandler::aiPluginsAnswered)
+			return {wanted, Playing::Why::LOADS, {}};
+		if(plugin.problem.empty())
+		{
+			result.why = probeLibrary(plugin.path, battle, result.detail);
+			if(result.why == Playing::Why::LOADS)
+				return result;
+		}
+		else
+		{
+			result.why = plugin.otherVersion ? Playing::Why::OTHER_VERSION : Playing::Why::BROKEN;
+			result.detail = plugin.problem;
+		}
+	}
+	for(const auto & fallback : aiFallbacks(battle))
+		if(boost::filesystem::exists(VCMIDirs::get().fullLibraryPath("AI", fallback)))
+		{
+			result.name = fallback;
+			break;
+		}
+#endif
+	return result;
+}
+
+std::string CDynLibHandler::computerSeatAI(const PlayerSettings & seat, bool alliedToHuman)
+{
+	const auto loads = [](const std::string & ai) { return !ai.empty() && whoPlays(ai, false).why == Playing::Why::LOADS; };
+	if(loads(seat.aiAdventure))
+		return seat.aiAdventure;
+	const JsonNode & overrides = settings["ai"]["playerAIOverrides"];
+	const std::string own = overrides[seat.color.toString()].String();
+	if(loads(own))
+		return own;
+	return whoPlays(settings["ai"][alliedToHuman ? "adventureAlliedAI" : "adventureEnemyAI"].String(), false).name;
+}
+
 template<typename rett>
 std::shared_ptr<rett> createAnyAI(const std::string & dllname, const std::string & methodName)
 {
@@ -264,10 +373,7 @@ std::shared_ptr<rett> createAnyAI(const std::string & dllname, const std::string
 	// catalog does not vouch for never gets here: findAILibrary refuses it
 	if(filePath.empty())
 	{
-		const std::vector<std::string> fallbacks = battle
-			? std::vector<std::string>{"BattleAI", "StupidAI"}
-			: std::vector<std::string>{"Nullkiller2", "Nullkiller", "EmptyAI"};
-		for(const auto & fallback : fallbacks)
+		for(const auto & fallback : aiFallbacks(battle))
 		{
 			filePath = CDynLibHandler::findAILibrary(fallback, battle);
 			if(!filePath.empty())
@@ -292,10 +398,7 @@ std::shared_ptr<rett> createAnyAI(const std::string & dllname, const std::string
 		// DMB: a library built for another AI ABI, or whose factory gave no AI, is not run; VCMI's own AI plays, as when the plugin is
 		// missing, and the log says why
 		logGlobal->warn("AI %s is refused: %s", name, refusal.what());
-		const std::vector<std::string> fallbacks = battle
-			? std::vector<std::string>{"BattleAI", "StupidAI"}
-			: std::vector<std::string>{"Nullkiller2", "Nullkiller", "EmptyAI"};
-		for(const auto & fallback : fallbacks)
+		for(const auto & fallback : aiFallbacks(battle))
 		{
 			const auto path = CDynLibHandler::findAILibrary(fallback, battle);
 			if(path.empty() || fallback == name)

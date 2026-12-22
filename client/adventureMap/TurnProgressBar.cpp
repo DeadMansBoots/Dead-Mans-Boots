@@ -229,6 +229,12 @@ void TurnProgressBar::update()
 		// a hero hired or freed during the turn joins the bar with the movement it has when first seen
 		if(const PlayerState * state = cb->getPlayerState(player, false))
 		{
+			// S015 (K, October 31st: "it needs to track all move juice"): movement given during the turn (a stable, a spell) is more to walk, and not a
+			// walk taken back
+			std::vector<TurnProgressMath::HeroNow> now;
+			for(const CGHeroInstance * hero : state->getHeroes())
+				now.push_back({hero->id.getNum(), hero->movementPointsRemaining(), true});
+			TurnProgressMath::addGains(heroes, now);
 			for(const CGHeroInstance * hero : state->getHeroes())
 				if(std::none_of(heroes.begin(), heroes.end(), [hero](const TurnProgressMath::HeroStart & start) { return start.id == hero->id.getNum(); }))
 					heroes.push_back({hero->id.getNum(), hero->movementPointsRemaining()});

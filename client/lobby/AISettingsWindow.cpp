@@ -22,6 +22,7 @@
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/GameLibrary.h"
 #include "../../lib/StartInfo.h"
+#include "../../lib/callback/CDynLibHandler.h"
 #include "../../lib/mapping/CMapHeader.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
 #include "../gui/MenuColour.h"
@@ -1430,6 +1431,12 @@ bool AISettingsWindow::alliedToHuman(const PlayerSettings & seat)
 std::string AISettingsWindow::resolvedAdventure(const PlayerSettings & seat)
 {
 	return seat.aiAdventure.empty() ? CServerHandler::seatAIDefault(false, alliedToHuman(seat)) : seat.aiAdventure;
+}
+
+std::string AISettingsWindow::playingAdventure(const PlayerSettings & seat)
+{
+	// a guest's PC plays no computer seat and may lack the host's AI mods: it shows what the seat asks for
+	return GAME->server().isGuest() ? resolvedAdventure(seat) : CDynLibHandler::computerSeatAI(seat, alliedToHuman(seat));
 }
 
 std::string AISettingsWindow::resolvedBattle(const PlayerSettings & seat)

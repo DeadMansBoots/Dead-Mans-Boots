@@ -829,13 +829,14 @@ jobs:
         fi
         cp "${installers[0]}" "$asset"
 
+        # DMB (S754): a draft, which nobody but the repository's members can see: the page appears when the release is published by hand
         if gh release view "$TAG" > /dev/null 2>&1; then
           gh release upload "$TAG" "$asset" --clobber
         elif [ -n "$label" ]; then
-          gh release create "$TAG" "$asset" --verify-tag --prerelease --title "$title_candidate" \
+          gh release create "$TAG" "$asset" --verify-tag --draft --prerelease --title "$title_candidate" \
             --notes "A test candidate for Dead Man's Boots $version, to try out before the release: expect rough edges, and please report what you find with the forms on the Issues page. Windows: download $asset below and run it. The installer is new and unsigned, so Windows may say it protected your PC: choose More info, then Run anyway. The launcher asks for your own Heroes of Might and Magic III files the first time it starts."
         else
-          gh release create "$TAG" "$asset" --verify-tag --title "$title_release" \
+          gh release create "$TAG" "$asset" --verify-tag --draft --title "$title_release" \
             --notes "Windows: download $asset below and run it. The installer is new and unsigned, so Windows may say it protected your PC: choose More info, then Run anyway. The launcher asks for your own Heroes of Might and Magic III files the first time it starts."
         fi
 

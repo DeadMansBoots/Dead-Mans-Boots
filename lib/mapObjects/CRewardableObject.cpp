@@ -689,6 +689,28 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 	return gives;
 }
 
+/// S615 (the lead, December 24th: that line "is short and says more than the summary"): "3 to 6 of one of mercury, ore, sulfur, crystal or gems", for a prize that is
+/// nothing but one resource out of at most five in the same amount (the windmill); empty for any other. Out of all six it is anything there is, and summed up.
+/// The amounts of two kinds may lie one apart: a rare roll may not have met the lowest or highest of each
+std::string oneOfFewResources(const PrizeSummary & prize)
+{
+	const auto & kinds = prize.resources;
+	if(!prize.certain.empty() || prize.mostResourceKinds != 1 || kinds.size() != prize.drawn.size() || kinds.size() < 2 || kinds.size() > 5)
+		return {};
+	Range all;
+	std::vector<std::string> names;
+	for(const auto & [res, range] : kinds)
+	{
+		all.add(range.lo);
+		all.add(range.hi);
+		names.push_back(boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+	}
+	for(const auto & [res, range] : kinds)
+		if(range.lo > all.lo + 1 || range.hi < all.hi - 1)
+			return {};
+	return all.text() + " of one of " + joinWords(names, "or");
+}
+
 /// a prize part the object's own description already says, value and kind ("+1 luck" in the Idol of Fortune's "(+1 luck or +1 morale until next
 /// battle)"); how long it lasts is not compared, the description words that its own way
 bool statedIn(const std::string & part, const std::string & description)
@@ -946,6 +968,8 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		std::string gives;
 		if(alreadySaid)
 			gives.clear();
+		else if(byChance && drawn.size() > 3 && !oneOfFewResources(prize).empty())
+			gives = oneOfFewResources(prize);
 		else if(byChance && drawn.size() > 3)
 			gives = joinWords(certain) + (certain.empty() ? "" : certain.size() > 1 ? ", and " : " and ") + (prize.drawnTogether ? "" : "one of ") + "a wide range of random benefits";
 		else if(byChance && drawn.size() > 1 && !prize.drawnTogether)

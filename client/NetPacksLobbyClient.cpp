@@ -139,6 +139,12 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyClientDisconnected(LobbyClientD
 		if(auto w = ENGINE->windows().topWindow<CLoadingScreen>())
 			ENGINE->windows().popWindow(w);
 
+		// DMB (S699): the lobby ends here, with whatever lies on it. Stock closes the top window only: when the host left while a map was made, that was the
+		// message that the map was not made, and the guest stayed in a lobby without a host
+		if(!ENGINE->windows().findWindows<CLobbyScreen>().empty())
+			while(!ENGINE->windows().topWindow<CLobbyScreen>())
+				ENGINE->windows().popWindows(1);
+
 		if(ENGINE->windows().count() > 0)
 			ENGINE->windows().popWindows(1);
 		return;

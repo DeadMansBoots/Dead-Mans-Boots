@@ -967,7 +967,12 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart) const
 		}
 		else if(playsAnotherSeat)
 			setPlayerConnectedId(seat, PlayerConnectionID::PLAYER_AI);
-		// else the person is gone: the seat keeps the number it had, so it starts as a person's, and the host is asked about it (askAboutSeatsWithoutPlayer)
+		else if(vstd::contains_if(seat.connectedPlayerIDs, [this, &seat = seat](PlayerConnectionID id) { return vstd::contains(playerNames, id) && playerNames.at(id).name != seat.name; }))
+		{
+			// the person is gone and, in a game loaded from an earlier session, somebody else has the number by now: they would get this seat besides their own
+			seat.connectedPlayerIDs = {currentPlayerId}; // nobody's yet
+		}
+		// the person is gone: the seat has a number nobody has, so it starts as a person's, and the host is asked about it (askAboutSeatsWithoutPlayer)
 	}
 	return result;
 }

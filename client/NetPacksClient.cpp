@@ -816,6 +816,8 @@ class SeatDroppedWindow : public CWindowObject
 		reply.computerPlays = computerPlays;
 		logNetwork->info("S611: the host chose %s for seat %s", computerPlays ? "Let The Computer Play" : "Wait For Them", seat.toString());
 		GAME->server().sendLobbyPack(reply);
+		if(GAME->server().client)
+			GAME->server().client->seatQuestions.erase(seat);
 		close();
 	}
 
@@ -856,6 +858,13 @@ public:
 };
 }
 
+void CClient::showSeatQuestions() const
+{
+	if(ENGINE)
+		for(const auto & [seat, question] : seatQuestions)
+			ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(seat, question.first, question.second);
+}
+
 void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 {
 	// only the host is asked
@@ -865,8 +874,10 @@ void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 	for(const auto & window : ENGINE->windows().findWindows<SeatDroppedWindow>())
 		if(window->seat == pack.player)
 			ENGINE->windows().removeWindow(window); // the question about another seat can lie on it: close() threw then, and the host's program ended
+	cl.seatQuestions.erase(pack.player);
 	if(pack.back)
 		return;
+	cl.seatQuestions[pack.player] = {pack.name, pack.inBattle};
 	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
 	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name, pack.inBattle);
 }

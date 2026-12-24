@@ -967,9 +967,29 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart) const
 		}
 		else if(playsAnotherSeat)
 			setPlayerConnectedId(seat, PlayerConnectionID::PLAYER_AI);
-		// else the person is gone: as stock, the seat keeps the number it had and waits
+		// else the person is gone: the seat keeps the number it had, so it starts as a person's, and the host is asked about it (askAboutSeatsWithoutPlayer)
 	}
 	return result;
+}
+
+void CVCMIServer::askAboutSeatsWithoutPlayer()
+{
+	// S611 (K, November 28th: "The host needs to be prompted"): stock restarts with the number of a player who is gone, and the game stands still at a seat nobody plays
+	for(auto & [color, seat] : si->playerInfos)
+	{
+		if(seat.connectedPlayerIDs.empty() || vstd::contains_if(seat.connectedPlayerIDs, [this](PlayerConnectionID id) { return vstd::contains(playerNames, id); }))
+			continue;
+		const auto * state = gh->gameInfo().getPlayerState(color, false);
+		if(!state || state->status != EPlayerStatus::INGAME)
+			continue;
+		seat.connectedPlayerIDs.clear(); // as for a player who drops (clientDisconnected)
+		droppedSeats[color] = seat.name;
+		logNetwork->info("S611: seat %s ('%s') starts without its player: the host is asked whether it waits or the computer plays it", color.toString(), seat.name);
+		SeatDropped ask;
+		ask.player = color;
+		ask.name = seat.name;
+		sendPack(ask, hostClientId);
+	}
 }
 
 void CVCMIServer::prepareToRestart()
@@ -1201,6 +1221,7 @@ void CVCMIServer::startGameImmediately()
 	onTimer();
 
 	multiplayerWelcomeMessage();
+	askAboutSeatsWithoutPlayer();
 }
 
 void CVCMIServer::onDisconnected(const std::shared_ptr<INetworkConnection> & connection, const std::string & errorMessage)

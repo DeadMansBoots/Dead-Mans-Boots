@@ -197,6 +197,8 @@ public:
 	void prepareToRestart();
 	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
 	StartInfo startInfoForRestart(const StartInfo & atStart) const;
+	/// DMB (S611): asks the host about each seat of the game that just started whose player is gone (a restart after a drop), as after the drop itself
+	void askAboutSeatsWithoutPlayer();
 	void startGameImmediately();
 	uint16_t startAcceptingIncomingConnections(bool listenForConnections);
 

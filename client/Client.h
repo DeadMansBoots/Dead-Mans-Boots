@@ -192,6 +192,10 @@ public:
 	/// DMB (S611, S170): an AI here plays this seat, or fights its battle, for a player of another PC who left: its victory or defeat is not this PC's player's
 	bool playsForSomebodyWhoLeft(PlayerColor color) const { return seatsOfPlayersWhoLeft.count(color) != 0; }
 	std::set<PlayerColor> seatsOfPlayersWhoLeft; // from takeOverByAI until releaseAI
+	/// DMB (S611): the host's open questions about players who are gone (name, whether in a battle). The map clears every window when it comes up at a game's start,
+	/// so they are shown again then
+	std::map<PlayerColor, std::pair<std::string, bool>> seatQuestions;
+	void showSeatQuestions() const;
 	std::set<PlayerColor> battleStandIns; // S611: seats that wait for their player while an AI here fights their battle
 
 	/// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): the seat of this client's only human, defeated

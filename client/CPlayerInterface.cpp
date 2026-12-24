@@ -249,6 +249,7 @@ void CPlayerInterface::playerStartsTurn(PlayerColor player)
 		ENGINE->windows().clear();
 		ENGINE->windows().pushWindow(adventureInt);
 		GAME->server().client->showAIReplaced(); // DMB (S323)
+		GAME->server().client->showSeatQuestions(); // DMB (S611)
 	}
 
 	EVENT_HANDLER_CALLED_BY_CLIENT;

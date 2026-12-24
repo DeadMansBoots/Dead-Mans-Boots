@@ -189,6 +189,9 @@ public:
 	void releaseAI(PlayerColor color);
 	/// DMB hot join: the seats this client plays with an AI (the host's), which the host may give to a newcomer
 	std::vector<PlayerColor> aiSeats();
+	/// DMB (S611, S170): an AI here plays this seat, or fights its battle, for a player of another PC who left: its victory or defeat is not this PC's player's
+	bool playsForSomebodyWhoLeft(PlayerColor color) const { return seatsOfPlayersWhoLeft.count(color) != 0; }
+	std::set<PlayerColor> seatsOfPlayersWhoLeft; // from takeOverByAI until releaseAI
 	std::set<PlayerColor> battleStandIns; // S611: seats that wait for their player while an AI here fights their battle
 
 	/// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): the seat of this client's only human, defeated

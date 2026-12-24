@@ -428,8 +428,11 @@ void ApplyClientNetPackVisitor::visitPlayerEndsGame(PlayerEndsGame & pack)
 		+ (pack.victoryLossCheckResult.victory() ? "victory" : "defeat") + "\",\"day\":" + std::to_string(cl.gameInfo().getDate(Date::DAY)));
 	callAllInterfaces(cl, &IGameEventsReceiver::gameOver, pack.player, pack.victoryLossCheckResult);
 
-	bool localHumanWinsGame = vstd::contains(cl.playerint, pack.player) && cl.gameInfo().getPlayerState(pack.player)->human && pack.victoryLossCheckResult.victory();
-	bool lastHumanEndsGame = GAME->server().howManyPlayerInterfaces() == 1 && vstd::contains(cl.playerint, pack.player) && cl.gameInfo().getPlayerState(pack.player)->human && !settings["session"]["spectate"].Bool();
+	// DMB (S611, S170): the seat of a player who left is still marked human and is played by an AI on the host's PC. Its defeat was taken for the host's own: the host, who
+	// had just won, saw the defeat picture, and everybody else was thrown out of the game
+	const bool localHuman = vstd::contains(cl.playerint, pack.player) && cl.gameInfo().getPlayerState(pack.player)->human && !cl.playsForSomebodyWhoLeft(pack.player);
+	bool localHumanWinsGame = localHuman && pack.victoryLossCheckResult.victory();
+	bool lastHumanEndsGame = GAME->server().howManyPlayerInterfaces() == 1 && localHuman && !settings["session"]["spectate"].Bool();
 
 	// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): stock ends this client's game when its only
 	// human is defeated, and when this client is the host, its leaving ends the game for everyone (CVCMIServer::clientDisconnected). The host stays and watches

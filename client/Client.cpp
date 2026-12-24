@@ -150,7 +150,16 @@ void CClient::loadGame(std::shared_ptr<CGameState> initializedGameState)
 	logNetwork->info("Game state was transferred over network, loading.");
 	gamestate = initializedGameState;
 	gamestate->preInit(LIBRARY);
-	gamestate->updateOnLoad(*GAME->server().si);
+	// DMB (S323): the server named the computer seats after the AIs that play them as it loaded the save; the lobby's list here, which counts for who plays
+	// what, still calls them "Computer"
+	StartInfo seats = *GAME->server().si;
+	for(auto & [color, seat] : seats.playerInfos)
+	{
+		const auto named = gamestate->getStartInfo()->playerInfos.find(color);
+		if(seat.isControlledByAI() && named != gamestate->getStartInfo()->playerInfos.end() && !named->second.name.empty())
+			seat.name = named->second.name;
+	}
+	gamestate->updateOnLoad(seats);
 	DmbSeatColours::update(gamestate->getStartInfo()); // DMB (S424): a saved game keeps its seats' colours
 	logNetwork->info("Game loaded, initialize interfaces.");
 
@@ -438,6 +447,7 @@ void CClient::takeOverByAI(PlayerColor color, bool battleOnly)
 	if(!playerEnvironments.count(color))
 		playerEnvironments[color] = std::make_shared<CPlayerEnvironment>(color, this, std::make_shared<CCallback>(gamestate, color, this));
 	installNewPlayerInterface(CDynLibHandler::getNewAI(aiName), color);
+	seatsOfPlayersWhoLeft.insert(color);
 	advInterfaceReadySent.insert(color);
 	AdvInterfaceReady air;
 	sendRequest(air, color, /* waitTillRealize = */ false);
@@ -514,6 +524,7 @@ void CClient::releaseAI(PlayerColor color)
 	battleCallbacks.erase(color);
 	advInterfaceReadySent.erase(color);
 	battleStandIns.erase(color);
+	seatsOfPlayersWhoLeft.erase(color);
 	{
 		std::scoped_lock lock(requestSeatsMutex);
 		releasingSeats.erase(color);

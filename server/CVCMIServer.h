@@ -115,6 +115,10 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// S611: seats whose player dropped and that wait for the host's choice or for the player (the name the player had)
 	std::map<PlayerColor, std::string> droppedSeats;
 	void answerSeatDropped(const std::shared_ptr<GameConnection> & host, const SeatDroppedAnswer & answer);
+	/// S611, S239: the seats that wait for their player and whose battle an AI on the host's connection fights (AiTakeOver::battleOnly). It leaves the seat as
+	/// soon as the battle and what it asks are over; it is never given a turn. Looked at with the timers, and when a player drops or a battle ends
+	std::set<PlayerColor> battleStandIns;
+	void updateBattleStandIns(bool justDropped = false);
 	/// S704: an observer's pause, step or speed, or a new bar asking what they are (DmbObserverPause::mayControlTime says who may change them); then every connection is told the state
 	void applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control);
 	void computerTakesSeat(const PlayerColor & seat);

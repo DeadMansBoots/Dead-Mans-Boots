@@ -57,6 +57,10 @@ public:
 	/// removes given windows from the top and activates next
 	void popWindow(std::shared_ptr<IShowActivatable> top);
 
+	/// DMB (S611): takes a window away wherever it lies in the stack; nothing happens when it is not open. A window under others was deactivated when the
+	/// next one opened, so only the top one hands over to the window below it. WindowBase::close throws for a window that is not on top
+	void removeWindow(const std::shared_ptr<IShowActivatable> & window);
+
 	/// returns true if selected interface is on top
 	bool isTopWindow(std::shared_ptr<IShowActivatable> window) const;
 	bool isTopWindow(IShowActivatable * window) const;

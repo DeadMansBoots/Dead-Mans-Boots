@@ -87,6 +87,9 @@ struct DLL_LINKAGE AiTakeOver : public CPackForClient
 {
 	PlayerColor player;
 	bool take = true;
+	/// the AI only fights the battle the seat is in, and answers what that battle asks (a level gained): it is never given a turn. The seat goes on waiting
+	/// for its player (S611, S239)
+	bool battleOnly = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -94,6 +97,7 @@ struct DLL_LINKAGE AiTakeOver : public CPackForClient
 	{
 		h & player;
 		h & take;
+		h & battleOnly;
 	}
 };
 
@@ -104,6 +108,8 @@ struct DLL_LINKAGE SeatDropped : public CPackForClient
 	PlayerColor player;
 	std::string name;
 	bool back = false;
+	/// the seat is in a battle now, which the host's stand-in finishes (AiTakeOver::battleOnly): the question says so
+	bool inBattle = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -112,6 +118,7 @@ struct DLL_LINKAGE SeatDropped : public CPackForClient
 		h & player;
 		h & name;
 		h & back;
+		h & inBattle;
 	}
 };
 

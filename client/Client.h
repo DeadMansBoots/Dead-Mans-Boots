@@ -183,10 +183,13 @@ public:
 	void initPlayerEnvironments();
 	void initPlayerInterfaces();
 	/// DMB (K, October 31st): the seat of a player who left is played by an AI from this client, the host's, until the player comes back (AiTakeOver)
-	void takeOverByAI(PlayerColor color);
+	/// battleOnly: the AI fights the seat's battle and gets no turn (AiTakeOver::battleOnly); a later take-over without it makes it play the seat
+	void takeOverByAI(PlayerColor color, bool battleOnly = false);
+	bool fightsOnly(PlayerColor color) const { return battleStandIns.count(color) != 0; }
 	void releaseAI(PlayerColor color);
 	/// DMB hot join: the seats this client plays with an AI (the host's), which the host may give to a newcomer
 	std::vector<PlayerColor> aiSeats();
+	std::set<PlayerColor> battleStandIns; // S611: seats that wait for their player while an AI here fights their battle
 
 	/// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): the seat of this client's only human, defeated
 	/// while a human on another PC still played. Stock ends a client's game when its last human is defeated, and the host leaving ends the game for everyone

@@ -414,15 +414,26 @@ void CClient::initPlayerInterfaces()
 	logNetwork->trace("Initialized player interfaces %d ms", GAME->server().th->getDiff());
 }
 
-void CClient::takeOverByAI(PlayerColor color)
+void CClient::takeOverByAI(PlayerColor color, bool battleOnly)
 {
 	const auto & infos = gameState().getStartInfo()->playerInfos;
 	const auto info = infos.find(color);
+	if(!battleOnly && battleStandIns.erase(color) && vstd::contains(playerint, color))
+	{
+		// S611: the host lets the computer play while the stand-in is still in the seat's battle: the same AI plays on, and is given the turn now
+		logNetwork->info("Player %s: the stand-in of its battle plays the seat from here", color.toString());
+		advInterfaceReadySent.insert(color);
+		AdvInterfaceReady air;
+		sendRequest(air, color, /* waitTillRealize = */ false);
+		return;
+	}
 	if(info == infos.end() || vstd::contains(playerint, color))
 		return;
 	// the seat's own start info says human; the AI is picked as for an AI that plays beside a human
 	const std::string aiName = aiNameForPlayer(info->second, false, true);
-	logNetwork->info("Player %s left the game: %s takes over the seat", color.toString(), aiName);
+	if(battleOnly)
+		battleStandIns.insert(color);
+	logNetwork->info(battleOnly ? "Player %s left the game: %s fights the seat's battle and nothing more" : "Player %s left the game: %s takes over the seat", color.toString(), aiName);
 	// this client made environments only for the seats it had at the start (R13: playerEnvironments.at threw out_of_range and ended the host's game)
 	if(!playerEnvironments.count(color))
 		playerEnvironments[color] = std::make_shared<CPlayerEnvironment>(color, this, std::make_shared<CCallback>(gamestate, color, this));
@@ -468,7 +479,7 @@ std::vector<PlayerColor> CClient::aiSeats()
 	std::vector<PlayerColor> seats;
 	for(const auto & each : playerint)
 	{
-		if(!each.first.isValidPlayer() || dynamic_cast<CPlayerInterface *>(each.second.get()))
+		if(!each.first.isValidPlayer() || dynamic_cast<CPlayerInterface *>(each.second.get()) || fightsOnly(each.first))
 			continue;
 		const auto * state = gameInfo().getPlayerState(each.first, false);
 		if(state && state->status == EPlayerStatus::INGAME)
@@ -502,6 +513,7 @@ void CClient::releaseAI(PlayerColor color)
 	battleints.erase(color);
 	battleCallbacks.erase(color);
 	advInterfaceReadySent.erase(color);
+	battleStandIns.erase(color);
 	{
 		std::scoped_lock lock(requestSeatsMutex);
 		releasingSeats.erase(color);

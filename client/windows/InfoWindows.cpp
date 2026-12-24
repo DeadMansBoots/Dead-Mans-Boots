@@ -142,7 +142,17 @@ CInfoWindow::CInfoWindow()
 void CInfoWindow::close()
 {
 	WindowBase::close();
+	afterClosing();
+}
 
+void CInfoWindow::closeAnywhere(const std::shared_ptr<CInfoWindow> & window)
+{
+	ENGINE->windows().removeWindow(window);
+	window->afterClosing();
+}
+
+void CInfoWindow::afterClosing()
+{
 	if(GAME->interface())
 		GAME->interface()->showingDialog->setFree();
 

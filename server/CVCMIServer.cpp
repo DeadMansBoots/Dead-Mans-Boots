@@ -347,6 +347,7 @@ void CVCMIServer::battleEnded()
 {
 	// S236: a player who came back while the seat's battle went on (the stand-in played it, S239) is offered the seats now, as the normal path does.
 	// S619: only when no battle is left anywhere, since the state the client will be sent carries none
+	updateBattleStandIns();
 	if(anyBattleRunning())
 	{
 		logNetwork->info("A battle has ended and %d more are going on: whoever waits to come back or to be let in keeps waiting (S619)",
@@ -573,6 +574,7 @@ void CVCMIServer::rejoinConnected(const std::shared_ptr<GameConnection> & c, con
 		letGo.take = false;
 		sendPack(letGo, hostClientId);
 		seatsHandedBack.insert(seats[i]);
+		battleStandIns.erase(seats[i]);
 		gh->onPlayerRejoined(seats[i]);
 		// S611: a seat that waited for its player has them back; the host's question about it closes
 		if(droppedSeats.erase(seats[i]))
@@ -903,6 +905,7 @@ void CVCMIServer::onTimer()
 	networkHandler->createTimer(*this, serverUpdateInterval);
 	if (msDelta.count() && !DmbObserverPause::paused && !gameEnded) // DMB (S170): an ended game's turn timers stand still while its clients leave
 		gh->tick(msDelta.count());
+	updateBattleStandIns();
 	updateObserverTime();
 	releaseHeldPacks();
 }
@@ -936,6 +939,8 @@ void CVCMIServer::prepareToRestart()
 	for(auto activeConnection : activeConnections)
 		activeConnection->enterLobbyConnectionMode();
 
+	droppedSeats.clear(); // S611: they waited in the game that ends here
+	battleStandIns.clear();
 	gh = nullptr;
 }
 
@@ -974,6 +979,8 @@ void CVCMIServer::nameComputerSeats()
 bool CVCMIServer::prepareToStartGame()
 {
 	gameEnded = false; // DMB (S170): a new or restarted game
+	droppedSeats.clear();
+	battleStandIns.clear();
 	Load::ProgressAccumulator progressTracking;
 	Load::Progress current(1);
 	progressTracking.include(current);
@@ -1385,14 +1392,54 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 			SeatDropped ask;
 			ask.player = seat;
 			ask.name = leaverName;
+			ask.inBattle = gh->gameState().getBattle(seat) != nullptr;
 			logNetwork->info("S611: seat %s ('%s') has no player: the host is asked whether it waits or the computer plays it", seat.toString(), leaverName);
 			sendPack(ask, hostClientId);
+		}
+		updateBattleStandIns(true); // the host's question says it
+	}
+}
+
+void CVCMIServer::updateBattleStandIns(bool justDropped)
+{
+	// S611: a seat that waits for its player still has battles: the one the player dropped in, or one a neighbour starts. With nobody to make its moves the
+	// battle stood still, and so did everybody in it; and the player could not come back either, since nobody is let in while a battle goes on (S619).
+	// The host's stand-in (S239) fights it, answers what the battle asks (a level gained, a prize to choose) and leaves the seat again. It gets no turn: K,
+	// November 28th: "BUT THE AI PLAYED A TURN FOR EACH OF US"
+	if(!gh || getState() != EServerState::GAMEPLAY)
+		return;
+	for(const auto & [seat, name] : droppedSeats)
+	{
+		const bool fights = gh->gameState().getBattle(seat) != nullptr;
+		const auto * state = gh->gameInfo().getPlayerState(seat, false);
+		if(fights && !battleStandIns.count(seat))
+		{
+			logNetwork->info("S611: seat %s ('%s') waits for its player and is in a battle: the host's stand-in fights it", seat.toString(), name);
+			battleStandIns.insert(seat);
+			seatsHandedBack.erase(seat);
+			AiTakeOver fight;
+			fight.player = seat;
+			fight.battleOnly = true;
+			sendPack(fight, hostClientId);
+			if(!justDropped)
+				tellHost(MetaString::createFromRawString(name + " is attacked while away. The computer fights that battle for them."));
+		}
+		else if(!fights && battleStandIns.count(seat) && (!gh->owesAnswer(seat) || !state || state->status != EPlayerStatus::INGAME))
+		{
+			logNetwork->info("S611: the battle of seat %s is over: the stand-in leaves it, the seat waits for '%s' again", seat.toString(), name);
+			battleStandIns.erase(seat);
+			seatsHandedBack.insert(seat); // a request it sent before it heard of this is refused without a message (S236)
+			AiTakeOver leave;
+			leave.player = seat;
+			leave.take = false;
+			sendPack(leave, hostClientId);
 		}
 	}
 }
 
 void CVCMIServer::computerTakesSeat(const PlayerColor & seat)
 {
+	battleStandIns.erase(seat); // the same AI plays on (CClient::takeOverByAI)
 	AiTakeOver takeOver;
 	takeOver.player = seat;
 	takeOver.take = true;
@@ -1481,6 +1528,7 @@ void CVCMIServer::askAboutDroppedSeats()
 		SeatDropped ask;
 		ask.player = seat;
 		ask.name = name;
+		ask.inBattle = gh && gh->gameState().getBattle(seat);
 		logNetwork->info("S611: the host asked to be asked again about seat %s", seat.toString());
 		sendPack(ask, hostClientId);
 	}
@@ -1839,6 +1887,9 @@ void CVCMIServer::setPlayer(PlayerColor clickedColor)
 		}
 		if(newPlayer == PlayerConnectionID::PLAYER_AI)
 			newPlayer = getIdOfFirstUnallocatedPlayer();
+		// a person alone in the lobby moves to the clicked seat with one click, as in stock: nobody else is seated who could be moved by it
+		if(newPlayer == PlayerConnectionID::PLAYER_AI && playerNames.size() == 1)
+			newPlayer = playerNames.begin()->first;
 		// DMB (S606, K, November 28th: "when a host is moving players, players that are already seated should not be moved. right now it is almost
 		// impossible to move players to the right size"): stock takes the first player here when nobody is free, pulling that player out of a seat;
 		// with nobody free the seat stays the computer's

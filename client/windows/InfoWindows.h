@@ -42,6 +42,8 @@ class CSlider;
 /// text + comp. + ok button
 class CInfoWindow : public WindowBase
 {
+	void afterClosing();
+
 public:
 	using TButtonsInfo = std::vector<std::pair<AnimationPath, CFunctionList<void()>>>;
 	using TCompsInfo = std::vector<std::shared_ptr<CComponent>>;
@@ -53,6 +55,8 @@ public:
 	std::function<void()> onClose; // DMB: run once when the window closes, whichever way (the turn query waits for the no-town warning's close, as in stock)
 
 	void close() override;
+	/// DMB (S611): closes the window even when another one lies on it
+	static void closeAnywhere(const std::shared_ptr<CInfoWindow> & window);
 	void showAll(Canvas & to) override;
 
 	void sliderMoved(int to);

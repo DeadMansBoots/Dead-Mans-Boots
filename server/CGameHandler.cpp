@@ -687,6 +687,12 @@ void CGameHandler::onPlayerRejoined(PlayerColor player)
 	uiReadyForDialogs.erase(player);
 }
 
+bool CGameHandler::owesAnswer(PlayerColor player) const
+{
+	const auto top = queries->topQuery(player);
+	return std::dynamic_pointer_cast<CDialogQuery>(top) || std::dynamic_pointer_cast<CGenericQuery>(top);
+}
+
 void CGameHandler::resendTurnToRejoined(GameConnectionID connection, PlayerColor player)
 {
 	// DMB: the connection's secret for coming back, sent once the client can take packs (a no-op with allowRejoin off)

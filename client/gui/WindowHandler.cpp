@@ -46,6 +46,22 @@ void WindowHandler::popWindow(std::shared_ptr<IShowActivatable> top)
 	totalRedraw();
 }
 
+void WindowHandler::removeWindow(const std::shared_ptr<IShowActivatable> & window)
+{
+	const auto found = std::find(windowsStack.begin(), windowsStack.end(), window);
+	if(found == windowsStack.end())
+		return;
+	if(*found == windowsStack.back())
+	{
+		popWindow(window);
+		return;
+	}
+	PlayRecorder::get().windowClosed(windowTypeName(*window));
+	disposed.push_back(window);
+	windowsStack.erase(found);
+	totalRedraw();
+}
+
 void WindowHandler::pushWindow(std::shared_ptr<IShowActivatable> newInt)
 {
 	if (newInt == nullptr)

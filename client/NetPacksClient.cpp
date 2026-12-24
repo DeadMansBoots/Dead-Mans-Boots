@@ -779,18 +779,18 @@ void ApplyClientNetPackVisitor::visitPlayerBack(PlayerBack & pack)
 	const std::string expected = left.toString();
 	for(const auto & window : ENGINE->windows().findWindows<CInfoWindow>())
 		if(window->text && window->text->label && window->text->label->getText() == expected)
-			window->close();
+			CInfoWindow::closeAnywhere(window); // another notice or question can lie on it: close() threw then, and the program ended
 }
 
 void ApplyClientNetPackVisitor::visitAiTakeOver(AiTakeOver & pack)
 {
 	// DMB (S072): every client keeps who plays the seat now, so an AI's chat lines follow the AI chat sound setting
-	GAME->server().getGameChat().setSeatTakenByAI(pack.player, pack.take);
+	GAME->server().getGameChat().setSeatTakenByAI(pack.player, pack.take && !pack.battleOnly);
 	// only the host's client plays the AI seats
 	if(!GAME->server().isHost())
 		return;
 	if(pack.take)
-		cl.takeOverByAI(pack.player);
+		cl.takeOverByAI(pack.player, pack.battleOnly);
 	else
 		cl.releaseAI(pack.player);
 }
@@ -819,7 +819,7 @@ class SeatDroppedWindow : public CWindowObject
 public:
 	const PlayerColor seat;
 
-	SeatDroppedWindow(PlayerColor seat, const std::string & name)
+	SeatDroppedWindow(PlayerColor seat, const std::string & name, bool inBattle)
 		: CWindowObject(BORDERED)
 		, seat(seat)
 	{
@@ -830,8 +830,11 @@ public:
 		std::string colour = seat.toString();
 		if(!colour.empty())
 			colour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(colour[0])));
-		const std::string message = (name.empty() ? colour : name + " (" + colour + ")") + " lost the connection.\n\n"
-			"Wait for them to come back, or let the computer play their seat until they do.\nTo choose again later, type !waiting in the chat.";
+		const std::string who = name.empty() ? colour : name + " (" + colour + ")";
+		const std::string message = (inBattle
+			? who + " lost the connection in the middle of a battle. The computer finishes that battle for them.\n\nThen wait for them to come back"
+			: who + " lost the connection.\n\nWait for them to come back") + ", or let the computer play their seat until they do.\n"
+			"To choose again later, type !waiting in the chat.";
 		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 110), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
 		// DMB's own buttons, as AI Settings' and Seat Settings' are (K, S381, S382, S445: the grain on every DMB metal button): the generated plate
 		// (AssetGenerator's RanShowButtonSmall, 32 pixels tall) with its words engraved at 14-pixel capitals
@@ -858,11 +861,11 @@ void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 	// a question already open for the seat goes: it is asked again (!waiting), or the player came back, or the computer took the seat
 	for(const auto & window : ENGINE->windows().findWindows<SeatDroppedWindow>())
 		if(window->seat == pack.player)
-			window->close();
+			ENGINE->windows().removeWindow(window); // the question about another seat can lie on it: close() threw then, and the host's program ended
 	if(pack.back)
 		return;
 	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
-	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name);
+	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name, pack.inBattle);
 }
 
 void ApplyClientNetPackVisitor::visitObserverState(ObserverState & pack)
@@ -1147,7 +1150,10 @@ void ApplyClientNetPackVisitor::visitPlayerStartsTurn(PlayerStartsTurn & pack)
 		PlayRecorder::get().snapshot(pack.player, "start of turn (AI)");
 
 	callAllInterfaces(cl, &IGameEventsReceiver::playerStartsTurn, pack.player);
-	callOnlyThatInterface(cl, pack.player, &CGameInterface::yourTurn, pack.queryID);
+	if(cl.fightsOnly(pack.player))
+		logNetwork->info("S611: seat %s waits for its player: the stand-in fights its battle and is not given the turn", pack.player.toString());
+	else
+		callOnlyThatInterface(cl, pack.player, &CGameInterface::yourTurn, pack.queryID);
 }
 
 void ApplyClientNetPackVisitor::visitPlayerEndsTurn(PlayerEndsTurn & pack)

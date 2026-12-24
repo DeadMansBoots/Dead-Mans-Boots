@@ -920,6 +920,58 @@ void CVCMIServer::endGameWhenClientsLeave()
 		setState(EServerState::SHUTDOWN);
 }
 
+StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart) const
+{
+	// S611: a player who came back has a new player number, and the game's start still names the old one. Restarted with it, the player saw their hero and their
+	// turn, every request was refused as another player's, and the game stood still. si has the seats as they are now
+	StartInfo result = atStart;
+	const auto hasSeatNow = [this](PlayerConnectionID person)
+	{
+		for(const auto & [color, seat] : si->playerInfos)
+			if(vstd::contains(seat.connectedPlayerIDs, person))
+				return true;
+		return false;
+	};
+	for(auto & [color, seat] : result.playerInfos)
+	{
+		const auto now = si->playerInfos.find(color);
+		if(now == si->playerInfos.end())
+			continue;
+		if(!now->second.connectedPlayerIDs.empty())
+		{
+			if(seat.connectedPlayerIDs != now->second.connectedPlayerIDs)
+				logNetwork->info("S611: the restart gives seat %s to '%s', who has it now", color.toString(), now->second.name);
+			seat.connectedPlayerIDs = now->second.connectedPlayerIDs;
+			seat.name = now->second.name;
+			continue;
+		}
+		if(seat.connectedPlayerIDs.empty())
+			continue; // a computer's from the start
+		// a person had it at the start, and the computer plays it or nobody does: back to that person if they are here without a seat, known by their name,
+		// since whoever joins again has a new number
+		std::vector<PlayerConnectionID> withoutSeat;
+		bool playsAnotherSeat = false;
+		for(const auto & [id, person] : playerNames)
+		{
+			if(person.name != seat.name)
+				continue;
+			if(hasSeatNow(id))
+				playsAnotherSeat = true;
+			else
+				withoutSeat.push_back(id);
+		}
+		if(withoutSeat.size() == 1)
+		{
+			logNetwork->info("S611: the restart gives seat %s back to '%s', who is here without a seat", color.toString(), seat.name);
+			setPlayerConnectedId(seat, withoutSeat.front());
+		}
+		else if(playsAnotherSeat)
+			setPlayerConnectedId(seat, PlayerConnectionID::PLAYER_AI);
+		// else the person is gone: as stock, the seat keeps the number it had and waits
+	}
+	return result;
+}
+
 void CVCMIServer::prepareToRestart()
 {
 	if(getState() != EServerState::GAMEPLAY)

@@ -229,7 +229,7 @@ void ClientPermissionsCheckerNetPackVisitor::visitLobbyRestartGame(LobbyRestartG
 
 void ApplyOnServerNetPackVisitor::visitLobbyRestartGame(LobbyRestartGame & pack)
 {
-	*srv.si = *srv.gh->gs->getInitialStartInfo();
+	*srv.si = srv.startInfoForRestart(*srv.gh->gs->getInitialStartInfo());
 	srv.prepareToRestart();
 
 	result = true;

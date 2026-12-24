@@ -195,6 +195,8 @@ public:
 	/// S323: each computer seat named after its adventure AI ("Nullkiller 2", "OmniAI"), where stock says "Computer"
 	void nameComputerSeats();
 	void prepareToRestart();
+	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
+	StartInfo startInfoForRestart(const StartInfo & atStart) const;
 	void startGameImmediately();
 	uint16_t startAcceptingIncomingConnections(bool listenForConnections);
 

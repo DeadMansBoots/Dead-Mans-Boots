@@ -258,6 +258,7 @@ struct PrizeSummary
 	Range levels;
 	Range mana;
 	int manaPercentage = -1; // refills spell points up to this share of the maximum
+	size_t mostArtifacts = 0; // the most artifacts one reward gives
 	size_t mostResourceKinds = 0; // the most resource kinds one roll of the table gives (a windmill gives one kind of several)
 	bool dailyBonus = false; // a hero bonus that lasts until the end of the day: the well's mark that the hero used it today
 	Range movement;
@@ -276,6 +277,7 @@ struct PrizeSummary
 	std::set<std::string> certain;
 	std::set<std::string> drawn;
 	bool drawnTogether = false; // one visit can give two drawn kinds at once
+	bool playerPicks = false; // some roll offers more than one reward to pick from
 };
 
 /// a prize kind by kind, as prizeParts words it: "r6" gold, "artifacts" any artifact, ...
@@ -375,6 +377,7 @@ void addReward(PrizeSummary & summary, const Rewardable::VisitInfo & info)
 	for(const auto & skill : reward.secondary)
 		if(skill.second > 0)
 			summary.secondary = true;
+	summary.mostArtifacts = std::max(summary.mostArtifacts, reward.grantedArtifacts.size());
 	for(const auto & artifact : reward.grantedArtifacts)
 	{
 		summary.artifacts.insert(artifact);
@@ -499,6 +502,7 @@ PrizeSummary summarizeTypeTable(const CRewardableObject & object, IGameInfoCallb
 				{
 					picksOne |= configuration.selectMode == Rewardable::SELECT_RANDOM;
 					byCondition |= configuration.selectMode == Rewardable::SELECT_FIRST;
+					summary.playerPicks |= configuration.selectMode == Rewardable::SELECT_PLAYER;
 					if(configuration.selectMode == Rewardable::SELECT_ALL)
 						visits.push_back(roll);
 				}
@@ -565,7 +569,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 	for(const auto & [res, range] : prize.resources)
 		if(range.lo != prize.resources.begin()->second.lo || range.hi != prize.resources.begin()->second.hi)
 			sameAmounts = false;
-	if(prize.resources.size() > 1 && prize.mostResourceKinds == 1 && sameAmounts && alternatives)
+	if(prize.resources.size() > 1 && prize.mostResourceKinds == 1 && alternatives)
 	{
 		// among other alternatives (the Treasure Pile: wood or ore, experience, an artifact) each kind is its own choice with its amount, not "4 to 8 of one of wood or ore"
 		for(const auto & [res, range] : prize.resources)
@@ -615,6 +619,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 		gives.push_back("spell points up to " + std::to_string(prize.manaPercentage) + "% of the maximum");
 	if(prize.movement.any())
 		gives.push_back("movement");
+	const size_t beforeArtifacts = gives.size();
 	if(!prize.artifacts.empty())
 	{
 		if(prize.artifacts.size() <= 2)
@@ -656,6 +661,13 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 			if(classes.count(EArtifactClass::ART_RELIC))
 				gives.push_back("a relic");
 		}
+	}
+	// a reward that gives one artifact gives one sort or the other (the Warrior's Tomb), not one of each (a Dragon Utopia)
+	if(prize.mostArtifacts == 1 && gives.size() > beforeArtifacts + 1)
+	{
+		std::vector<std::string> sorts(gives.begin() + beforeArtifacts, gives.end());
+		gives.resize(beforeArtifacts);
+		gives.push_back(joinWords(sorts, "or"));
 	}
 	if(!prize.spells.empty() && !leaveOutSpells)
 		gives.push_back(prize.spells.size() == 1 ? "the spell " + prize.spells.begin()->toEntity(LIBRARY)->getNameTranslated() : "a spell");
@@ -923,21 +935,21 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		// random benefits" or something generic like that instead of giving a list of anything and everything someone might get"): a prize drawn by chance
 		// with more than three possibilities is summed up; a short list (gold or an artifact) still says what it is, and what every visit gives is named
 		// before it. A prize the player picks keeps its list
+		const auto certain = prizeParts(onlyKinds(prize, prize.certain), false, learnsSpell);
+		const auto drawn = prizeParts(onlyKinds(prize, prize.drawn), true, learnsSpell);
+		const bool byChance = !prize.drawn.empty() && !prize.playerPicks;
 		std::string gives;
 		if(alreadySaid)
 			gives.clear();
-		else if(prize.drawn.empty() || configuration.selectMode == Rewardable::SELECT_PLAYER)
-			gives = (configuration.selectMode == Rewardable::SELECT_PLAYER && alternatives ? "your pick of "
-				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives ? "one of " : "") + joinWords(parts, alternatives ? "or" : "and");
+		else if(byChance && drawn.size() > 3)
+			gives = joinWords(certain) + (certain.empty() ? "" : certain.size() > 1 ? ", and " : " and ") + (prize.drawnTogether ? "" : "one of ") + "a wide range of random benefits";
+		else if(byChance && drawn.size() > 1 && !prize.drawnTogether)
+			gives = joinWords(certain) + (certain.empty() ? "" : ", and either ") + joinWords(drawn, "or");
+		else if(byChance)
+			gives = joinWords(prizeParts(prize, false, learnsSpell));
 		else
-		{
-			const auto certain = prizeParts(onlyKinds(prize, prize.certain), false, learnsSpell);
-			const auto drawn = prizeParts(onlyKinds(prize, prize.drawn), true, learnsSpell);
-			const bool either = drawn.size() > 1 && drawn.size() <= 3 && !prize.drawnTogether;
-			const std::string byChance = drawn.size() > 3 ? std::string(prize.drawnTogether ? "a wide range of random benefits" : "one of a wide range of random benefits")
-				: joinWords(drawn, either ? "or" : "and");
-			gives = joinWords(certain) + (certain.empty() || drawn.empty() ? "" : either || certain.size() > 1 ? ", and " : " and ") + byChance;
-		}
+			gives = (configuration.selectMode == Rewardable::SELECT_PLAYER && alternatives ? "your pick of "
+				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives && parts.size() > 1 ? "one of " : "") + joinWords(parts, alternatives ? "or" : "and");
 		if(!gives.empty())
 			text += std::string("\n") + (guarded ? "Prize: " : "Gives: ") + gives;
 		if(configuration.selectMode == Rewardable::SELECT_FIRST && firstVisitRewards > 1)

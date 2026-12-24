@@ -259,6 +259,7 @@ struct PrizeSummary
 	Range mana;
 	int manaPercentage = -1; // refills spell points up to this share of the maximum
 	size_t mostArtifacts = 0; // the most artifacts one reward gives
+	size_t artifactsSeen = 0; // how many the sampled rolls gave in all
 	size_t mostResourceKinds = 0; // the most resource kinds one roll of the table gives (a windmill gives one kind of several)
 	bool dailyBonus = false; // a hero bonus that lasts until the end of the day: the well's mark that the hero used it today
 	Range movement;
@@ -378,6 +379,7 @@ void addReward(PrizeSummary & summary, const Rewardable::VisitInfo & info)
 		if(skill.second > 0)
 			summary.secondary = true;
 	summary.mostArtifacts = std::max(summary.mostArtifacts, reward.grantedArtifacts.size());
+	summary.artifactsSeen += reward.grantedArtifacts.size();
 	for(const auto & artifact : reward.grantedArtifacts)
 	{
 		summary.artifacts.insert(artifact);
@@ -622,7 +624,9 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 	const size_t beforeArtifacts = gives.size();
 	if(!prize.artifacts.empty())
 	{
-		if(prize.artifacts.size() <= 2)
+		// by name only where the rolls came back to the same one or two again and again: the Treasure Chest's artifact is so rare that 120 rolls may meet just two
+		// of all it can give
+		if(prize.artifacts.size() <= 2 && prize.artifactsSeen >= 10 * prize.artifacts.size())
 		{
 			for(const auto & artifact : prize.artifacts)
 				gives.push_back(artifact.toEntity(LIBRARY)->getNameTranslated());
@@ -634,6 +638,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 			bool machines = false;
 			bool scrolls = false;
 			std::set<EArtifactClass> classes;
+			const bool oneOnly = prize.mostArtifacts == 1; // "a minor, major or relic artifact" and not "a minor or major artifact and a relic"
 			for(const auto & artifact : prize.artifacts)
 			{
 				const auto * art = artifact.toArtifact();
@@ -652,13 +657,13 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 				gives.push_back("a spell scroll");
 			std::vector<std::string> kinds;
 			for(const auto & artifactClass : classes)
-				if(artifactClass != EArtifactClass::ART_RELIC && artifactClass != EArtifactClass::ART_SPECIAL)
+				if((artifactClass != EArtifactClass::ART_RELIC || oneOnly) && artifactClass != EArtifactClass::ART_SPECIAL)
 					kinds.push_back(artifactClassWord(artifactClass));
 			if(!kinds.empty())
 				gives.push_back("a " + joinWords(kinds, "or") + " artifact");
 			else if(classes.count(EArtifactClass::ART_SPECIAL))
 				gives.push_back("an artifact");
-			if(classes.count(EArtifactClass::ART_RELIC))
+			if(classes.count(EArtifactClass::ART_RELIC) && !oneOnly)
 				gives.push_back("a relic");
 		}
 	}

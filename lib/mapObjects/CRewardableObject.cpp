@@ -272,7 +272,188 @@ struct PrizeSummary
 	bool otherBonuses = false;
 	bool removesObject = false; // taking the reward makes the object vanish (a chest, a pile)
 	bool known = false;
+	// S615: which kinds of prize (kindsOf) every roll of the table gives, and which are drawn by chance
+	std::set<std::string> certain;
+	std::set<std::string> drawn;
+	bool drawnTogether = false; // one visit can give two drawn kinds at once
 };
+
+/// a prize kind by kind, as prizeParts words it: "r6" gold, "artifacts" any artifact, ...
+std::set<std::string> kindsOf(const PrizeSummary & prize)
+{
+	std::set<std::string> kinds;
+	const auto put = [&kinds](bool given, const std::string & kind)
+	{
+		if(given)
+			kinds.insert(kind);
+	};
+	for(const auto & entry : prize.resources)
+		put(true, "r" + std::to_string(entry.first));
+	for(const auto & entry : prize.primary)
+		put(true, "p" + std::to_string(entry.first));
+	for(const auto & entry : prize.creatures)
+		put(true, "c" + std::to_string(entry.first.getNum()));
+	for(const auto & entry : prize.signedBonuses)
+		put(true, "s" + entry.first);
+	for(const auto & text : prize.bonusTexts)
+		put(true, "b" + text);
+	put(prize.experience.any(), "experience");
+	put(prize.levels.any(), "levels");
+	put(prize.mana.any(), "mana");
+	put(prize.manaPercentage > 0, "manaPercentage");
+	put(prize.movement.any(), "movement");
+	put(prize.secondary, "secondary");
+	put(!prize.artifacts.empty(), "artifacts");
+	put(!prize.spells.empty(), "spells");
+	put(prize.otherBonuses, "otherBonuses");
+	return kinds;
+}
+
+/// the same prize with only these kinds
+PrizeSummary onlyKinds(PrizeSummary prize, const std::set<std::string> & kinds)
+{
+	const auto dropped = [&kinds](const std::string & kind) { return !kinds.count(kind); };
+	vstd::erase_if(prize.resources, [&](const auto & entry) { return dropped("r" + std::to_string(entry.first)); });
+	vstd::erase_if(prize.primary, [&](const auto & entry) { return dropped("p" + std::to_string(entry.first)); });
+	vstd::erase_if(prize.creatures, [&](const auto & entry) { return dropped("c" + std::to_string(entry.first.getNum())); });
+	vstd::erase_if(prize.signedBonuses, [&](const auto & entry) { return dropped("s" + entry.first); });
+	vstd::erase_if(prize.bonusTexts, [&](const auto & text) { return dropped("b" + text); });
+	if(dropped("experience"))
+		prize.experience = Range();
+	if(dropped("levels"))
+		prize.levels = Range();
+	if(dropped("mana"))
+		prize.mana = Range();
+	if(dropped("manaPercentage"))
+		prize.manaPercentage = -1;
+	if(dropped("movement"))
+		prize.movement = Range();
+	if(dropped("secondary"))
+		prize.secondary = false;
+	if(dropped("artifacts"))
+		prize.artifacts.clear();
+	if(dropped("spells"))
+		prize.spells.clear();
+	if(dropped("otherBonuses"))
+		prize.otherBonuses = false;
+	return prize;
+}
+
+/// one reward of a rolled table added to the summary
+void addReward(PrizeSummary & summary, const Rewardable::VisitInfo & info)
+{
+	summary.known = true;
+	const auto & reward = info.reward;
+	if(reward.removeObject)
+		summary.removesObject = true;
+	size_t kinds = 0;
+	for(int i = 0; i < static_cast<int>(GameResID::COUNT); ++i)
+	{
+		const int amount = reward.resources[static_cast<size_t>(i)];
+		if(amount > 0)
+		{
+			summary.resources[i].add(amount);
+			++kinds;
+		}
+		else if(amount < 0)
+			summary.costs[i].add(-amount);
+	}
+	summary.mostResourceKinds = std::max(summary.mostResourceKinds, kinds);
+	if(reward.manaPercentage >= 0)
+		summary.manaPercentage = std::max(summary.manaPercentage, static_cast<int>(reward.manaPercentage));
+	if(reward.heroExperience > 0)
+		summary.experience.add(reward.heroExperience);
+	if(reward.heroLevel > 0)
+		summary.levels.add(reward.heroLevel);
+	if(reward.manaDiff > 0)
+		summary.mana.add(reward.manaDiff);
+	if(reward.movePoints > 0)
+		summary.movement.add(reward.movePoints);
+	for(size_t i = 0; i < reward.primary.size(); ++i)
+		if(reward.primary[i] > 0)
+			summary.primary[static_cast<int>(i)].add(reward.primary[i]);
+	for(const auto & skill : reward.secondary)
+		if(skill.second > 0)
+			summary.secondary = true;
+	for(const auto & artifact : reward.grantedArtifacts)
+	{
+		summary.artifacts.insert(artifact);
+		if(const auto * art = artifact.toArtifact())
+			summary.artifactClasses.insert(art->aClass);
+	}
+	for(const auto & spell : reward.spells)
+		summary.spells.insert(spell);
+	for(const auto & scroll : reward.grantedScrolls)
+		summary.spells.insert(scroll);
+	for(const auto & creature : reward.creatures)
+		if(creature.getCount() > 0)
+			summary.creatures[creature.getId()].add(creature.getCount());
+	const auto addBonus = [&summary](const std::shared_ptr<Bonus> & bonus, bool ofHero)
+	{
+		if(ofHero && (bonus->duration & BonusDuration::ONE_DAY))
+			summary.dailyBonus = true;
+		if(bonus->type == BonusType::NONE)
+			return; // a mark with no effect of its own
+		const std::string signedValue = std::string(bonus->val >= 0 ? "+" : "") + std::to_string(bonus->val);
+		if(ofHero && (bonus->type == BonusType::MORALE || bonus->type == BonusType::LUCK))
+		{
+			// one table rolls several values of one kind (the Fountain of Fortune: -1 to +3 luck): one range, not one line per value
+			const std::string wording = std::string(bonus->type == BonusType::MORALE ? " morale" : " luck") + bonusDuration(*bonus);
+			auto found = summary.signedBonuses.find(wording);
+			if(found == summary.signedBonuses.end())
+				summary.signedBonuses[wording] = {bonus->val, bonus->val};
+			else
+			{
+				found->second.first = std::min(found->second.first, static_cast<int>(bonus->val));
+				found->second.second = std::max(found->second.second, static_cast<int>(bonus->val));
+			}
+		}
+		else if(ofHero && bonus->type == BonusType::SIGHT_RADIUS)
+			summary.bonusTexts.insert(signedValue + " sight radius" + bonusDuration(*bonus));
+		else
+		{
+			// any other bonus: the game's own description of its type (the text its pop-ups and hero window use), in the game's language;
+			// the lines are run together
+			std::string description;
+			try
+			{
+				description = LIBRARY->bth->bonusToString(bonus);
+			}
+			catch(const std::exception &)
+			{
+			}
+			boost::algorithm::trim(description);
+			if(!description.empty() && description.front() == '{')
+			{
+				// every English description is titled ("{Enchanter}\nCan cast Forest Power every turn."): the title is left out and the sentence is the prize
+				// (October 14th, Reviewer pass 48: dropping them hid the Swan Pond and Fountain of Fortune spell prizes)
+				const auto close = description.find('}');
+				description = close == std::string::npos ? std::string() : description.substr(close + 1);
+				boost::algorithm::trim(description);
+				if(description.size() > 1 && std::isupper(static_cast<unsigned char>(description[0])) && std::islower(static_cast<unsigned char>(description[1])))
+					description[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(description[0])));
+			}
+			std::replace(description.begin(), description.end(), '\n', ' ');
+			if(description.empty())
+				summary.otherBonuses = true;
+			else
+			{
+				if(description.back() == '.')
+					description.pop_back();
+				// the sentence says what the bonus does, not how long it lasts (Reviewer pass 49: the Swan Pond's Forest Power lasts one battle)
+				// only the English wording is known here (Reviewer pass 55): in another language the sentence stays as the translation gives it
+					const std::string lasts = LIBRARY->generaltexth->getPreferredLanguage() == "english" ? bonusDuration(*bonus) : std::string();
+				if(!lasts.empty() && description.compare(0, 12, "permanently ") == 0)
+					description.erase(0, 12); // "permanently affected by Bless" for a bonus that lasts one battle
+				summary.bonusTexts.insert(description + lasts);
+			}
+		}
+	};
+	for(const auto & bonus : reward.heroBonuses)
+		addBonus(bonus, true);
+	for(const auto & bonus : reward.playerBonuses)
+		addBonus(bonus, false);
+}
 
 PrizeSummary summarizeTypeTable(const CRewardableObject & object, IGameInfoCallback * cb)
 {
@@ -292,126 +473,55 @@ PrizeSummary summarizeTypeTable(const CRewardableObject & object, IGameInfoCallb
 		if(constructor && cb)
 		{
 			GameRandomizer randomizer(*cb);
+			std::vector<std::set<std::string>> rolls; // the kinds in each roll of the table
+			std::vector<std::set<std::string>> visits; // the kinds in each reward of a roll: what one visit gives
+			bool picksOne = false; // one of a roll's rewards is drawn when a hero comes
+			bool byCondition = false; // the first reward whose condition passes
 			for(int sample = 0; sample < 120; ++sample)
 			{
 				const auto configuration = constructor->generateConfiguration(cb, randomizer, object.ID, {});
+				std::set<std::string> roll;
+				size_t rewards = 0;
 				for(const auto & info : configuration.info)
 				{
 					if(info.visitType != Rewardable::EEventType::EVENT_FIRST_VISIT)
 						continue;
-					summary.known = true;
-					const auto & reward = info.reward;
-					if(reward.removeObject)
-						summary.removesObject = true;
-					size_t kinds = 0;
-					for(int i = 0; i < static_cast<int>(GameResID::COUNT); ++i)
-					{
-						const int amount = reward.resources[static_cast<size_t>(i)];
-						if(amount > 0)
-						{
-							summary.resources[i].add(amount);
-							++kinds;
-						}
-						else if(amount < 0)
-							summary.costs[i].add(-amount);
-					}
-					summary.mostResourceKinds = std::max(summary.mostResourceKinds, kinds);
-					if(reward.manaPercentage >= 0)
-						summary.manaPercentage = std::max(summary.manaPercentage, static_cast<int>(reward.manaPercentage));
-					if(reward.heroExperience > 0)
-						summary.experience.add(reward.heroExperience);
-					if(reward.heroLevel > 0)
-						summary.levels.add(reward.heroLevel);
-					if(reward.manaDiff > 0)
-						summary.mana.add(reward.manaDiff);
-					if(reward.movePoints > 0)
-						summary.movement.add(reward.movePoints);
-					for(size_t i = 0; i < reward.primary.size(); ++i)
-						if(reward.primary[i] > 0)
-							summary.primary[static_cast<int>(i)].add(reward.primary[i]);
-					for(const auto & skill : reward.secondary)
-						if(skill.second > 0)
-							summary.secondary = true;
-					for(const auto & artifact : reward.grantedArtifacts)
-					{
-						summary.artifacts.insert(artifact);
-						if(const auto * art = artifact.toArtifact())
-							summary.artifactClasses.insert(art->aClass);
-					}
-					for(const auto & spell : reward.spells)
-						summary.spells.insert(spell);
-					for(const auto & scroll : reward.grantedScrolls)
-						summary.spells.insert(scroll);
-					for(const auto & creature : reward.creatures)
-						if(creature.getCount() > 0)
-							summary.creatures[creature.getId()].add(creature.getCount());
-					const auto addBonus = [&summary](const std::shared_ptr<Bonus> & bonus, bool ofHero)
-					{
-						if(ofHero && (bonus->duration & BonusDuration::ONE_DAY))
-							summary.dailyBonus = true;
-						if(bonus->type == BonusType::NONE)
-							return; // a mark with no effect of its own
-						const std::string signedValue = std::string(bonus->val >= 0 ? "+" : "") + std::to_string(bonus->val);
-						if(ofHero && (bonus->type == BonusType::MORALE || bonus->type == BonusType::LUCK))
-						{
-							// one table rolls several values of one kind (the Fountain of Fortune: -1 to +3 luck): one range, not one line per value
-							const std::string wording = std::string(bonus->type == BonusType::MORALE ? " morale" : " luck") + bonusDuration(*bonus);
-							auto found = summary.signedBonuses.find(wording);
-							if(found == summary.signedBonuses.end())
-								summary.signedBonuses[wording] = {bonus->val, bonus->val};
-							else
-							{
-								found->second.first = std::min(found->second.first, static_cast<int>(bonus->val));
-								found->second.second = std::max(found->second.second, static_cast<int>(bonus->val));
-							}
-						}
-						else if(ofHero && bonus->type == BonusType::SIGHT_RADIUS)
-							summary.bonusTexts.insert(signedValue + " sight radius" + bonusDuration(*bonus));
-						else
-						{
-							// any other bonus: the game's own description of its type (the text its pop-ups and hero window use), in the game's language;
-							// the lines are run together
-							std::string description;
-							try
-							{
-								description = LIBRARY->bth->bonusToString(bonus);
-							}
-							catch(const std::exception &)
-							{
-							}
-							boost::algorithm::trim(description);
-							if(!description.empty() && description.front() == '{')
-							{
-								// every English description is titled ("{Enchanter}\nCan cast Forest Power every turn."): the title is left out and the sentence is the prize
-								// (October 14th, Reviewer pass 48: dropping them hid the Swan Pond and Fountain of Fortune spell prizes)
-								const auto close = description.find('}');
-								description = close == std::string::npos ? std::string() : description.substr(close + 1);
-								boost::algorithm::trim(description);
-								if(description.size() > 1 && std::isupper(static_cast<unsigned char>(description[0])) && std::islower(static_cast<unsigned char>(description[1])))
-									description[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(description[0])));
-							}
-							std::replace(description.begin(), description.end(), '\n', ' ');
-							if(description.empty())
-								summary.otherBonuses = true;
-							else
-							{
-								if(description.back() == '.')
-									description.pop_back();
-								// the sentence says what the bonus does, not how long it lasts (Reviewer pass 49: the Swan Pond's Forest Power lasts one battle)
-								// only the English wording is known here (Reviewer pass 55): in another language the sentence stays as the translation gives it
-									const std::string lasts = LIBRARY->generaltexth->getPreferredLanguage() == "english" ? bonusDuration(*bonus) : std::string();
-								if(!lasts.empty() && description.compare(0, 12, "permanently ") == 0)
-									description.erase(0, 12); // "permanently affected by Bless" for a bonus that lasts one battle
-								summary.bonusTexts.insert(description + lasts);
-							}
-						}
-					};
-					for(const auto & bonus : reward.heroBonuses)
-						addBonus(bonus, true);
-					for(const auto & bonus : reward.playerBonuses)
-						addBonus(bonus, false);
+					addReward(summary, info);
+					PrizeSummary alone;
+					addReward(alone, info);
+					const auto kinds = kindsOf(alone);
+					visits.push_back(kinds);
+					roll.insert(kinds.begin(), kinds.end());
+					++rewards;
+				}
+				rolls.push_back(roll);
+				if(rewards > 1)
+				{
+					picksOne |= configuration.selectMode == Rewardable::SELECT_RANDOM;
+					byCondition |= configuration.selectMode == Rewardable::SELECT_FIRST;
+					if(configuration.selectMode == Rewardable::SELECT_ALL)
+						visits.push_back(roll);
 				}
 			}
+			// S615: a prize kind that is not in every roll is drawn by chance, whatever the select mode and whatever the object: the wagon, the lean-to and the
+			// campfire roll their table (dice, a random resource) and then give its first reward. A table that is the same in every roll (the Idol of Fortune's two
+			// kinds of days, a water wheel's later prize) has nothing drawn
+			const auto everywhere = [](const std::vector<std::set<std::string>> & all, const std::string & kind)
+			{
+				return std::all_of(all.begin(), all.end(), [&kind](const auto & kinds) { return kinds.count(kind) > 0; });
+			};
+			for(const auto & kind : kindsOf(summary))
+				(everywhere(rolls, kind) && (!picksOne || everywhere(visits, kind)) ? summary.certain : summary.drawn).insert(kind);
+			if(byCondition && !summary.drawn.empty())
+			{
+				summary.drawn.insert(summary.certain.begin(), summary.certain.end());
+				summary.certain.clear();
+			}
+			for(const auto & visit : visits)
+				if(std::count_if(visit.begin(), visit.end(), [&summary](const auto & kind) { return summary.drawn.count(kind) > 0; }) > 1)
+					summary.drawnTogether = true;
+			if(!summary.drawn.empty())
+				summary.certain.erase("otherBonuses"); // usually the engine's mark that a hero has visited: no prize to name beside others
 		}
 	}
 	catch(const std::exception & e)
@@ -810,13 +920,26 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		const std::string description = getDescriptionMessage(player, hero);
 		const bool alreadySaid = !parts.empty() && std::all_of(parts.begin(), parts.end(), [&description](const std::string & part) { return statedIn(part, description); });
 		// S615 (K, November 28th: "extremely long descriptions for randomized drops list should instead give a summary that says "gives a wide range of
-		// random benefits" or something generic like that instead of giving a list of anything and everything someone might get"): a rolled prize with
-		// more than three possibilities is summed up; a short list (gold or an artifact) still says what it is
-		const bool randomSummary = configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives && parts.size() > 3;
-		const std::string gives = alreadySaid ? std::string() : randomSummary ? std::string("one of a wide range of random benefits") : joinWords(parts, alternatives ? "or" : "and");
+		// random benefits" or something generic like that instead of giving a list of anything and everything someone might get"): a prize drawn by chance
+		// with more than three possibilities is summed up; a short list (gold or an artifact) still says what it is, and what every visit gives is named
+		// before it. A prize the player picks keeps its list
+		std::string gives;
+		if(alreadySaid)
+			gives.clear();
+		else if(prize.drawn.empty() || configuration.selectMode == Rewardable::SELECT_PLAYER)
+			gives = (configuration.selectMode == Rewardable::SELECT_PLAYER && alternatives ? "your pick of "
+				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives ? "one of " : "") + joinWords(parts, alternatives ? "or" : "and");
+		else
+		{
+			const auto certain = prizeParts(onlyKinds(prize, prize.certain), false, learnsSpell);
+			const auto drawn = prizeParts(onlyKinds(prize, prize.drawn), true, learnsSpell);
+			const bool either = drawn.size() > 1 && drawn.size() <= 3 && !prize.drawnTogether;
+			const std::string byChance = drawn.size() > 3 ? std::string(prize.drawnTogether ? "a wide range of random benefits" : "one of a wide range of random benefits")
+				: joinWords(drawn, either ? "or" : "and");
+			gives = joinWords(certain) + (certain.empty() || drawn.empty() ? "" : either || certain.size() > 1 ? ", and " : " and ") + byChance;
+		}
 		if(!gives.empty())
-			text += std::string("\n") + (guarded ? "Prize: " : "Gives: ") + (configuration.selectMode == Rewardable::SELECT_PLAYER && alternatives ? "your pick of "
-				: configuration.selectMode == Rewardable::SELECT_RANDOM && alternatives && !randomSummary ? "one of " : "") + gives;
+			text += std::string("\n") + (guarded ? "Prize: " : "Gives: ") + gives;
 		if(configuration.selectMode == Rewardable::SELECT_FIRST && firstVisitRewards > 1)
 		{
 			// a reward that needs a later day is checked first (a water wheel gives more after the first week)

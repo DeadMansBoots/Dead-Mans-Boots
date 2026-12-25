@@ -11,6 +11,7 @@
 #include "CVCMIServer.h"
 #include "../lib/DmbIssueReport.h"
 #include "../lib/DmbObserverPause.h"
+#include "../lib/DmbRelease.h"
 
 #include "CGameHandler.h"
 #include "GlobalLobbyProcessor.h"
@@ -222,6 +223,11 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 		return true; // it waits for the host's answer
 	if(const auto * joinRequest = dynamic_cast<const LobbyClientConnected *>(pack.get()))
 	{
+		if(refuseOtherVersion(candidate, *joinRequest)) // S757: at the door of a running game too
+		{
+			pendingRejoin.erase(waiting);
+			return true;
+		}
 		if(shown.empty() && !joinRequest->names.empty() && joinOpen())
 		{
 			std::shared_ptr<GameConnection> host;
@@ -325,6 +331,28 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	asked.offered = true;
 	asked.request = std::make_shared<LobbyClientConnected>(*request);
 	pendingRejoin.push_back(asked);
+	return true;
+}
+
+bool CVCMIServer::refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request) const
+{
+	if(request.version == DMB_JOINING_VERSION)
+		return false;
+	logNetwork->warn("A player with another version of the game (%d, this game %d) asked to join: told that both need the same Dead Man's Boots version",
+		static_cast<int>(request.version), static_cast<int>(DMB_JOINING_VERSION));
+	try
+	{
+		connection->setSerializationVersion(std::min(request.version, ESerializationVersion::CURRENT)); // the message in the player's own format
+		LobbyShowMessage why;
+		why.message.appendRawString(std::string("You cannot join this game: the host runs Dead Man's Boots ") + DMB_RELEASE_TEXT
+			+ ", a different version from yours. Everyone in a game needs the same version: update in the launcher, then join again.");
+		connection->sendPack(why);
+	}
+	catch(const std::exception &)
+	{
+	}
+	if(auto network = connection->getConnection())
+		network->close();
 	return true;
 }
 
@@ -481,7 +509,7 @@ void CVCMIServer::answerJoin(const std::shared_ptr<GameConnection> & host, const
 	reply.clientId = c->connectionID;
 	reply.mode = EStartMode::LOAD_GAME;
 	reply.hostClientId = hostClientId;
-	reply.version = version;
+	reply.version = DMB_JOINING_VERSION; // S757
 	activeConnections.push_back(c);
 	try
 	{
@@ -592,7 +620,7 @@ void CVCMIServer::rejoinConnected(const std::shared_ptr<GameConnection> & c, con
 	reply.clientId = c->connectionID;
 	reply.mode = EStartMode::LOAD_GAME;
 	reply.hostClientId = hostClientId;
-	reply.version = version;
+	reply.version = DMB_JOINING_VERSION; // S757
 	// in the list first: if a send below fails, the connection's end is dealt with as any client's (its seats are kept again)
 	activeConnections.push_back(c);
 	try

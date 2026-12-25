@@ -63,9 +63,9 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientCon
 	{
 		// DMB (S095 row 95.6): a host whose game writes an older format (a Dead Man's Boots from before this one) answers with it; the game cannot be
 		// played together, so the player is told in one line and leaves, before anything of the host's lobby is read
-		if(pack.version != ESerializationVersion::CURRENT)
+		if(pack.version != DMB_JOINING_VERSION)
 		{
-			logNetwork->warn("The host's game writes another game data format (%d, this game %d): not joined", static_cast<int>(pack.version), static_cast<int>(ESerializationVersion::CURRENT));
+			logNetwork->warn("The host's game writes another game data format (%d, this game %d): not joined", static_cast<int>(pack.version), static_cast<int>(DMB_JOINING_VERSION));
 			const std::string text = std::string("You cannot join this game: the host runs a different version of Dead Man's Boots from yours (") + DMB_RELEASE_TEXT
 				+ "). Everyone in a game needs the same version: the host updates in the launcher, then you join again.";
 			result = false;
@@ -80,7 +80,7 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientCon
 				});
 			return;
 		}
-		handler.logicConnection->setSerializationVersion(pack.version);
+		handler.logicConnection->setSerializationVersion(std::min(pack.version, ESerializationVersion::CURRENT));
 		handler.logicConnection->connectionID = pack.clientId;
 		if(handler.mapToStart)
 		{

@@ -43,7 +43,7 @@ struct DLL_LINKAGE LobbyClientConnected : public CLobbyPackToPropagate
 	// Changed by server before announcing pack
 	GameConnectionID clientId = GameConnectionID::INVALID;
 	GameConnectionID hostClientId = GameConnectionID::INVALID;
-	ESerializationVersion version = ESerializationVersion::CURRENT;
+	ESerializationVersion version = DMB_JOINING_VERSION;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 

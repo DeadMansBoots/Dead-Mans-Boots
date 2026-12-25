@@ -1640,6 +1640,8 @@ void CServerHandler::waitForServerShutdown()
 		}
 		else
 			serverRunner->wait();
+		if(!serverRunner)
+			return; // DMB: with the lock let go, the window's thread and the network's can both wait here; the other one was first
 	}
 	int exitCode = serverRunner->exitCode();
 	serverRunner.reset();

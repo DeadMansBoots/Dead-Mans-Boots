@@ -139,6 +139,15 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyClientDisconnected(LobbyClientD
 		if(auto w = ENGINE->windows().topWindow<CLoadingScreen>())
 			ENGINE->windows().popWindow(w);
 
+		// DMB (S757): turned away at the door, the player reads why: the "Connecting..." window goes, the message on it stays. Stock closes the top window, the message
+		const auto joining = ENGINE->windows().findWindows<CSimpleJoinScreen>();
+		if(!joining.empty() && ENGINE->windows().findWindows<CLobbyScreen>().empty())
+		{
+			for(const auto & window : joining)
+				ENGINE->windows().removeWindow(window);
+			return;
+		}
+
 		// DMB (S699): the lobby ends here, with whatever lies on it. Stock closes the top window only: when the host left while a map was made, that was the
 		// message that the map was not made, and the guest stayed in a lobby without a host
 		if(!ENGINE->windows().findWindows<CLobbyScreen>().empty())

@@ -173,7 +173,7 @@ void CVCMIServer::purgePendingRejoin()
 	for(auto waiting = pendingRejoin.begin(); waiting != pendingRejoin.end();)
 	{
 		// a connection that was offered its seats has a person to answer: 3 minutes; one that waits for its seat's battle to end: 30 minutes (S236)
-		if(now - waiting->since > std::chrono::seconds((waiting->waitsForBattle || waiting->letInAfterBattle) ? 1800 : (waiting->offered || waiting->joiner) ? 180 : 20))
+		if(now - waiting->since > std::chrono::seconds((waiting->waitsForBattle || waiting->letInAfterBattle) ? 1800 : (waiting->offered || waiting->joiner || waiting->refused) ? 180 : 20))
 		{
 			if(auto network = waiting->connection->getConnection())
 				network->close();
@@ -190,6 +190,8 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	auto waiting = std::find_if(pendingRejoin.begin(), pendingRejoin.end(), [&](const auto & each) { return each.connection->isMyConnection(connection); });
 	if(waiting == pendingRejoin.end())
 		return false;
+	if(waiting->refused)
+		return true;
 	logNetwork->info("A connection that waits to come back sent a pack");
 	const auto candidate = waiting->connection;
 	const std::string shown = waiting->secret;
@@ -224,10 +226,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	if(const auto * joinRequest = dynamic_cast<const LobbyClientConnected *>(pack.get()))
 	{
 		if(refuseOtherVersion(candidate, *joinRequest)) // S757: at the door of a running game too
-		{
-			pendingRejoin.erase(waiting);
 			return true;
-		}
 		if(shown.empty() && !joinRequest->names.empty() && joinOpen())
 		{
 			std::shared_ptr<GameConnection> host;
@@ -334,7 +333,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	return true;
 }
 
-bool CVCMIServer::refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request) const
+bool CVCMIServer::refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request)
 {
 	if(request.version == DMB_JOINING_VERSION)
 		return false;
@@ -351,8 +350,18 @@ bool CVCMIServer::refuseOtherVersion(const std::shared_ptr<GameConnection> & con
 	catch(const std::exception &)
 	{
 	}
-	if(auto network = connection->getConnection())
-		network->close();
+	// the end of the connection takes the top window from the screen of a game up to beta 19.11, and that is this message: the connection therefore stays,
+	// among the ones that wait outside, until the player leaves or three minutes have passed
+	auto waiting = std::find_if(pendingRejoin.begin(), pendingRejoin.end(), [&](const auto & each) { return each.connection == connection; });
+	if(waiting == pendingRejoin.end())
+	{
+		vstd::erase(activeConnections, connection);
+		pendingRejoin.emplace_back();
+		waiting = std::prev(pendingRejoin.end());
+		waiting->connection = connection;
+	}
+	waiting->since = std::chrono::steady_clock::now();
+	waiting->refused = true;
 	return true;
 }
 

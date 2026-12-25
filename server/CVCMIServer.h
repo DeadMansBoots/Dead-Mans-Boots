@@ -99,6 +99,8 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 		bool waitsForBattle = false;
 		/// S619: a new player the host let in while a battle was going on; let in as a spectator when no battle is left (battleEnded)
 		bool letInAfterBattle = false;
+		/// S757: turned away for its game's version; it stays connected while the player reads why, and nothing it sends counts
+		bool refused = false;
 	};
 	void battleEnded() override;
 	/// S619: a battle is going on somewhere in the game. The game state a joining or returning client is sent (LobbyStartGame) carries no
@@ -139,8 +141,8 @@ private:
 public:
 	/// DMB: hot join step 1. Gives the connection its secret (made on the first call) and sends it to that connection alone; the host gets none
 	void sendRejoinSecretTo(GameConnectionID connectionID);
-	/// DMB (S095 row 95.6, S757): a player whose game is another version is told so in one line and the connection ends
-	bool refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request) const;
+	/// DMB (S095 row 95.6, S757): a player whose game is another version is told so in one line and does not come in
+	bool refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request);
 	uint16_t getPort() const override
 	{
 		return port;

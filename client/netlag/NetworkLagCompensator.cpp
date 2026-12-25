@@ -19,6 +19,9 @@
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 
+#include "../../lib/gameState/CGameState.h"
+#include "../../lib/mapObjects/CGHeroInstance.h"
+#include "../../lib/networkPacks/PacksForClient.h"
 #include "../../lib/serializer/BinarySerializer.h"
 #include "../../lib/serializer/GameConnection.h"
 #include "../../server/CGameHandler.h"
@@ -108,30 +111,46 @@ bool NetworkLagCompensator::verifyReply(const CPackForClient & pack)
 	}
 
 	NetworkLagPredictedPack packWriter;
-	BinarySerializer serializer(&packWriter);
-	serializer & &pack;
+	packWriter.remember(pack);
 
 	if(packWriter.predictedPackData == predictedReplies.front().writtenPacks.front().predictedPackData)
 	{
+		// DMB (S757D): what the server's step uncovers and ours did not is shown now, so that nothing it saw is lost
+		FoWChange unseen;
+		std::set_difference(packWriter.uncovered.begin(), packWriter.uncovered.end(), predictedReplies.front().writtenPacks.front().uncovered.begin(),
+			predictedReplies.front().writtenPacks.front().uncovered.end(), std::inserter(unseen.tiles, unseen.tiles.end()));
+
 		// Our prediction was sucessful - drop rollback information for this pack
 		predictedReplies.front().writtenPacks.erase(predictedReplies.front().writtenPacks.begin());
 
-		if(predictedReplies.front().writtenPacks.empty())
+		const bool complete = predictedReplies.front().writtenPacks.empty();
+		if(complete)
 		{
 			predictedReplies.erase(predictedReplies.begin());
 			currentPackageID = invalidPackageID;
-			return true;
 		}
+
+		if(const auto * step = dynamic_cast<const TryMoveHero *>(&pack); step && !unseen.tiles.empty())
+			if(const auto * hero = gameState->getHero(step->id))
+			{
+				unseen.player = hero->getOwner();
+				unseen.mode = ETileVisibility::REVEALED;
+				GAME->server().client->handlePack(unseen);
+			}
+
+		if(complete)
+			return true;
 	}
 	else
 	{
-		// Prediction was incorrect - rollback everything that is left in this prediction and use real server packs
-		for(auto & prediction : boost::adaptors::reverse(predictedReplies.front().writtenPacks))
-		{
-			for(auto & pack : prediction.rollbackPacks)
-				GAME->server().client->handlePack(*pack);
-		}
-		predictedReplies.erase(predictedReplies.begin());
+		// Prediction was incorrect. DMB (S757D, after VCMI's 983f9f27f0): the later predictions were made on top of this one, so all of them are taken back, the newest
+		// first, and real server packs are used from here on. Taking back this one alone left the hero beside the place the server has him
+		logGlobal->trace("The server's '%s' is not what was predicted: %d predicted replies are taken back", typeid(pack).name(), static_cast<int>(predictedReplies.size()));
+		for(auto & reply : boost::adaptors::reverse(predictedReplies))
+			for(auto & prediction : boost::adaptors::reverse(reply.writtenPacks))
+				for(auto & undo : prediction.rollbackPacks)
+					GAME->server().client->handlePack(*undo);
+		predictedReplies.clear();
 		currentPackageID = invalidPackageID;
 		return false;
 	}
@@ -187,8 +206,7 @@ void NetworkLagCompensator::applyPack(CPackForClient & pack)
 	logGlobal->trace("Prediction: pack '%s'", typeid(pack).name());
 
 	NetworkLagPredictedPack packWriter;
-	BinarySerializer serializer(&packWriter);
-	serializer & &pack;
+	packWriter.remember(pack);
 	packWriter.rollbackPacks = visitor.acquireRollbackPacks();
 	predictedReplies.back().writtenPacks.push_back(std::move(packWriter));
 

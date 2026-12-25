@@ -701,8 +701,10 @@ jobs:
 
     - name: Extract Artifact
       run: |
-        mkdir artifact/extracted
-        unzip "artifact/${{ env.VCMI_PACKAGE_FILE_NAME }}.zip" -d artifact/extracted
+        # DMB (S754): Windows' own tar opens a zip too; the images of December 2026 come with a Git for Windows that has no unzip any more
+        mkdir -p artifact/extracted
+        /c/Windows/System32/tar.exe -xf "artifact/${{ env.VCMI_PACKAGE_FILE_NAME }}.zip" -C artifact/extracted
+        test -f artifact/extracted/VCMI_client.exe
 
     - name: Ensure Inno Setup is installed
       run: |

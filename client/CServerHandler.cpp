@@ -1632,8 +1632,14 @@ void CServerHandler::waitForServerShutdown()
 	{
 		// Release interfaceMutex while waiting for server thread to finish
 		// to avoid blocking the GUI thread (same pattern as endNetwork())
-		auto unlockInterface = vstd::makeUnlockGuard(ENGINE->interfaceMutex);
-		serverRunner->wait();
+		// (DMB: a headless game has no engine and no such lock)
+		if(ENGINE)
+		{
+			auto unlockInterface = vstd::makeUnlockGuard(ENGINE->interfaceMutex);
+			serverRunner->wait();
+		}
+		else
+			serverRunner->wait();
 	}
 	int exitCode = serverRunner->exitCode();
 	serverRunner.reset();

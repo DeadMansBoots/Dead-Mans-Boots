@@ -239,7 +239,7 @@ int Unit::getRawSurrenderCost() const
 {
 	//we pay for army-slot stacks and for war machines (ballista, ammo cart, first aid tent);
 	//summoned creatures and the free siege catapult are not paid for
-	if(unitSlot().validSlot() || (unitSlot() == SlotID::WAR_MACHINES_SLOT && !isCatapult()))
+	if(unitSlot().validSlot() || (unitSlot() == SlotID::WAR_MACHINES_SLOT && creatureId() != CreatureID::CATAPULT))
 		return creatureCost() * getCount();
 	else
 		return 0;

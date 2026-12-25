@@ -343,7 +343,6 @@ set(vcmiclientcommon_HEADERS
 	media/IVideoPlayer.h
 
 	netlag/NetworkLagCompensator.h
-	netlag/NetworkLagIndependentPackVisitor.h
 	netlag/NetworkLagPredictedPack.h
 	netlag/NetworkLagPredictionTestVisitor.h
 	netlag/NetworkLagReplyPrediction.h

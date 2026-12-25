@@ -32,7 +32,9 @@ enum class EAccessibility
 
 
 using TAccessibilityArray = std::array<EAccessibility, GameConstants::BFIELD_SIZE>;
-using TBattlefieldTurnsArray = std::array<int16_t, GameConstants::BFIELD_SIZE>;
+// DMB (S757): VCMI 1.8.0 made these int16_t. A ReachabilityInfo contains such a list, and a computer player built for an earlier beta gets one by value: its size
+// has to stay as long as AIAbi::VERSION does. BattleAI keeps its costs below the largest value instead, 127 steps, more than any way across the field
+using TBattlefieldTurnsArray = std::array<int8_t, GameConstants::BFIELD_SIZE>;
 
 struct DLL_LINKAGE AccessibilityInfo : TAccessibilityArray
 {

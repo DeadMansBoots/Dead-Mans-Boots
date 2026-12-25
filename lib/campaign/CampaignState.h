@@ -60,10 +60,10 @@ class DLL_LINKAGE CampaignHeader : public boost::noncopyable
 	HeroTypeID yogWizardID;
 	HeroTypeID gemSorceressID;
 
-	int hotaVersion = 0; // not serialized - loading only
 	int numberOfScenarios = 0;
 	bool difficultyChosenByPlayer = false;
 	bool restrictGarrisonsAI = false;
+	int16_t hotaVersion = 0; // not serialized - loading only. DMB (S757): in the two free bytes here, so that nothing behind it moves for add-on computer players
 
 	TextContainerRegistrable textContainer;
 public:

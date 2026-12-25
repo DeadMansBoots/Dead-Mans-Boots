@@ -12,9 +12,9 @@ The installer is not signed yet, so Windows may say it protected your PC. Choose
 
 ## Known problems and in construction
 
-Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.11, a test build for playtesting.
+Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.12, a test build for playtesting.
 
-In beta 19.11:
+In beta 19.12:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -56,9 +56,9 @@ In beta 19.11:
 | The underground made like a second overworld, a tick on the Underground page (OmniMapGen 0.3.39) | Partly built | 50% |
 | Special buildings from the original maps: Template, Random, Off or On, and how many (OmniMapGen 0.3.39) | Partly built | 50% |
 
-Known problems in beta 19.11: A seat's own hero name, hero portrait and town name are switched off for now. Not yet shown working: the turn time on the bars in a battle, in a hot-seat game and for someone watching. The picture of the map your settings will make needs OmniMapGen 0.3.34 or newer, and OmniMapGen 0.3.36 or newer to color each region by its terrain and to show the underground's cave floor with the solid rock left empty; older versions color regions by their kind and fill the underground. The picture shows what your settings make, not the exact map you get when you press Begin, and it leaves out portals, underground passages and neutral towns. The Random water content's range needs OmniMapGen 0.3.36 or newer to draw the amount from it. In the AI Settings window the lettering on both of its buttons is not yet the font of the other custom buttons. The seat row's "Starting Resources" button still opens the game's Handicap window. The column header above the seat rows still says "Handicap Type". The newer map generator settings need OmniMapGen 0.3.37 or later; without it they are not there. Not yet shown working: scrolling the template panel. After going back to the older version of a mod you installed anyway, switch the mod on again in the mod list. Not yet shown in a game: chat lines from several players at once in their own colors (seen for one player so far); resizing the chat by dragging it; the brown leather behind a campaign's opening screen and behind a loading screen started by loading a save during a game; the one-line message for a player on another version, which has not been tried with a real older copy.
+Known problems in beta 19.12: A seat's own hero name, hero portrait and town name are switched off for now. Not yet shown working: the turn time on the bars in a battle, in a hot-seat game and for someone watching. The picture of the map your settings will make needs OmniMapGen 0.3.34 or newer, and OmniMapGen 0.3.36 or newer to color each region by its terrain and to show the underground's cave floor with the solid rock left empty; older versions color regions by their kind and fill the underground. The picture shows what your settings make, not the exact map you get when you press Begin, and it leaves out portals, underground passages and neutral towns. The Random water content's range needs OmniMapGen 0.3.36 or newer to draw the amount from it. In the AI Settings window the lettering on both of its buttons is not yet the font of the other custom buttons. The seat row's "Starting Resources" button still opens the game's Handicap window. The column header above the seat rows still says "Handicap Type". The newer map generator settings need OmniMapGen 0.3.37 or later; without it they are not there. Not yet shown working: scrolling the template panel. After going back to the older version of a mod you installed anyway, switch the mod on again in the mod list. Not yet shown in a game: chat lines from several players at once in their own colors (seen for one player so far); resizing the chat by dragging it; the brown leather behind a campaign's opening screen and behind a loading screen started by loading a save during a game; the one-line message for a player on another version, which has not been tried with a real older copy.
 
-Next version, not in beta 19.11:
+Next version, not in beta 19.12:
 
 | Feature | Status | Built |
 | --- | --- | --- |

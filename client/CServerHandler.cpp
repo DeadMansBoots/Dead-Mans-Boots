@@ -1554,6 +1554,10 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 
 	waitForServerShutdown();
 
+	// DMB: the lock was free while the server ended: the player may have begun another game, which has its own connection
+	if(connection != networkConnection)
+		return;
+
 	if(getState() == EClientState::DISCONNECTING)
 	{
 		// Note: this branch can be reached on app shutdown, when main thread holds mutex till destruction
@@ -1629,6 +1633,8 @@ void CServerHandler::waitForServerShutdown()
 	if (!serverRunner)
 		return; // may not exist for guest in MP
 
+	// DMB (the Reviewer, December 24th): with the lock let go, the window's thread runs on: it can wait for the same server, or have put a new one here already
+	const auto runner = serverRunner;
 	{
 		// Release interfaceMutex while waiting for server thread to finish
 		// to avoid blocking the GUI thread (same pattern as endNetwork())
@@ -1636,14 +1642,14 @@ void CServerHandler::waitForServerShutdown()
 		if(ENGINE)
 		{
 			auto unlockInterface = vstd::makeUnlockGuard(ENGINE->interfaceMutex);
-			serverRunner->wait();
+			runner->wait();
 		}
 		else
-			serverRunner->wait();
-		if(!serverRunner)
-			return; // DMB: with the lock let go, the window's thread and the network's can both wait here; the other one was first
+			runner->wait();
 	}
-	int exitCode = serverRunner->exitCode();
+	if(serverRunner != runner)
+		return;
+	int exitCode = runner->exitCode();
 	serverRunner.reset();
 
 	if (exitCode == 0)

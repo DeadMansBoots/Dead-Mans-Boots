@@ -82,6 +82,7 @@ void ServerThreadRunner::shutdown()
 void ServerThreadRunner::wait()
 {
 	// S254: waited for once; a second wait (the runner's own destructor, a later cancel) finds nothing to join
+	const std::lock_guard one(waiting);
 	if(threadRunLocalServer.joinable())
 		threadRunLocalServer.join();
 }
@@ -119,6 +120,7 @@ void ServerProcessRunner::shutdown()
 
 void ServerProcessRunner::wait()
 {
+	const std::lock_guard one(waiting);
 	child->wait();
 }
 

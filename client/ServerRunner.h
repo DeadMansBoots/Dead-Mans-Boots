@@ -37,6 +37,7 @@ class ServerThreadRunner final : public IServerRunner, boost::noncopyable
 {
 	std::unique_ptr<CVCMIServer> server;
 	std::thread threadRunLocalServer;
+	std::mutex waiting; // S757: two threads can wait for the same server
 	uint16_t serverPort = 0;
 	bool lobbyMode = false;
 
@@ -76,6 +77,7 @@ class child;
 class ServerProcessRunner final : public IServerRunner, boost::noncopyable
 {
 	std::unique_ptr<boost::process::child> child;
+	std::mutex waiting;
 
 public:
 	void start(bool listenForConnections, bool connectToLobby, std::shared_ptr<StartInfo> startingInfo) override;

@@ -135,12 +135,12 @@ private:
 	bool rejoinOpen() const;
 	/// true when the message came from a connection that is waiting to come back (and was dealt with)
 	bool handleRejoinPack(const std::shared_ptr<INetworkConnection> & connection, const std::vector<std::byte> & message);
-	/// DMB (S095 row 95.6, S757): a player whose game is another version is told so in one line and the connection ends
-	bool refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request) const;
 	void rejoinConnected(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request, const std::string & secret);
 public:
 	/// DMB: hot join step 1. Gives the connection its secret (made on the first call) and sends it to that connection alone; the host gets none
 	void sendRejoinSecretTo(GameConnectionID connectionID);
+	/// DMB (S095 row 95.6, S757): a player whose game is another version is told so in one line and the connection ends
+	bool refuseOtherVersion(const std::shared_ptr<GameConnection> & connection, const LobbyClientConnected & request) const;
 	uint16_t getPort() const override
 	{
 		return port;

@@ -1050,7 +1050,7 @@ void AdventureMapInterface::onScreenResize()
 	widget->getMapView()->onViewMapActivated();
 	widget->setPlayerColor(currentPlayerID);
 	widget->updateActiveState();
-	widget->getMinimap()->setAIRadar(getState() == EAdventureState::AI_PLAYER_TURN || getState() == EAdventureState::HOTSEAT_WAIT);
+	widget->getMinimap()->setAIRadar(shortcuts->getState() == EAdventureState::AI_PLAYER_TURN || shortcuts->getState() == EAdventureState::HOTSEAT_WAIT);
 
 	if(enemyTurnPlayerID.isValidPlayer())
 		widget->getInfoBar()->startEnemyTurn(enemyTurnPlayerID);

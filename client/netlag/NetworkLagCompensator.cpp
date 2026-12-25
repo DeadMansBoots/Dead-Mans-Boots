@@ -141,9 +141,9 @@ bool NetworkLagCompensator::verifyReply(CPackForClient & pack)
 
 void NetworkLagCompensator::rollbackAllPredictions()
 {
-	for(auto & reply : std::views::reverse(predictedReplies))
+	for(auto & reply : boost::adaptors::reverse(predictedReplies))
 	{
-		for(auto & prediction : std::views::reverse(reply.writtenPacks))
+		for(auto & prediction : boost::adaptors::reverse(reply.writtenPacks))
 		{
 			for(auto & pack : prediction.rollbackPacks)
 				GAME->server().client->handlePack(*pack);

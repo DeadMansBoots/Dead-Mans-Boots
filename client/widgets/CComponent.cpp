@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../../lib/CConfigHandler.h"
 #include "../../lib/DmbSeatColours.h"
 #include "CComponent.h"
 

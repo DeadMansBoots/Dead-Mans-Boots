@@ -9,6 +9,7 @@
  */
 #include "StdInc.h"
 
+#include "../../lib/json/JsonNode.h"
 #include "../../lib/modding/MapGenerators.h"
 
 // DMB: the cmd.exe line of a .cmd or .bat generator

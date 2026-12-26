@@ -15,8 +15,13 @@
 #include "../queries/MapQueries.h"
 #include "../CGameHandler.h"
 #include "../CVCMIServer.h"
+#include "HeroPoolProcessor.h"
+#include "NewTurnProcessor.h"
 
 #include "../../lib/CPlayerState.h"
+#include "../../lib/GameLibrary.h"
+#include "../../lib/IGameSettings.h"
+#include "../../lib/StartInfo.h"
 #include "../../lib/mapping/CMap.h"
 #include "../../lib/mapObjects/CGObjectInstance.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
@@ -45,11 +50,61 @@ int TurnOrderProcessor::simturnsTurnsMinLimit() const
 	return gameHandler->gameInfo().getStartInfo()->simturnsInfo.requiredTurns;
 }
 
+// ---- DMB (S751): a seat nobody plays. K, December 24th: "oh! and there should also be an option to let the seat go cold/inactive (no ai or player)".
+// Stock has no such seat: the turn of a player who left begins and nobody ends it. The hooks below are the whole of it in the turn order:
+// passOverInactive (a new day, a game loaded, a seat that has just become inactive), onlyInactiveLeft (no day after a day without end), and
+// onSeatActivityChanged (from CVCMIServer). Income, growth and the week go on, they belong to the day and not to the turn (NewTurnProcessor::onNewTurn)
+
+bool TurnOrderProcessor::isInactive(PlayerColor which) const
+{
+	return gameHandler->gameInfo().getStartInfo()->isSeatInactive(which);
+}
+
+bool TurnOrderProcessor::onlyInactiveLeft() const
+{
+	bool any = false;
+	for(const auto * group : {&awaitingPlayers, &actingPlayers, &actedPlayers})
+		for(const auto & player : *group)
+		{
+			if(!isInactive(player))
+				return false;
+			any = true;
+		}
+	return any;
+}
+
+void TurnOrderProcessor::passOverInactive()
+{
+	const auto awaitingPlayersCopy = awaitingPlayers;
+	for(const auto & player : awaitingPlayersCopy)
+	{
+		if(!isInactive(player) || !vstd::contains(awaitingPlayers, player)) // an event of the day can put a seat out of the game
+			continue;
+		awaitingPlayers.erase(player);
+		actedPlayers.insert(player);
+		const int day = gameHandler->gameInfo().getDate(Date::DAY);
+		logGlobal->info("S751: seat %s is inactive: its turn of day %d is passed over", player.toString(), day);
+		// the tavern has new heroes for the new week, as at the end of any player's last turn of a week (NewTurnProcessor::onPlayerTurnEnded). The seven days
+		// without a town are counted there too, and stand still here: a turn nobody had does not count against a player who comes back
+		if(gameHandler->gameInfo().getDate(Date::DAY_OF_WEEK) == LIBRARY->engineSettings()->getInteger(EGameSettings::GENERAL_DAYS_PER_WEEK))
+			gameHandler->heroPool->onNewWeek(player);
+		gameHandler->newTurnProcessor->onTurnPassedOver(player);
+	}
+}
+
+void TurnOrderProcessor::onSeatActivityChanged()
+{
+	passOverInactive();
+	resumeTurnOrder();
+}
+
+// ---- end of S751
+
 std::vector<TurnOrderProcessor::PlayerPair> TurnOrderProcessor::computeContactStatus() const
 {
 	std::vector<PlayerPair> result;
 
-	assert(actedPlayers.empty());
+	assert(std::all_of(actedPlayers.begin(), actedPlayers.end(), [this](const auto & player) { return isInactive(player); }));
 	assert(actingPlayers.empty());
 
 	for (auto left : awaitingPlayers)
@@ -69,6 +124,9 @@ std::vector<TurnOrderProcessor::PlayerPair> TurnOrderProcessor::computeContactSt
 void TurnOrderProcessor::updateAndNotifyContactStatus()
 {
 	auto newBlockedContacts = computeContactStatus();
+
+	// DMB (S751): a seat that nobody plays any more has no turn at all; nobody met anybody, so nothing is said about its pairs
+	vstd::erase_if(blockedContacts, [this](const PlayerPair & contact) { return isInactive(contact.a) || isInactive(contact.b); });
 
 	if (newBlockedContacts.empty())
 	{
@@ -251,6 +309,15 @@ void TurnOrderProcessor::doStartNewDay()
 	assert(awaitingPlayers.empty());
 	assert(actingPlayers.empty());
 
+	if(onlyInactiveLeft()) // S751
+	{
+		if(!toldNobodyPlays)
+			gameHandler->gameServer().nobodyIsLeftToPlay();
+		toldNobodyPlays = true;
+		return;
+	}
+	toldNobodyPlays = false;
+
 	gameHandler->onNewTurn();
 
 	bool activePlayer = false;
@@ -268,6 +335,7 @@ void TurnOrderProcessor::doStartNewDay()
 
 	std::swap(actedPlayers, awaitingPlayers);
 
+	passOverInactive(); // S751
 	updateAndNotifyContactStatus();
 	tryStartTurnsForPlayers();
 }
@@ -315,7 +383,7 @@ void TurnOrderProcessor::doEndPlayerTurn(PlayerColor which)
 
 	resumeTurnOrder();
 
-	assert(!actingPlayers.empty());
+	assert(!actingPlayers.empty() || onlyInactiveLeft());
 }
 
 void TurnOrderProcessor::addPlayer(PlayerColor which)
@@ -386,6 +454,7 @@ void TurnOrderProcessor::onGameStarted()
 		return;
 	}
 
+	passOverInactive(); // S751: a loaded game
 	if (actingPlayers.empty())
 		blockedContacts = computeContactStatus();
 

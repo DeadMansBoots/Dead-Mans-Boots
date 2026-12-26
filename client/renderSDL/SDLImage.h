@@ -77,6 +77,14 @@ public:
 	std::shared_ptr<SDLImageShared> drawShadow(bool doSheer) const;
 	std::shared_ptr<SDLImageShared> drawOutline(const ColorRGBA & color, int thickness) const;
 
+	/// DMB (S379): the blue of the original menu art in the player's menu colour (lib/MetalTint.h, MenuTint)
+	/// specialColours: how many of a palette's first entries are special colours and no art (a DEF's eight, none in a picture)
+	/// flagLeatherOnly: a seat flag's picture, of which only the leather behind the flag changes
+	void tintMenuBlue(const std::string & colour, size_t specialColours, bool flagLeatherOnly);
+	/// S379: the leather behind a flag that has the leather's own blues, in the menu colour: only where `place`, a picture of the same frame, is leather.
+	/// A shade the flag has too gets a palette entry of its own for the leather
+	void tintFlagLeather(const std::string & colour, const std::shared_ptr<const SDLImageShared> & place);
+
 	void setMargins(const Point & newMargins);
 	void setFullSize(const Point & newSize);
 

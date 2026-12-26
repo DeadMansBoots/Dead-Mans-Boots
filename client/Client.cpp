@@ -156,8 +156,11 @@ void CClient::loadGame(std::shared_ptr<CGameState> initializedGameState)
 	for(auto & [color, seat] : seats.playerInfos)
 	{
 		const auto named = gamestate->getStartInfo()->playerInfos.find(color);
-		if(seat.isControlledByAI() && named != gamestate->getStartInfo()->playerInfos.end() && !named->second.name.empty())
+		if(named == gamestate->getStartInfo()->playerInfos.end())
+			continue;
+		if(seat.isControlledByAI() && !named->second.name.empty())
 			seat.name = named->second.name;
+		seat.inactive = named->second.inactive; // S751: the server settled it when somebody took the seat; a list still saying "inactive" left them without a game
 	}
 	gamestate->updateOnLoad(seats);
 	DmbSeatColours::update(gamestate->getStartInfo()); // DMB (S424): a saved game keeps its seats' colours
@@ -360,6 +363,11 @@ void CClient::initPlayerInterfaces()
 		PlayerColor color = playerInfo.first;
 		if(!vstd::contains(GAME->server().getAllClientPlayers(GAME->server().logicConnection->connectionID), color))
 			continue;
+		if(playerInfo.second.inactive) // DMB (S751): a loaded game with a seat nobody plays
+		{
+			logNetwork->info("S751: seat %s is inactive, no computer is made for it", color.toString());
+			continue;
+		}
 
 		if(!vstd::contains(playerint, color))
 		{
@@ -434,6 +442,13 @@ void CClient::takeOverByAI(PlayerColor color, bool battleOnly)
 		advInterfaceReadySent.insert(color);
 		AdvInterfaceReady air;
 		sendRequest(air, color, /* waitTillRealize = */ false);
+		return;
+	}
+	if(battleOnly && vstd::contains(playerint, color) && !dynamic_cast<CPlayerInterface *>(playerint.at(color).get()))
+	{
+		// S751: the host made a computer's seat inactive in the middle of a battle: the same computer fights it to its end and is given no more turns
+		logNetwork->info("S751: the computer of seat %s fights its battle and nothing more", color.toString());
+		battleStandIns.insert(color);
 		return;
 	}
 	if(info == infos.end() || vstd::contains(playerint, color))

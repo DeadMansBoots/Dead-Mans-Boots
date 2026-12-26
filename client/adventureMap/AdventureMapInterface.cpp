@@ -89,7 +89,21 @@ AdventureMapInterface::AdventureMapInterface():
 		// S554: the bars also show or hide the stock turn timer box and place it (TurnProgressBars::placeTimer)
 		turnBars = std::make_shared<TurnProgressBars>(watches, widget->getMapView()->pos, humans);
 		// S565: the bars stand on the map when the view shows the marble round it
-		turnBars->setCoveredArea([this]() { return widget->getMapView()->mapCoveredArea(); });
+		turnBars->setCoveredArea([this]()
+		{
+			Rect covered = widget->getMapView()->mapCoveredArea();
+			// S720: at 800x600 the watcher's bar lay over the first turn bar's name. Where the two would meet, the turn bars start under it
+			if(observerBar && observerBar->pos.x < covered.x + TurnProgressBars::columnWidth())
+			{
+				const int top = observerBar->lowerEdge() + 4; // the first bar's name keeps clear of it
+				if(top > covered.y)
+				{
+					covered.h -= top - covered.y;
+					covered.y = top;
+				}
+			}
+			return covered;
+		});
 	}
 	
 	// DMB observer mode (K, October 20th): in a game the client only watches, the bar with Pause, Step and the day, at the top of the map view
@@ -571,6 +585,13 @@ void AdventureMapInterface::onTurnBarsPlayerStarts()
 {
 	if(turnBars)
 		turnBars->update();
+}
+
+void AdventureMapInterface::onTurnBarsTakingBack(bool begins)
+{
+	if(turnBars)
+		turnBars->update(); // what was given or walked before the first step goes back, and where the heroes stand after the last
+	TurnProgressBar::takingBack = begins;
 }
 
 void AdventureMapInterface::onTurnBarsPlayerEnds(PlayerColor playerID)

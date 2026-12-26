@@ -81,6 +81,8 @@ public:
 	void visitSeatDropped(SeatDropped & pack) override;
 	void visitObserverState(ObserverState & pack) override;
 	void visitJoinAdmitted(JoinAdmitted & pack) override;
+	void visitSeatOffer(SeatOffer & pack) override;
+	void visitSeatPlayerChanged(SeatPlayerChanged & pack) override;
 	void visitTeleportDialog(TeleportDialog & pack) override;
 	void visitMapObjectSelectDialog(MapObjectSelectDialog & pack) override;
 	void visitBattleStart(BattleStart & pack) override;

@@ -29,6 +29,7 @@
 #include "../mapObjects/MiscObjects.h"
 #include "../mapObjects/TownBuildingInstance.h"
 #include "../mapping/CMap.h"
+#include "../networkPacks/DmbRejoin.h"
 #include "../networkPacks/StackLocation.h"
 
 #include "../../lib/spells/CSpellHandler.h"
@@ -1585,6 +1586,16 @@ void GameStatePackVisitor::visitPlayerCheated(PlayerCheated & pack)
 	gs.getPlayerState(pack.player)->enteredLosingCheatCode = pack.losingCheatCode;
 	gs.getPlayerState(pack.player)->enteredWinningCheatCode = pack.winningCheatCode;
 	gs.getPlayerState(pack.player)->cheated = !pack.localOnlyCheat;
+}
+
+void GameStatePackVisitor::visitSeatPlayerChanged(SeatPlayerChanged & pack)
+{
+	// as CGameState::updateOnLoad does for every seat when a save is loaded
+	const PlayerColor seat = pack.settings.color;
+	gs.getStartInfo()->playerInfos[seat] = pack.settings;
+	if(gs.players.count(seat))
+		gs.players.at(seat).human = pack.settings.isControlledByHuman();
+	logGlobal->info("S009: seat %s is played by %s ('%s') from now on", seat.toString(), pack.settings.isControlledByHuman() ? "a person" : "a computer", pack.settings.name);
 }
 
 void GameStatePackVisitor::visitPlayerStartsTurn(PlayerStartsTurn & pack)

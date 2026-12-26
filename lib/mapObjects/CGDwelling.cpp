@@ -211,22 +211,35 @@ void CGDwelling::addAllVersions()
 		return;
 	for(auto & level : creatures)
 	{
-		std::vector<CreatureID> versions = level.second;
-		const auto add = [&versions](CreatureID creature)
-		{
-			if(creature.hasValue() && !vstd::contains(versions, creature))
-				versions.push_back(creature);
-		};
+		// from the weakest to the strongest, as a town lists them: Nullkiller, and any AI made for VCMI, hires the last one and rates the dwelling by it.
+		// With the weaker version behind the dwelling's own, they bought Stone Golems where Iron Golems were for sale
+		std::vector<CreatureID> weaker;
+		std::vector<CreatureID> stronger;
 		for(const CreatureID & own : level.second)
 		{
 			for(const CreatureID & upgrade : own.toCreature()->upgrades)
-				add(upgrade);
+				if(upgrade.hasValue() && !vstd::contains(level.second, upgrade) && !vstd::contains(stronger, upgrade))
+					stronger.push_back(upgrade);
 			for(const auto & other : LIBRARY->creh->objects)
-				if(other && vstd::contains(other->upgrades, own))
-					add(other->getId());
+				if(other && vstd::contains(other->upgrades, own) && !vstd::contains(level.second, other->getId()) && !vstd::contains(weaker, other->getId()))
+					weaker.push_back(other->getId());
 		}
-		level.second = versions; // the dwelling's own creature stays first (its name in the visit text, its growth)
+		vstd::erase_if(stronger, [&weaker](const CreatureID & creature) { return vstd::contains(weaker, creature); });
+		std::vector<CreatureID> versions = weaker;
+		versions.insert(versions.end(), level.second.begin(), level.second.end());
+		versions.insert(versions.end(), stronger.begin(), stronger.end());
+		level.second = versions;
 	}
+}
+
+CreatureID CGDwelling::ownCreature(size_t level) const
+{
+	const auto & versions = creatures.at(level).second;
+	if(ID == Obj::CREATURE_GENERATOR1 || ID == Obj::CREATURE_GENERATOR4)
+		if(const auto handler = std::dynamic_pointer_cast<const DwellingInstanceConstructor>(getObjectHandler()))
+			if(const CreatureID own = handler->ownCreature(level); vstd::contains(versions, own))
+				return own;
+	return versions.at(0);
 }
 
 bool CGDwelling::freeChoice() const
@@ -318,8 +331,8 @@ void CGDwelling::onHeroVisit(IGameEventCallback & gameEvents, const CGHeroInstan
 		};
 		bd.text.appendTextID(dwellingVisitTextID[count]);	
 		bd.text.replaceTextID(getObjectHandler()->getNameTextID());
-		for(const auto & elem : creatures)
-			bd.text.replaceNamePlural(elem.second[0]);
+		for(size_t i = 0; i < creatures.size(); i++)
+			bd.text.replaceNamePlural(ownCreature(i));
 	}
 	else if(ID == Obj::REFUGEE_CAMP)
 	{
@@ -385,7 +398,7 @@ void CGDwelling::newTurn(IGameEventCallback & gameEvents, IGameRandomizer & game
 			else
 				creaturesAccumulate = cb->getSettings().getBoolean(EGameSettings::DWELLINGS_ACCUMULATE_WHEN_NEUTRAL);
 
-			const CCreature * cre =creatures[i].second[0].toCreature();
+			const CCreature * cre = ownCreature(i).toCreature();
 			TQuantity amount = cre->getGrowth() * (1 + cre->valOfBonuses(BonusType::CREATURE_GROWTH_PERCENT)/100) + cre->valOfBonuses(BonusType::CREATURE_GROWTH, BonusCustomSubtype::creatureLevel(cre->getLevel()));
 			if (creaturesAccumulate && ID != Obj::REFUGEE_CAMP) //camp should not try to accumulate different kinds of creatures
 				sac.creatures[i].first += amount;
@@ -462,9 +475,9 @@ void CGDwelling::updateGuards(IGameEventCallback & gameEvents) const
 
 	bool guarded = false;
 	//default condition - creatures are of level 5 or higher
-	for (auto creatureEntry : creatures)
+	for (size_t level = 0; level < creatures.size(); level++)
 	{
-		if (LIBRARY->creatures()->getById(creatureEntry.second.at(0))->getLevel() >= 5 && ID != Obj::REFUGEE_CAMP)
+		if (LIBRARY->creatures()->getById(ownCreature(level))->getLevel() >= 5 && ID != Obj::REFUGEE_CAMP)
 		{
 			guarded = true;
 			break;
@@ -473,9 +486,9 @@ void CGDwelling::updateGuards(IGameEventCallback & gameEvents) const
 
 	if (guarded)
 	{
-		for (auto creatureEntry : creatures)
+		for (size_t level = 0; level < creatures.size(); level++)
 		{
-			const CCreature * crea = creatureEntry.second.at(0).toCreature();
+			const CCreature * crea = ownCreature(level).toCreature();
 			SlotID slot = getSlotFor(crea->getId());
 
 			if (hasStackAtSlot(slot)) //stack already exists, overwrite it

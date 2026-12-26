@@ -498,6 +498,14 @@ std::optional<BattleAction> AIGateway::makeSurrenderRetreatDecision(const Battle
 		return std::nullopt;
 	}
 
+	// DMB (S764Q, F4 of the Opus Reviewer): the seat of a player who left is still marked human, so BattleAI's own guard against a battle without an end passes it over;
+	// the computer that stands in retreats as it would in a seat of its own
+	if(battleState.canFlee && battleState.turnsSkippedByDefense > 30)
+	{
+		logAi->info("Retreat after %d turns of defending per stack", battleState.turnsSkippedByDefense);
+		return BattleAction::makeRetreat(battleState.ourSide);
+	}
+
 	// DMB: the basegame rule (Heroes 3 wiki, Retreat and Combat pages, read 2026-10-23). The AI retreats "if the AI thinks the player
 	// is going to lose after the current move" (isLastTurnBeforeDie, filled by BattleAI), and never surrenders. It never retreats on
 	// easy, and on normal considers it in half the battles; never with the hero a "defeat hero X" victory condition names; never
@@ -821,6 +829,9 @@ bool AIGateway::makePossibleUpgrades(const CArmedInstance * obj)
 					if(newValue > oldValue && nullkiller->getFreeResources().canAfford(upgradeInfo.getUpgradeCostsFor(upgID) * s->getCount()))
 					{
 						cc->upgradeCreature(obj, SlotID(i), upgID);
+						// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): the same upgrade would be asked for again without end
+						if(obj->getCreature(SlotID(i)) != upgID.toCreature())
+							break;
 						upgraded = true;
 						logAi->debug("Upgraded %d %s to %s", s->getCount(), upgradeInfo.oldID.toCreature()->getNamePluralTranslated(),
 							upgradeInfo.getUpgrade().toCreature()->getNamePluralTranslated());
@@ -838,6 +849,7 @@ bool AIGateway::makePossibleUpgrades(const CArmedInstance * obj)
 
 void AIGateway::makeTurn()
 {
+	bool failed = false;
 	try
 	{
 		auto day = cc->getDate(Date::DAY);
@@ -854,6 +866,9 @@ void AIGateway::makeTurn()
 			sharedStorageLock.lock();
 		}
 		std::shared_lock gsLock(CGameState::mutex);
+		// S757N: only for the test of endFailedTurn: an environment variable nobody has, as DMB_BAR_FORCE
+		if(const char * testDay = std::getenv("DMB_NK2_THROWS_ON_DAY"); testDay && std::atoi(testDay) == day)
+			throw std::runtime_error("thrown on purpose (DMB_NK2_THROWS_ON_DAY)");
 		cheatMapReveal(nullkiller);
 		memorizeVisitableObjs(nullkiller->memory, nullkiller->dangerHitMap, playerID, cc);
 		memorizeRevisitableObjs(nullkiller->memory, playerID, cc);
@@ -882,9 +897,51 @@ void AIGateway::makeTurn()
 	{
 		logAi->debug("Making turn thread has been terminated. We'll end without calling endTurn");
 	}
+	catch (const std::exception & e)
+	{
+		logAi->error("Player %s: an error ended the turn early: %s", playerID.toString(), e.what());
+		failed = true;
+	}
 	catch (...)
 	{
-		logAi->error("Unknown exception in makeTurn. Ending turn without calling endTurn.");
+		logAi->error("Player %s: an unknown error ended the turn early", playerID.toString());
+		failed = true;
+	}
+
+	if(failed)
+		endFailedTurn();
+}
+
+void AIGateway::endFailedTurn()
+{
+	// DMB (S757N, found by the Opus Reviewer, December 24th; in VCMI 1.7.5 too): the error was only written down, the server never heard that the turn is over, and
+	// everybody waited for this player for ever. The error took the turn's two locks with it, and endTurn needs both: a request lets go of the game state's lock while it
+	// waits for its answer, and the shared storage's lock comes before it (S239, see makeTurn). This mends the wait, not the error: that one is in the log above
+	try
+	{
+		status.setChannelProbing(false); // a search for a teleporter's exits that the error cut off
+		status.waitTillFree(); // with a question or a battle open the server would refuse the end of the turn; without the locks, as before a turn begins
+
+		std::unique_lock<std::mutex> sharedStorageLock(AISharedStorage::locker);
+		std::shared_lock gsLock(CGameState::mutex);
+		endTurn();
+		logAi->warn("Player %s: the turn that failed is over, the game goes on (S757N)", playerID.toString());
+	}
+	catch (const InterruptionRequestedException &)
+	{
+		logAi->debug("Making turn thread has been interrupted. We'll end without calling endTurn.");
+	}
+	catch (const TerminationRequestedException &)
+	{
+		logAi->debug("Making turn thread has been terminated. We'll end without calling endTurn");
+	}
+	catch (const std::exception & e)
+	{
+		logAi->error("Player %s: the turn that failed could not be ended: %s", playerID.toString(), e.what());
+	}
+	catch (...)
+	{
+		logAi->error("Player %s: the turn that failed could not be ended", playerID.toString());
 	}
 }
 
@@ -1196,6 +1253,9 @@ bool AIGateway::moveHeroToTile(const int3 dst, const HeroPtr & heroPtr)
 		auto doMovement = [&](int3 dst, bool transit)
 		{
 			cc->moveHero(*heroPtr, heroPtr->convertFromVisitablePos(dst), transit);
+			// S757N: only for the test of endFailedTurn: an error in the middle of a turn, right after a hero's step
+			if(const char * testDay = std::getenv("DMB_NK2_THROWS_AFTER_MOVE"); testDay && std::atoi(testDay) == cc->getDate(Date::DAY))
+				throw std::runtime_error("thrown on purpose (DMB_NK2_THROWS_AFTER_MOVE)");
 		};
 
 		auto doTeleportMovement = [&](ObjectInstanceID exitId, int3 exitPos)
@@ -1418,9 +1478,14 @@ void AIGateway::endTurn()
 
 	do
 	{
+		// DMB (S719-NKLOOP, the Opus Reviewer): the battle AI switches the waiting for answers off on the shared callback, so with a battle still open the refused end of
+		// the turn was asked for again at once, the game state's lock was never let go, and the battle could not go on: it is waited for, without the lock
+		if(status.getBattle() != NO_BATTLE)
+			waitTillFree();
 		cc->endTurn();
 	}
-	while(status.haveTurn()); //for some reasons, our request may fail -> stop requesting end of turn only after we've received a confirmation that it's over
+	while(status.haveTurn() && cc->getPlayerStatus(playerID) == EPlayerStatus::INGAME); // DMB (S719-NKLOOP): a player beaten meanwhile is never told the end of the turn
+	//for some reasons, our request may fail -> stop requesting end of turn only after we've received a confirmation that it's over
 
 	logGlobal->info("Player %d (%s) ended turn", playerID, playerID.toString());
 }
@@ -1790,6 +1855,8 @@ void AIGateway::pickBestArtifacts(const std::shared_ptr<CCallback> & cc, const C
 					continue;
 
 				auto artHolder = cc->getHero(location.artHolder);
+				if(!artHolder) // DMB: beaten meanwhile
+					continue;
 				auto s = artHolder->getSlot(location.slot);
 				if(!s || s->locked) //we can't move locks
 					continue;
@@ -1806,7 +1873,9 @@ void AIGateway::pickBestArtifacts(const std::shared_ptr<CCallback> & cc, const C
 						ArtifactLocation destLocation(target->id, slot);
 						cc->swapArtifacts(location, destLocation); //just put into empty slot
 						emptySlotFound = true;
-						changeMade = true;
+						// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): still where it was, and it would be asked for again without end
+						if(artHolder->getArt(location.slot) != artifact)
+							changeMade = true;
 						break;
 					}
 				}

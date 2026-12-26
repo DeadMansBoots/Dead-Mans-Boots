@@ -15,6 +15,9 @@
 #include "VCMIDirs.h"
 #include "json/JsonUtils.h"
 
+#include <boost/filesystem.hpp>
+#include <boost/filesystem/fstream.hpp>
+
 VCMI_LIB_NAMESPACE_BEGIN
 
 SettingsStorage settings;
@@ -63,6 +66,55 @@ SettingsStorage::~SettingsStorage()
 		listener->terminate();
 }
 
+static bool settingsInMemory = false;
+
+void keepSettingsInMemory()
+{
+	settingsInMemory = true;
+}
+
+bool writeWholeFile(const boost::filesystem::path & file, const std::string & text)
+{
+	const auto write = [&text](const boost::filesystem::path & to)
+	{
+		boost::filesystem::ofstream out(to, std::ios::out | std::ios::trunc);
+		out << text;
+		out.close();
+		return !out.fail();
+	};
+	boost::system::error_code failed;
+	const auto beside = file.parent_path() / boost::filesystem::unique_path(file.filename().string() + ".%%%%%%%%.new");
+	if(write(beside))
+	{
+		boost::filesystem::rename(beside, file, failed); // takes the old file's place in one step
+		if(!failed)
+			return true;
+	}
+	// no room for a second file, or somebody has the old one open: written in place, as it always was
+	boost::filesystem::remove(beside, failed);
+	return write(file);
+}
+
+/// what writeWholeFile leaves beside `file` when the program ends in the middle of it; only files an hour old, so none that another program writes now
+static void removeUnfinishedSaves(const boost::filesystem::path & file)
+{
+	boost::system::error_code failed;
+	const std::string begins = file.filename().string() + ".";
+	std::vector<boost::filesystem::path> old;
+	for(boost::filesystem::directory_iterator it(file.parent_path(), failed), end; !failed && it != end; it.increment(failed))
+	{
+		const std::string name = it->path().filename().string();
+		if(name.size() == begins.size() + 12 && boost::algorithm::starts_with(name, begins) && boost::algorithm::ends_with(name, ".new"))
+			old.push_back(it->path());
+	}
+	for(const auto & each : old)
+	{
+		const auto written = boost::filesystem::last_write_time(each, failed);
+		if(!failed && std::time(nullptr) - written > 3600)
+			boost::filesystem::remove(each, failed);
+	}
+}
+
 void SettingsStorage::init(const std::string & dataFilename, const std::string & schema)
 {
 	this->dataFilename = dataFilename;
@@ -79,6 +131,8 @@ void SettingsStorage::init(const std::string & dataFilename, const std::string &
 		if(schema.empty())
 			invalidateNode(std::vector<std::string>());
 	}
+	if(const auto saved = CResourceHandler::get()->getResourceName(confName))
+		removeUnfinishedSaves(*saved);
 
 	if(!schema.empty())
 	{
@@ -92,13 +146,15 @@ void SettingsStorage::invalidateNode(const std::vector<std::string> &changedPath
 	for(SettingsListener * listener : listeners)
 		listener->nodeInvalidated(changedPath);
 
+	if(settingsInMemory)
+		return;
+
 	JsonNode savedConf = config;
 	savedConf.Struct().erase("session");
 	if(!schema.empty())
 		JsonUtils::minimize(savedConf, schema);
 
-	std::fstream file(CResourceHandler::get()->getResourceName(JsonPath::builtin(dataFilename))->c_str(), std::ofstream::out | std::ofstream::trunc);
-	file << savedConf.toString();
+	writeWholeFile(*CResourceHandler::get()->getResourceName(JsonPath::builtin(dataFilename)), savedConf.toString());
 }
 
 JsonNode & SettingsStorage::getNode(const std::vector<std::string> & path)

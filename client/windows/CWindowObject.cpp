@@ -243,9 +243,9 @@ void CWindowObject::setShadow(bool on)
 
 void CWindowObject::showAll(Canvas & to)
 {
-	auto color = GAME->interface() ? GAME->interface()->playerID : menuColour();
+	auto color = GAME->interface() ? GAME->interface()->playerID : PlayerColor::SPECTATOR;
 	if(settings["session"]["spectate"].Bool())
-		color = menuColour(); // TODO: Spectator shouldn't need special code for UI colors
+		color = PlayerColor::SPECTATOR; // TODO: Spectator shouldn't need special code for UI colors
 
 	CIntObject::showAll(to);
 	if ((options & BORDERED) && (pos.dimensions() != ENGINE->screenDimensions()))

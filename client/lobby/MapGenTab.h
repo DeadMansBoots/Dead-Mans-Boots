@@ -73,7 +73,7 @@ class MapGenTab : public InterfaceObjectConfigurable
 	/// lives as long as the tab does: a rebuild of the pages that waits for the click that asked for
 	/// it to end (refreshPagesAfterClick) holds a weak reference to it, to know the tab is still there
 	std::shared_ptr<bool> alive = std::make_shared<bool>(true);
-	/// the hover box (HoverTip, MapGenTab.cpp): the engine's status bar while the tab is shown
+	/// the hover box (widgets/HoverTip.h): the engine's status bar while the tab is shown
 	std::shared_ptr<IStatusBar> hoverTip;
 	/// a control's name, as it is written to the status bar, to what the control does: the tab's own layout (its page buttons),
 	/// and each page's own, since a page's control can carry the name of its page button (K, October 4th: the Underground
@@ -83,6 +83,8 @@ class MapGenTab : public InterfaceObjectConfigurable
 	void collectHelp(const JsonNode & items, std::map<std::string, std::string> & into);
 	/// the custom size boxes are drawn grey while the size is Random (they stay there: typing in one picks a custom size)
 	void greyCustomSize();
+	/// one of the two custom size boxes of the page shown now, or nothing
+	std::shared_ptr<CTextInput> sizeBox(const std::string & name) const;
 	/// S278: with the dice picked for Water content, the Amount of water bar is greyed and its text gives the range the generator draws from
 	void greyWaterAmount();
 	/// S354: the "Second Level Like the Overworld" tick greyed on one level or a fixed-map template; "Narrow tunnels" and "Open cave floor"
@@ -113,6 +115,11 @@ class MapGenTab : public InterfaceObjectConfigurable
 	void resetToDefaults();
 	/// S385: once, the numbers an older lobby stored for sliders nobody touched go (MapGenerators::forgetOldDefaults)
 	void forgetOldDefaults();
+	/// S387: the module's water content rests on Template (its layout's defaults say so); without it nothing of this is done
+	bool waterRestsOnTemplate() const;
+	/// S387: the water content's button follows a change of the amount, without building the page again: the slider that made it is being dragged
+	void showWaterContent(int content);
+	bool followingWater = false; ///< showWaterContent is at work: its button is no player's press
 	void chooseTemplate();
 	/// the templates the generator's module lists as approved (its approved-templates.json), in lower case
 	std::vector<std::string> approvedNames() const;

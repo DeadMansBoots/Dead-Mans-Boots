@@ -48,9 +48,12 @@ std::string battlesText()
 	return settings["session"]["spectate-skip-battle"].Bool() ? "Battles: Skip" : "Battles: Watch";
 }
 const char * const BATTLES_HELP = "Battles: watch or skip the battles that begin from now on";
-/// shown over the grey buttons when DmbObserverPause::mayControlTime leaves this observer out
+/// shown over the grey buttons when DmbObserverPause leaves this observer out: all three while a person is playing, only the speed otherwise (S720)
 const char * const HOST_ONLY_HELP = "Pause, Step and Speed: the host controls time while a person is playing";
 const char * const HOST_ONLY_LINE = "The host controls time";
+const char * const HOST_SPEED_HELP = "Speed: only the host can change it";
+const char * const HOST_SPEED_LINE = "The host sets the speed";
+const ColorRGBA GREY(120, 120, 120, 255);
 }
 
 boost::filesystem::path ObserverBar::flagFolder()
@@ -82,9 +85,9 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	else
 		paused = DmbObserverPause::seenPaused; // the bar on a battle window shows the state the game is in, it does not reset it
 	isHost = GAME->server().isHost();
-	canControl = DmbObserverPause::mayControlTime(isHost, DmbObserverPause::seenHumanSeated);
+	canPause = DmbObserverPause::mayPause(isHost, DmbObserverPause::seenHumanSeated);
+	canSetSpeed = DmbObserverPause::maySetSpeed(isHost);
 	stepsWritten = DmbObserverPause::seenStepsTotal;
-	const ColorRGBA grey(120, 120, 120, 255);
 
 	const auto font = ENGINE->renderHandler().loadFont(FONT_SMALL);
 	const int pauseWidth = static_cast<int>(std::max(font->getStringWidth("Pause"), font->getStringWidth("Resume")));
@@ -98,24 +101,46 @@ ObserverBar::ObserverBar(const Rect & area, bool ownsFlags)
 	background = std::make_shared<TransparentFilledRectangle>(Rect(0, 0, width, HEIGHT), ColorRGBA(0, 0, 0, 170), ColorRGBA(212, 175, 55, 255), 1);
 	pauseArea = Rect(PAD - 4, 0, pauseWidth + 8, HEIGHT);
 	stepArea = Rect(PAD + pauseWidth + GAP - 4, 0, stepWidth + 8, HEIGHT);
-	pauseLabel = std::make_shared<CLabel>(PAD + pauseWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canControl ? Colors::YELLOW : grey, paused ? "Resume" : "Pause");
-	stepLabel = std::make_shared<CLabel>(PAD + pauseWidth + GAP + stepWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canControl ? Colors::WHITE : grey, "Step");
+	pauseLabel = std::make_shared<CLabel>(PAD + pauseWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, paused ? "Resume" : "Pause");
+	stepLabel = std::make_shared<CLabel>(PAD + pauseWidth + GAP + stepWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, "Step");
 	const int speedX = PAD + pauseWidth + GAP + stepWidth + GAP;
 	speedArea = Rect(speedX - 4, 0, speedWidth + 8, HEIGHT);
-	speedLabel = std::make_shared<CLabel>(speedX + speedWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, canControl ? Colors::YELLOW : grey,
-		speedText(static_cast<int>(settings["adventure"]["enemyMoveTime"].Float())));
+	speedLabel = std::make_shared<CLabel>(speedX + speedWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW,
+		speedText(static_cast<int>(enemyMoveTime())));
+	shownSpeed = static_cast<int>(enemyMoveTime());
+	hostSetting = static_cast<int>(settings["adventure"]["enemyMoveTime"].Float());
 	const int battlesX = speedX + speedWidth + GAP;
 	battlesArea = Rect(battlesX - 4, 0, battlesWidth + 8, HEIGHT);
 	battlesLabel = std::make_shared<CLabel>(battlesX + battlesWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, battlesText());
 	dayLabel = std::make_shared<CLabel>(battlesX + battlesWidth + GAP + dayWidth / 2, HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, "Day");
 	// under grey buttons, why they are grey: seen without pointing at them
-	const int lineWidth = static_cast<int>(font->getStringWidth(HOST_ONLY_LINE)) + 2 * PAD;
+	const int lineWidth = static_cast<int>(std::max(font->getStringWidth(HOST_ONLY_LINE), font->getStringWidth(HOST_SPEED_LINE))) + 2 * PAD;
 	hostLineBackground = std::make_shared<TransparentFilledRectangle>(Rect((width - lineWidth) / 2, HEIGHT, lineWidth, HEIGHT), ColorRGBA(0, 0, 0, 170), ColorRGBA(212, 175, 55, 255), 1);
 	hostLine = std::make_shared<CLabel>(width / 2, HEIGHT + HEIGHT / 2, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, HOST_ONLY_LINE);
-	hostLineBackground->setEnabled(!canControl);
-	hostLine->setEnabled(!canControl);
+	showWhoControls();
 
 	addUsedEvents(LCLICK | TIME | MOVE | HOVER);
+}
+
+void ObserverBar::showWhoControls()
+{
+	pauseLabel->setColor(canPause ? Colors::YELLOW : GREY);
+	stepLabel->setColor(canPause ? Colors::WHITE : GREY);
+	speedLabel->setColor(canSetSpeed ? Colors::YELLOW : GREY);
+	hostLine->setText(canPause ? HOST_SPEED_LINE : HOST_ONLY_LINE);
+	hostLineBackground->setEnabled(!canPause || !canSetSpeed);
+	hostLine->setEnabled(!canPause || !canSetSpeed);
+}
+
+double ObserverBar::enemyMoveTime()
+{
+	const int shared = DmbObserverPause::seenSpeedMs;
+	return shared >= 0 ? shared : settings["adventure"]["enemyMoveTime"].Float();
+}
+
+int ObserverBar::lowerEdge() const
+{
+	return pos.y + (!canPause || !canSetSpeed ? 2 : 1) * HEIGHT;
 }
 
 ObserverBar::~ObserverBar()
@@ -138,12 +163,12 @@ void ObserverBar::show(Canvas & to)
 void ObserverBar::clickPressed(const Point & cursorPosition)
 {
 	const Point local = cursorPosition - pos.topLeft();
-	if(!canControl && (speedArea.isInside(local) || pauseArea.isInside(local) || stepArea.isInside(local)))
+	if((!canSetSpeed && speedArea.isInside(local)) || (!canPause && (pauseArea.isInside(local) || stepArea.isInside(local))))
 		return; // the buttons are grey and say why
 	if(speedArea.isInside(local))
 	{
 		// the next stock speed, after the current one (a value between two goes to the faster)
-		const int now = static_cast<int>(settings["adventure"]["enemyMoveTime"].Float());
+		const int now = static_cast<int>(enemyMoveTime());
 		int next = SPEEDS[0];
 		for(size_t i = 0; i < SPEEDS.size(); ++i)
 		{
@@ -214,10 +239,15 @@ void ObserverBar::mouseMoved(const Point & cursorPosition, const Point & lastUpd
 	if(!status)
 		return;
 	static const std::string hostOnlyHelp = HOST_ONLY_HELP;
-	if(!canControl && (pauseArea.isInside(local) || stepArea.isInside(local) || speedArea.isInside(local)))
+	static const std::string hostSpeedHelp = HOST_SPEED_HELP;
+	if(!canPause && (pauseArea.isInside(local) || stepArea.isInside(local) || speedArea.isInside(local)))
 		status->write(hostOnlyHelp);
 	else
 		status->clearIfMatching(hostOnlyHelp);
+	if(canPause && !canSetSpeed && speedArea.isInside(local))
+		status->write(hostSpeedHelp);
+	else
+		status->clearIfMatching(hostSpeedHelp);
 	if(battlesArea.isInside(local))
 		status->write(battlesHelp);
 	else
@@ -229,6 +259,7 @@ void ObserverBar::hover(bool on)
 	if(!on && ENGINE->statusbar())
 	{
 		ENGINE->statusbar()->clearIfMatching(HOST_ONLY_HELP);
+		ENGINE->statusbar()->clearIfMatching(HOST_SPEED_HELP);
 		ENGINE->statusbar()->clearIfMatching(BATTLES_HELP);
 	}
 }
@@ -245,19 +276,14 @@ void ObserverBar::tick(uint32_t msPassed)
 		askedForState = true;
 		ask(-1, 0, isHost ? static_cast<int>(settings["adventure"]["enemyMoveTime"].Float()) : -1);
 	}
-	// a person took or left a seat: the three buttons grey or come back
-	const bool mayNow = DmbObserverPause::mayControlTime(isHost, DmbObserverPause::seenHumanSeated);
-	if(mayNow != canControl)
+	// a person took or left a seat: Pause and Step grey or come back
+	const bool mayNow = DmbObserverPause::mayPause(isHost, DmbObserverPause::seenHumanSeated);
+	if(mayNow != canPause)
 	{
-		canControl = mayNow;
-		const ColorRGBA grey(120, 120, 120, 255);
-		pauseLabel->setColor(canControl ? Colors::YELLOW : grey);
-		stepLabel->setColor(canControl ? Colors::WHITE : grey);
-		speedLabel->setColor(canControl ? Colors::YELLOW : grey);
-		hostLineBackground->setEnabled(!canControl);
-		hostLine->setEnabled(!canControl);
+		canPause = mayNow;
+		showWhoControls();
 		redraw();
-		logGlobal->info("Observer: the time buttons are %s", canControl ? "this watcher's" : "the host's");
+		logGlobal->info("Observer: Pause and Step are %s, the speed is %s", canPause ? "this watcher's" : "the host's", canSetSpeed ? "this watcher's" : "the host's");
 	}
 	const bool seenPaused = DmbObserverPause::seenPaused;
 	const int seenSteps = DmbObserverPause::seenStepsTotal;
@@ -269,10 +295,26 @@ void ObserverBar::tick(uint32_t msPassed)
 		writeFlags(seenPaused, seenSteps);
 	else if(!isHost)
 		stepsWritten = seenSteps;
-	if(seenSpeed >= 0 && seenSpeed != static_cast<int>(settings["adventure"]["enemyMoveTime"].Float()))
+	if(isHost)
 	{
-		Settings entry = settings.write["adventure"]["enemyMoveTime"];
-		entry->Float() = seenSpeed;
+		// the host's own setting and the shared speed are one choice: changed in System Options, it is asked of the server as a click on the bar is
+		const int own = static_cast<int>(settings["adventure"]["enemyMoveTime"].Float());
+		if(own != hostSetting)
+		{
+			hostSetting = own;
+			if(ownsFlags && own >= 0 && own != seenSpeed)
+				ask(-1, 0, own);
+		}
+	}
+	if(seenSpeed >= 0 && seenSpeed != shownSpeed)
+	{
+		shownSpeed = seenSpeed;
+		if(isHost && ownsFlags)
+		{
+			Settings entry = settings.write["adventure"]["enemyMoveTime"];
+			entry->Float() = seenSpeed;
+			hostSetting = seenSpeed;
+		}
 		speedLabel->setText(speedText(seenSpeed));
 		logGlobal->info("Observer: enemy hero speed %d ms a tile", seenSpeed);
 	}

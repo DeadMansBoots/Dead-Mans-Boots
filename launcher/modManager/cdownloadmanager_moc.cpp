@@ -45,11 +45,15 @@ void CDownloadManager::downloadFile(const QUrl & url, const QString & file, qint
 	{
 		entry.status = FileEntry::FAILED;
 		entry.reply = nullptr;
-		encounteredErrors += entry.file->errorString();
+		entry.error = entry.file->errorString();
 	}
 
 	// even if failed - add it into list to report it in finished() call
 	currentDownloads.push_back(entry);
+
+	// DMB (S722): no reply will come for this file; when it was the last or the only one, nothing else would say that the downloads are over
+	if(entry.status == FileEntry::FAILED)
+		QMetaObject::invokeMethod(this, [this]() { reportWhenDone(); }, Qt::QueuedConnection);
 }
 
 CDownloadManager::FileEntry & CDownloadManager::getEntry(QNetworkReply * reply)
@@ -91,7 +95,7 @@ void CDownloadManager::downloadFinished(QNetworkReply * reply)
 
 	if(file.reply->error())
 	{
-		encounteredErrors += file.reply->errorString();
+		file.error = file.reply->errorString();
 		file.file->remove();
 		file.status = FileEntry::FAILED;
 	}
@@ -102,32 +106,37 @@ void CDownloadManager::downloadFinished(QNetworkReply * reply)
 		file.status = FileEntry::FINISHED;
 	}
 
-	bool downloadComplete = true;
-	for(auto & entry : currentDownloads)
-	{
-		if(entry.status == FileEntry::IN_PROGRESS)
-		{
-			downloadComplete = false;
-			break;
-		}
-	}
-
-	QStringList successful;
-	QStringList failed;
-
-	for(auto & entry : currentDownloads)
-	{
-		if(entry.status == FileEntry::FINISHED)
-			successful += entry.file->fileName();
-		else
-			failed += entry.file->fileName();
-	}
-
-	if(downloadComplete)
-		Q_EMIT finished(successful, failed, encounteredErrors);
+	reportWhenDone();
 
 	file.reply->deleteLater();
 	file.reply = nullptr;
+}
+
+void CDownloadManager::reportWhenDone()
+{
+	if(reported)
+		return;
+
+	QStringList successful;
+	QStringList failed;
+	QStringList errors;
+
+	for(const auto & entry : currentDownloads)
+	{
+		if(entry.status == FileEntry::IN_PROGRESS)
+			return;
+
+		if(entry.status == FileEntry::FINISHED)
+			successful += entry.file->fileName();
+		else
+		{
+			failed += entry.file->fileName();
+			errors += entry.error;
+		}
+	}
+
+	reported = true;
+	Q_EMIT finished(successful, failed, errors);
 }
 
 void CDownloadManager::downloadProgressChanged(qint64 bytesReceived, qint64 bytesTotal)

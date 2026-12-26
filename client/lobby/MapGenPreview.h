@@ -42,6 +42,8 @@ namespace MapGenPreview
 	std::string requestWith(const CMapGenOptions & options, const StartInfo & start, const std::map<std::string, std::string> & replaced);
 	/// S246: the layout of a key once its run has landed with a picture; nullptr while it waits, and when the run made none (main thread only)
 	const JsonNode * landedLayout(const std::string & key);
+	/// S379: a run is going or about to: the lobby card's map picture can still change
+	bool waiting();
 }
 
 /// The picture of a layout (the lobby card's newest when its key is empty), one square per level side by side, drawn at the screen's own resolution

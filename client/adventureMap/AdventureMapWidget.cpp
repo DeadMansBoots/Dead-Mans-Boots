@@ -16,6 +16,7 @@
 #include "CList.h"
 #include "CMinimap.h"
 #include "CResDataBar.h"
+#include "HostControlsButton.h"
 #include "AdventureState.h"
 
 #include "../GameEngine.h"
@@ -28,6 +29,7 @@
 #include "../widgets/Buttons.h"
 #include "../widgets/Images.h"
 #include "../widgets/TextControls.h"
+#include "../windows/HostControlsWindow.h"
 
 #include "../CPlayerInterface.h"
 #include "../PlayerLocalState.h"
@@ -156,6 +158,18 @@ std::shared_ptr<CIntObject> AdventureMapWidget::buildMapImage(const JsonNode & i
 
 std::shared_ptr<CIntObject> AdventureMapWidget::buildMapButton(const JsonNode & input)
 {
+	if(input["hotkey"].String() == "adventureQuickLoad" && HostControlsWindow::canOpen())
+	{
+		// DMB (S750, K, December 24th: "A new button in the side panel, beside everything that is there now", "replace either the quicksave or quickload buttons"):
+		// where the layout (a mod's, stock has none) puts Quick Load, the host of the game gets Host Controls, in the place's own size; everybody else gets
+		// Quick Load as the layout has it. The key for quick loading works on without its button
+		const auto place = readTargetArea(input["area"]);
+		auto hostControls = std::make_shared<HostControlsButton>(place.topLeft(), place.w < 48, readHintText(JsonNode("vcmi.dmb.hostControls.open")));
+		loadButtonBorderColor(hostControls, input["borderColor"]);
+		loadButtonHotkey(hostControls, JsonNode("adventureHostControls"));
+		return hostControls;
+	}
+
 	auto position = readTargetArea(input["area"]);
 	auto image = AnimationPath::fromJson(input["image"]);
 	auto help = readHintText(input["help"]);
@@ -415,6 +429,9 @@ void AdventureMapWidget::setPlayerChildren(CIntObject * widget, const PlayerColo
 
 		if(button)
 			button->setPlayerColor(player);
+
+		if(auto * hostControls = dynamic_cast<HostControlsButton *>(entry)) // S756: the character in front wears this seat's color
+			hostControls->setSeat(player);
 
 		if(resDataBar)
 			resDataBar->setPlayerColor(player);

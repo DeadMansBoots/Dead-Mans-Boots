@@ -26,6 +26,8 @@ class DLL_LINKAGE ModDescription : boost::noncopyable
 	std::unique_ptr<JsonNode> localConfig;
 	std::unique_ptr<JsonNode> repositoryConfig;
 
+	mutable std::optional<bool> otherFiles; // hasOtherFiles, once worked out (before the members below, whose values can come from the repository)
+
 	TModSet dependencies;
 	TModSet softDependencies;
 	TModSet conflicts;
@@ -60,6 +62,8 @@ public:
 
 	bool isCompatible() const;
 	bool isUpdateAvailable() const;
+	/// DMB (S764M): installed in the version the repository lists, but with other rule files than the repository's copy (its "rulesNumber", see ModFiles)
+	bool hasOtherFiles() const;
 	/// DMB (S084): whether this engine can run the mod a mod.json describes: its "dmb" "api" and its "compatibility" range (the one rule the game, the launcher and the archive check use)
 	static bool engineAllows(const JsonNode & modConfig);
 	/// DMB (S084): the newest version the repository lists (its mod.json) can run on this engine

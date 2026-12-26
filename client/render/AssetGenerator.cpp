@@ -33,6 +33,7 @@
 #include "../lib/json/JsonNode.h"
 #include "../lib/CConfigHandler.h"
 #include "../lib/MetalTint.h"
+#include "../client/gui/MenuColour.h"
 #include "../lib/VCMIDirs.h"
 #include "../lib/GameLibrary.h"
 #include "../lib/RiverHandler.h"
@@ -48,7 +49,10 @@ void AssetGenerator::initialize()
 	// DMB: the pictures the launcher's pictures step made are used only when the current pipeline made them (K, October 6th: his first look
 	// at a new build showed the buttons of his run of the day before, so he judged old art); an older set stays unused, and the launcher's
 	// pictures button says an update is ready, until the step is run again
+	static bool folderAdded = false; // the pictures' folders are added once; the art below can be made again in another menu colour (S379)
 	const bool picturesCurrent = MenuBackgrounds::picturesAreCurrent();
+	const bool addFolders = picturesCurrent && !folderAdded;
+	folderAdded = folderAdded || picturesCurrent;
 	if(!picturesCurrent)
 	{
 		const auto run = MenuBackgrounds::lastPicturesRun();
@@ -59,7 +63,7 @@ void AssetGenerator::initialize()
 
 	// DMB: larger versions of the menu pictures that the player made (MenuBackgrounds\Upscaled\DATA2X, DATA3X, DATA4X, each picture
 	// named DMBMenuEra-<release>.png), found by the engine's own larger-texture lookup when the screen needs them
-	if(picturesCurrent)
+	if(addFolders)
 	{
 		boost::system::error_code ec;
 		const auto upscaled = MenuBackgrounds::dropInFolder() / "Upscaled";
@@ -68,7 +72,7 @@ void AssetGenerator::initialize()
 	}
 
 	// DMB: the same for the loading screens (LoadingScreens\Upscaled\DATA2X, DATA3X, DATA4X, each picture named DMBLoad-<file name>.png)
-	if(picturesCurrent)
+	if(addFolders)
 	{
 		boost::system::error_code ec;
 		const auto upscaled = MenuBackgrounds::loadingFolder() / "Upscaled";
@@ -1664,7 +1668,7 @@ AssetGenerator::AnimationLayoutMap AssetGenerator::createPlateButton(const std::
 			// wants with the same affects"): the whole bar, ends and plate, in the metal colour the player set (general.metalColour), by the one
 			// rule the launcher uses (lib/MetalTint.h): each pixel keeps its lightness, so the bevel, the shading and the grain stay. Gold, the
 			// default, leaves the art as it is
-			const std::string metal = settings["general"]["metalColour"].String();
+			const std::string metal = metalColour();
 			if(MetalTint::tints(metal))
 				for(int y = 0; y < size.y; ++y)
 					for(int x = 0; x < width; ++x)

@@ -200,6 +200,24 @@ BattleSiegeController::BattleSiegeController(BattleInterface & owner, const CGTo
 	}
 }
 
+void BattleSiegeController::showPresentState()
+{
+	for(int piece = EWallVisual::DESTRUCTIBLE_FIRST; piece <= EWallVisual::DESTRUCTIBLE_LAST; ++piece)
+	{
+		if(piece == EWallVisual::GATE)
+			continue;
+		const auto state = owner.getBattle()->battleGetWallState(EWallPart(piece - EWallVisual::DESTRUCTIBLE_FIRST));
+		if(state != EWallState::NONE && wallPieceImages[piece])
+			wallPieceImages[piece] = ENGINE->renderHandler().loadImage(getWallPieceImageName(EWallVisual::EWallVisual(piece), state), EImageBlitMode::COLORKEY);
+	}
+
+	// the pictures gateStateChanged shows; a closed gate has none
+	const auto gate = owner.getBattle()->battleGetGateState();
+	if(gate == EGateState::OPENED || gate == EGateState::DESTROYED)
+		wallPieceImages[EWallVisual::GATE] = ENGINE->renderHandler().loadImage(
+			getWallPieceImageName(EWallVisual::GATE, gate == EGateState::OPENED ? EWallState::DAMAGED : EWallState::DESTROYED), EImageBlitMode::COLORKEY);
+}
+
 const CCreature *BattleSiegeController::getTurretCreature(const BattleHex & position) const
 {
 	switch (position.toInt())

@@ -10,6 +10,7 @@
 		"adventureFirstHero":       "Ctrl+H",
 		"adventureFirstTown":       "Ctrl+T",
 		"adventureGameOptions":     "O",
+		"adventureHostControls":    "F7", // DMB (S009): the host's page of a game with other people
 		"adventureKingdomOverview": "K",
 		"adventureLoadGame":        "L",
 		"adventureMainMenu":        "Ctrl+M",

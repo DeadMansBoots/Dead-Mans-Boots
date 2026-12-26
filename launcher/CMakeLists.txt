@@ -19,6 +19,7 @@ set(launcher_SRCS
 		modManager/dmbpackage.cpp
 		settingsView/csettingsview_moc.cpp
 		settingsView/legacypictures.cpp
+		settingsView/menupreviews.cpp
 		launchertooltips.cpp
 		settingsView/configeditordialog_moc.cpp
 		startGame/StartGameTab.cpp
@@ -66,6 +67,7 @@ set(launcher_HEADERS
 		settingsView/configeditordialog_moc.h
 		settingsView/csettingsview_moc.h
 		settingsView/legacypictures.h
+		settingsView/menupreviews.h
 		launchertooltips.h
 		startGame/StartGameTab.h
 		firstLaunch/firstlaunch_moc.h

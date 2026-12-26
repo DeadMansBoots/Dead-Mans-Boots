@@ -10,10 +10,12 @@
 #include "StdInc.h"
 #include "ClientNetPackVisitors.h"
 #include "../lib/DmbObserverPause.h"
+#include "../lib/DmbSeatColours.h"
 
 #include "Client.h"
 #include "CPlayerInterface.h"
 #include "PlayRecorder.h"
+#include "windows/HostControlsWindow.h"
 #include "windows/GUIClasses.h"
 #include "windows/CCastleInterface.h"
 #include "mapView/mapHandler.h"
@@ -59,6 +61,7 @@
 #include "CServerHandler.h"
 #include "widgets/TextControls.h"
 #include "../lib/texts/MetaString.h"
+#include "../lib/serializer/GameConnection.h"
 
 // TODO: as Tow suggested these template should all be part of CClient
 // This will require rework spectator interface properly though
@@ -460,6 +463,7 @@ void ApplyClientNetPackVisitor::visitPlayerEndsGame(PlayerEndsGame & pack)
 
 	if(lastHumanEndsGame || localHumanWinsGame || pack.silentEnd)
 	{
+		DmbRejoin::gameOver();
 		assert(adventureInt);
 		if(adventureInt)
 		{
@@ -808,13 +812,15 @@ class SeatDroppedWindow : public CWindowObject
 	std::shared_ptr<CTextBox> text;
 	std::shared_ptr<CButton> waitButton;
 	std::shared_ptr<CButton> computerButton;
+	std::shared_ptr<CButton> inactiveButton; // S751
 
-	void answer(bool computerPlays)
+	void answer(bool computerPlays, bool inactive = false)
 	{
 		SeatDroppedAnswer reply;
 		reply.player = seat;
 		reply.computerPlays = computerPlays;
-		logNetwork->info("S611: the host chose %s for seat %s", computerPlays ? "Let The Computer Play" : "Wait For Them", seat.toString());
+		reply.inactive = inactive;
+		logNetwork->info("S611: the host chose %s for seat %s", inactive ? "Leave It Inactive" : computerPlays ? "Let The Computer Play" : "Wait For Them", seat.toString());
 		GAME->server().sendLobbyPack(reply);
 		if(GAME->server().client)
 			GAME->server().client->seatQuestions.erase(seat);
@@ -830,17 +836,16 @@ public:
 	{
 		OBJECT_CONSTRUCTION;
 		pos.w = 740;
-		pos.h = 200;
+		pos.h = 256;
 		background = std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, pos.w, pos.h));
-		std::string colour = seat.toString();
-		if(!colour.empty())
-			colour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(colour[0])));
+		const std::string colour = DmbSeatColours::name(seat); // S335
 		const std::string who = name.empty() ? colour : name + " (" + colour + ")";
 		const std::string message = (inBattle
 			? who + " lost the connection in the middle of a battle. The computer finishes that battle for them.\n\nThen wait for them to come back"
-			: who + " lost the connection.\n\nWait for them to come back") + ", or let the computer play their seat until they do.\n"
-			"To choose again later, type !waiting in the chat.";
-		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 110), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
+			: who + " lost the connection.\n\nWait for them to come back") + ", let the computer play their seat until they do,\nor leave it inactive: nobody plays it, and its turns are passed over.\n"
+			"They can come back by themselves, even after their program ended or their PC was off:\nthey are asked when they start it again.\n"
+			"To choose again later, type !waiting in the chat or press F7.";
+		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 126), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
 		// DMB's own buttons, as AI Settings' and Seat Settings' are (K, S381, S382, S445: the grain on every DMB metal button): the generated plate
 		// (AssetGenerator's RanShowButtonSmall, 32 pixels tall) with its words engraved at 14-pixel capitals
 		const auto plateButton = [](const Point & at, const std::string & words, const std::function<void()> & onClick)
@@ -851,11 +856,23 @@ public:
 			button->setOverlay(lettering);
 			return button;
 		};
-		waitButton = plateButton(Point(20, 148), "Wait For Them", [this]() { answer(false); });
-		computerButton = plateButton(Point(380, 148), "Let The Computer Play", [this]() { answer(true); });
+		waitButton = plateButton(Point(20, 160), "Wait For Them", [this]() { answer(false); });
+		computerButton = plateButton(Point(380, 160), "Let The Computer Play", [this]() { answer(true); });
+		inactiveButton = plateButton(Point(200, 204), "Leave It Inactive", [this]() { answer(false, true); });
 		center();
 	}
+
+	/// the host's own turn can begin while the question is open: it stays, or the seat would wait and nobody be asked (found by the Opus Reviewer, December 25th)
+	bool awaitsAnswer() const override
+	{
+		return true;
+	}
 };
+}
+
+void showSeatDroppedWindow(PlayerColor seat, const std::string & name, bool inBattle)
+{
+	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(seat, name, inBattle);
 }
 
 void CClient::showSeatQuestions() const
@@ -876,10 +893,16 @@ void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 			ENGINE->windows().removeWindow(window); // the question about another seat can lie on it: close() threw then, and the host's program ended
 	cl.seatQuestions.erase(pack.player);
 	if(pack.back)
+		cl.seatsWaiting.erase(pack.player);
+	else
+		cl.seatsWaiting[pack.player] = pack.name;
+	for(const auto & page : ENGINE->windows().findWindows<HostControlsWindow>())
+		page->refresh();
+	if(pack.back)
 		return;
 	cl.seatQuestions[pack.player] = {pack.name, pack.inBattle};
 	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
-	ENGINE->windows().createAndPushWindow<SeatDroppedWindow>(pack.player, pack.name, pack.inBattle);
+	showSeatDroppedWindow(pack.player, pack.name, pack.inBattle);
 }
 
 void ApplyClientNetPackVisitor::visitObserverState(ObserverState & pack)
@@ -905,25 +928,27 @@ void ApplyClientNetPackVisitor::visitJoinRequestNotice(JoinRequestNotice & pack)
 		reply.accept = accept;
 		GAME->server().sendLobbyPack(reply);
 	};
-	CInfoWindow::showYesNoDialog(pack.name + " wants to join the game. Let in?", {}, [answer]() { answer(true); }, [answer]() { answer(false); });
+	CInfoWindow::showLastingQuestion(pack.name + " wants to join the game. Let in?", [answer]() { answer(true); }, [answer]() { answer(false); });
 }
 
 void ApplyClientNetPackVisitor::visitJoinAdmitted(JoinAdmitted & pack)
 {
 	if(!GAME->server().isHost() || !ENGINE)
 		return;
-	// the host picks one of the seats its AI plays; closing the list leaves the newcomer watching
-	const auto seats = cl.aiSeats();
+	// the host picks one of the seats its AI plays, or one nobody plays (S751), as in Host Controls; closing the list leaves the newcomer watching
+	auto seats = cl.aiSeats();
+	for(const auto & [seat, info] : cl.gameInfo().getStartInfo()->playerInfos)
+	{
+		const auto * state = cl.gameInfo().getPlayerState(seat, false);
+		if(info.inactive && state && state->status == EPlayerStatus::INGAME && !vstd::contains(seats, seat))
+			seats.push_back(seat);
+	}
+	std::sort(seats.begin(), seats.end());
 	if(seats.empty())
 		return;
 	std::vector<std::string> names;
 	for(const auto & seat : seats)
-	{
-		std::string name = seat.toString();
-		if(!name.empty())
-			name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-		names.push_back(name);
-	}
+		names.push_back(DmbSeatColours::name(seat)); // S335
 	const int32_t spectator = pack.spectator;
 	ENGINE->windows().createAndPushWindow<CObjectListWindow>(names, nullptr, pack.name + " is watching", "Choose the seat to give " + pack.name,
 		[seats, spectator](int index)
@@ -937,9 +962,49 @@ void ApplyClientNetPackVisitor::visitJoinAdmitted(JoinAdmitted & pack)
 		});
 }
 
+void ApplyClientNetPackVisitor::visitSeatOffer(SeatOffer & pack)
+{
+	const auto answer = [seat = pack.seat](bool accept)
+	{
+		SeatOfferAnswer reply;
+		reply.accept = accept;
+		reply.seat = seat;
+		GAME->server().sendLobbyPack(reply);
+	};
+	if(!ENGINE)
+	{
+		answer(true); // no screen to ask on
+		return;
+	}
+	MetaString text;
+	text.appendTextID("vcmi.dmb.seatOffer.ask");
+	text.replaceRawString(DmbSeatColours::name(pack.seat));
+	CInfoWindow::showLastingQuestion(text.toString(), [answer]() { answer(true); }, [answer]() { answer(false); });
+}
+
+void ApplyClientNetPackVisitor::visitSeatPlayerChanged(SeatPlayerChanged & pack)
+{
+	// S009: the seat is this client's own from now on and the game is on its way again: its map is shown at once (CServerHandler::startGameplay). Set here
+	// and not with the answer, which the server can still turn down
+	const auto & server = GAME->server();
+	for(const auto & id : pack.settings.connectedPlayerIDs)
+	{
+		const auto person = server.playerNames.find(id);
+		if(person != server.playerNames.end() && server.logicConnection && person->second.connection == server.logicConnection->connectionID)
+			DmbRejoin::returning() = true;
+	}
+	// S751: the host's page names who plays the seat from now on (it is told after the lobby's state, which draws the page too)
+	if(ENGINE)
+		for(const auto & page : ENGINE->windows().findWindows<HostControlsWindow>())
+			page->refresh();
+}
+
 void ApplyClientNetPackVisitor::visitRejoinSecret(RejoinSecret & pack)
 {
 	DmbRejoin::secret() = pack.secret;
+	DmbRejoin::givenBy() = {GAME->server().getCurrentHostname(), GAME->server().getCurrentPort()};
+	if(GAME->server().isDirectGuest())
+		DmbRejoin::keepSeat(GAME->server().getCurrentHostname(), GAME->server().getCurrentPort());
 }
 
 void ApplyClientNetPackVisitor::visitExchangeDialog(ExchangeDialog & pack)

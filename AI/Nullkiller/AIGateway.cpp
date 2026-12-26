@@ -569,6 +569,14 @@ std::optional<BattleAction> AIGateway::makeSurrenderRetreatDecision(const Battle
 		return std::nullopt;
 	}
 
+	// DMB (S764Q, F4 of the Opus Reviewer): the seat of a player who left is still marked human, so BattleAI's own guard against a battle without an end passes it over;
+	// the computer that stands in retreats as it would in a seat of its own
+	if(battleState.canFlee && battleState.turnsSkippedByDefense > 30)
+	{
+		logAi->info("Retreat after %d turns of defending per stack", battleState.turnsSkippedByDefense);
+		return BattleAction::makeRetreat(battleState.ourSide);
+	}
+
 	double ourStrength = battleState.getOurStrength();
 	double fightRatio = ourStrength / (double)battleState.getEnemyStrength();
 
@@ -836,6 +844,9 @@ bool AIGateway::makePossibleUpgrades(const CArmedInstance * obj)
 					if(newValue > oldValue && nullkiller->getFreeResources().canAfford(upgradeInfo.getUpgradeCostsFor(upgID) * s->getCount()))
 					{
 						myCb->upgradeCreature(obj, SlotID(i), upgID);
+						// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): the same upgrade would be asked for again without end
+						if(obj->getCreature(SlotID(i)) != upgID.toCreature())
+							break;
 						upgraded = true;
 						logAi->debug("Upgraded %d %s to %s", s->getCount(), upgradeInfo.oldID.toCreature()->getNamePluralTranslated(),
 							upgradeInfo.getUpgrade().toCreature()->getNamePluralTranslated());
@@ -1095,6 +1106,8 @@ void AIGateway::pickBestArtifacts(const CGHeroInstance * h, const CGHeroInstance
 					continue;
 
 				auto artHolder = cb->getHero(location.artHolder);
+				if(!artHolder) // DMB: beaten meanwhile
+					continue;
 				auto s = artHolder->getSlot(location.slot);
 				if(!s || s->locked) //we can't move locks
 					continue;
@@ -1111,7 +1124,9 @@ void AIGateway::pickBestArtifacts(const CGHeroInstance * h, const CGHeroInstance
 						ArtifactLocation destLocation(target->id, slot);
 						cb->swapArtifacts(location, destLocation); //just put into empty slot
 						emptySlotFound = true;
-						changeMade = true;
+						// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): still where it was, and it would be asked for again without end
+						if(artHolder->getArt(location.slot) != artifact)
+							changeMade = true;
 						break;
 					}
 				}
@@ -1597,9 +1612,14 @@ void AIGateway::endTurn()
 
 	do
 	{
+		// DMB (S719-NKLOOP, the Opus Reviewer): the battle AI switches the waiting for answers off on the shared callback, so with a battle still open the refused end of
+		// the turn was asked for again at once, the game state's lock was never let go, and the battle could not go on: it is waited for, without the lock
+		if(status.getBattle() != NO_BATTLE)
+			waitTillFree();
 		cb->endTurn();
 	}
-	while(status.haveTurn()); //for some reasons, our request may fail -> stop requesting end of turn only after we've received a confirmation that it's over
+	while(status.haveTurn() && cb->getPlayerStatus(playerID) == EPlayerStatus::INGAME); // DMB (S719-NKLOOP): a player beaten meanwhile is never told the end of the turn
+	//for some reasons, our request may fail -> stop requesting end of turn only after we've received a confirmation that it's over
 
 	logGlobal->info("Player %d (%s) ended turn", playerID, playerID.toString());
 }

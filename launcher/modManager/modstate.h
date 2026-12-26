@@ -71,6 +71,7 @@ public:
 	bool isAvailable() const;
 	bool isInstalled() const;
 	bool isUpdateAvailable() const;
+	bool hasOtherFiles() const; // DMB (S764M)
 	bool isCompatible() const;
 	bool isRepositoryCompatible() const;
 	bool isUpdateBlocked() const;

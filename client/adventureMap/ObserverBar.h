@@ -26,7 +26,7 @@ class ObserverBar : public CIntObject
 	std::shared_ptr<CLabel> dayLabel;
 	std::shared_ptr<CLabel> speedLabel;
 	std::shared_ptr<CLabel> battlesLabel;
-	/// shown under the bar while this watcher's Pause, Step and Speed are grey
+	/// shown under the bar while some of this watcher's Pause, Step and Speed are grey
 	std::shared_ptr<TransparentFilledRectangle> hostLineBackground;
 	std::shared_ptr<CLabel> hostLine;
 	Rect speedArea;
@@ -39,13 +39,19 @@ class ObserverBar : public CIntObject
 	/// only the host's machine runs the AI: the flag files are read on that machine, so only the host's bar writes them (K, October 22nd). S704 (K, December 10th:
 	/// "the host can change the speed, but the other can't"): every observer's bar controls the time, through the server, and every bar follows the server's state
 	bool isHost = false;
-	/// DmbObserverPause::mayControlTime: whether this observer's Pause, Step and Speed work (they are grey and say why when not)
-	bool canControl = false;
+	/// DmbObserverPause::mayPause and maySetSpeed: whether this observer's Pause and Step, and its Speed, work (they are grey and say why when not)
+	bool canPause = false;
+	bool canSetSpeed = false;
+	/// the colors of the three buttons and the line under the bar, after canPause and canSetSpeed
+	void showWhoControls();
 	/// the bar has asked the server what the shared pause and speed are (tick)
 	bool askedForState = false;
 	int shownDay = -1;
 	uint32_t sinceFlagCheck = 0;
 	int stepsWritten = 0;
+	/// the speed the label shows, and the host's own setting as last seen (a change in System Options is the host's change of the shared speed)
+	int shownSpeed = -1;
+	int hostSetting = -1;
 	/// the label follows (the server's hold, DmbObserverPause::paused, is set by the server alone, on an ObserverControl)
 	void setPaused(bool on);
 	/// asks the server (ObserverControl) to pause, resume, step or set the speed; the bar changes when the server's answer comes
@@ -57,6 +63,13 @@ public:
 	/// where the bar sits: top centre of `area` (the map view's rectangle)
 	explicit ObserverBar(const Rect & area, bool ownsFlags = true);
 	~ObserverBar() override;
+
+	/// how fast other players' heroes move on this screen, ms a tile: the speed everyone shares while watching (S704, S720), else the player's own setting.
+	/// The shared speed is never written into a watcher's settings
+	static double enemyMoveTime();
+
+	/// the lower edge of all it draws on the map, the line under the bar included
+	int lowerEdge() const;
 
 	/// the flag files (OmniAI's folder, next to the game's other user data); every flag is removed at the start and the end of a watched game, so one left behind by a crash never freezes the next
 	static boost::filesystem::path flagFolder();

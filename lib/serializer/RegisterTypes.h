@@ -324,6 +324,10 @@ void registerTypes(Serializer &s)
 	s.template registerType<SeatDroppedAnswer>(324); // DMB (S611): the host's answer
 	s.template registerType<ObserverControl>(325); // DMB (S704): an observer's pause, step or speed
 	s.template registerType<ObserverState>(326); // DMB (S704): the pause, steps and speed every observer shares
+	s.template registerType<SeatOffer>(327); // DMB (S009): the host gives a watcher a seat
+	s.template registerType<SeatOfferAnswer>(328); // DMB (S009): the watcher's answer
+	s.template registerType<SeatPlayerChanged>(329); // DMB (S009): who plays a seat from now on
+	s.template registerType<ModFilesOfPlayer>(330); // DMB (S764M): the numbers of a player's mods
 }
 
 VCMI_LIB_NAMESPACE_END

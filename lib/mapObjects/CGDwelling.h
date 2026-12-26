@@ -73,8 +73,11 @@ private:
 	bool wasVisited (PlayerColor player) const override;
 
 	void updateGuards(IGameEventCallback & gameEvents) const;
-	/// pick: which creature of the first level joins (level 1, free); 0 is the dwelling's own
+	/// pick: which creature of the first level joins (level 1, free)
 	void heroAcceptsCreatures(IGameEventCallback & gameEvents, const CGHeroInstance *h, size_t pick = 0) const;
+	/// DMB (S632): the creature the dwelling is for, which gives the level its growth, its guards and its name in the texts. The list itself runs from the
+	/// weakest version to the strongest, as a town's does: every AI takes the last one as the best
+	CreatureID ownCreature(size_t level) const;
 	/// DMB (S632): a level-1 dwelling that offers more than one version asks which joins
 	bool freeChoice() const;
 

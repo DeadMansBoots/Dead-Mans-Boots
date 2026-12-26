@@ -52,6 +52,8 @@ public:
 	std::shared_ptr<CTextBox> text;
 	std::shared_ptr<CComponentBox> components;
 	std::vector<std::shared_ptr<CButton>> buttons;
+	/// DMB (S611, S612, S009): a question of this program's own (somebody wants to join, a seat is offered): it has no number of the server's, and stays all the same
+	bool lastingQuestion = false;
 	std::function<void()> onClose; // DMB: run once when the window closes, whichever way (the turn query waits for the no-town warning's close, as in stock)
 
 	void close() override;
@@ -70,6 +72,8 @@ public:
 	static void showInfoDialog(const std::string & text, const TCompsInfo & components, PlayerColor player = PlayerColor(1));
 	/// askID must be set when this dialog is an answer to a question asked by server, so that this window does not get closed without answering
 	static void showYesNoDialog(const std::string & text, const TCompsInfo & components, const CFunctionList<void()> & onYes, const CFunctionList<void()> & onNo, PlayerColor player = PlayerColor(1), QueryID askID = QueryID::NONE);
+	/// DMB: yes or no, and the start of a turn does not close it unanswered (CPlayerInterface::closeAllDialogs)
+	static void showLastingQuestion(const std::string & text, const CFunctionList<void()> & onYes, const CFunctionList<void()> & onNo);
 	static std::shared_ptr<CInfoWindow> create(const std::string & text, PlayerColor playerID = PlayerColor(1), const TCompsInfo & components = TCompsInfo());
 
 	/// create text from title and description: {title}\n\n description

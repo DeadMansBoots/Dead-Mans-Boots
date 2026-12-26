@@ -74,15 +74,16 @@ enum class ESerializationVersion : int32_t
 	DMB_SEAT_BONUSES_2, // DMB (S380, S396): the rest of the seat bonuses (number rows by name, a starting spell, skill, buildings and creature stack)
 	DMB_SEAT_BONUSES_3, // DMB (S495 items 17, 20): a seat's typed hero name, hero portrait and town name
 	DMB_DWELLING_VERSIONS, // DMB (S632): the Extra Option "Dwellings Offer Upgrades" (ExtraOptionsInfo::dwellingsOfferUpgrades)
+	DMB_INACTIVE_SEATS, // DMB (S751): a seat that neither a person nor a computer plays (PlayerSettings::inactive)
 
 	RELEASE_170 = HOTA_MAP_STACK_COUNT,
 	RELEASE_174 = CUSTOM_GARRISON_TITLE,
-	CURRENT = DMB_DWELLING_VERSIONS,
+	CURRENT = DMB_INACTIVE_SEATS,
 };
 
 /// DMB (S757): what a game calls itself when it joins another (LobbyClientConnected::version). Beta 19.12 took over fixes that change what every player's own
 /// game reckons, and neither a pack nor a save, so saves keep CURRENT and only the joining number moves: 19.11 and 19.12 refuse each other with the sentence
-/// both already have. Add another 1000 when that happens again without a new save format
-constexpr auto DMB_JOINING_VERSION = static_cast<ESerializationVersion>(static_cast<int>(ESerializationVersion::CURRENT) + 1000);
+/// both already have. Add another 1000 when that happens again without a new save format. Done for the version after beta 19.13 (S764M): a new pack, ModFilesOfPlayer
+constexpr auto DMB_JOINING_VERSION = static_cast<ESerializationVersion>(static_cast<int>(ESerializationVersion::CURRENT) + 2000);
 
 static_assert(ESerializationVersion::MINIMAL <= ESerializationVersion::CURRENT, "Invalid serialization version definition!");

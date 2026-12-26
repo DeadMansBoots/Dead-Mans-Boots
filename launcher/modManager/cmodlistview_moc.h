@@ -39,8 +39,34 @@ class CModListView : public QWidget
 	CDownloadManager * dlManager;
 	JsonNode accumulatedRepositoryData;
 	QString activatingPreset;
+	/// DMB (S764): the list of mods whose import is not finished because a download failed; its settings are written again when a retry brings the mod
+	JsonNode unfinishedImport;
 
 	QStringList enqueuedModDownloads;
+
+	/// DMB (S722, K, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"): what was asked for, so that a file that
+	/// failed can be asked for again
+	struct DownloadRequest
+	{
+		QString file;
+		QUrl url;
+		QString description;
+		qint64 sizeBytes = 0;
+		QString error;
+	};
+	/// the files of the running downloads, by file name
+	QMap<QString, DownloadRequest> requestedDownloads;
+	/// the files that failed since the player was last asked
+	QList<DownloadRequest> failedDownloads;
+	/// installed mods that need a mod whose download failed: switched on when a retry brings it
+	QStringList enableAfterRetry;
+	/// whether something was downloaded and installed since the player was last asked
+	bool othersInstalled = false;
+	/// the mod list as the last refresh installed it: a retried part of the catalog is added to it
+	JsonNode lastRepositoryData;
+
+	/// one box with every file that failed and a "Retry" button; waits while downloads are running
+	void offerRetry();
 
 	void setupModModel();
 	void setupFilterModel();

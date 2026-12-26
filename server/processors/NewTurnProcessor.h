@@ -49,5 +49,7 @@ public:
 
 	void onNewTurn();
 	void onPlayerTurnStarted(PlayerColor color);
+	/// DMB (S751): the map's and the towns' events of the day for a seat nobody plays: they come with the day, though its turn is passed over
+	void onTurnPassedOver(PlayerColor color);
 	void onPlayerTurnEnded(PlayerColor color);
 };

@@ -22,6 +22,7 @@
 
 #include "../../lib/AsyncRunner.h"
 #include "../../lib/CConfigHandler.h"
+#include "../../lib/MetalTint.h"
 
 #include <tbb/parallel_for.h>
 
@@ -326,6 +327,115 @@ std::shared_ptr<const ISharedImage> SDLImageShared::scaleTo(const Point & size, 
 		SDL_SetSurfacePalette(surf, originalPalette);
 
 	return ret;
+}
+
+void SDLImageShared::tintMenuBlue(const std::string & colour, size_t specialColours, bool flagLeatherOnly)
+{
+	if(!surf)
+		return;
+	const auto tint = [&colour, flagLeatherOnly](SDL_Color & c)
+	{
+		if(flagLeatherOnly && !MenuTint::isFlagLeather(c.r, c.g, c.b))
+			return;
+		const auto t = MenuTint::pixel(c.r, c.g, c.b, colour);
+		c.r = static_cast<Uint8>(t[0]);
+		c.g = static_cast<Uint8>(t[1]);
+		c.b = static_cast<Uint8>(t[2]);
+	};
+	if(surf->format->palette)
+	{
+		// a DEF's first eight are special colours (transparent, shadow, selection), never art
+		for(SDL_Palette * palette : {surf->format->palette, originalPalette})
+		{
+			if(!palette || (palette == originalPalette && palette == surf->format->palette))
+				continue;
+			std::vector<SDL_Color> colours(palette->colors, palette->colors + palette->ncolors);
+			for(size_t i = specialColours; i < colours.size(); ++i)
+				tint(colours[i]);
+			SDL_SetPaletteColors(palette, colours.data(), 0, static_cast<int>(colours.size()));
+		}
+		return;
+	}
+	SDL_LockSurface(surf);
+	const int depth = surf->format->BytesPerPixel;
+	for(int y = 0; y < surf->h; ++y)
+		for(int x = 0; x < surf->w; ++x)
+		{
+			Uint8 * at = static_cast<Uint8 *>(surf->pixels) + y * surf->pitch + x * depth;
+			Uint32 value = 0;
+			std::memcpy(&value, at, depth); // little endian, as every platform the game is built for
+			SDL_Color c;
+			SDL_GetRGBA(value, surf->format, &c.r, &c.g, &c.b, &c.a);
+			tint(c);
+			value = SDL_MapRGBA(surf->format, c.r, c.g, c.b, c.a);
+			std::memcpy(at, &value, depth);
+		}
+	SDL_UnlockSurface(surf);
+}
+
+void SDLImageShared::tintFlagLeather(const std::string & colour, const std::shared_ptr<const SDLImageShared> & place)
+{
+	if(!surf || !surf->format->palette || !place || !place->surf || !place->surf->format->palette)
+		return;
+	if(surf->w != place->surf->w || surf->h != place->surf->h || margins != place->margins)
+		return; // a mod's own flag: it stays as it is
+
+	const auto at = [](SDL_Surface * surface, int x, int y) -> Uint8 & { return static_cast<Uint8 *>(surface->pixels)[y * surface->pitch + x]; };
+	const auto leather = [](const SDL_Palette * palette, int entry)
+	{
+		return entry >= 8 && entry < palette->ncolors && MenuTint::isFlagLeather(palette->colors[entry].r, palette->colors[entry].g, palette->colors[entry].b);
+	};
+	SDL_LockSurface(surf);
+	SDL_LockSurface(place->surf);
+	std::array<bool, 256> behind = {}; // the entries the leather uses
+	std::array<bool, 256> onFlag = {}; // and those of the flag
+	for(int y = 0; y < surf->h; ++y)
+		for(int x = 0; x < surf->w; ++x)
+		{
+			const Uint8 entry = at(surf, x, y);
+			(leather(surf->format->palette, entry) && leather(place->surf->format->palette, at(place->surf, x, y)) ? behind : onFlag)[entry] = true;
+		}
+	std::array<Uint8, 256> own = {}; // the leather's entry for each it used
+	int next = 8;
+	const int entries = surf->format->palette->ncolors;
+	for(int entry = 8; entry < entries; ++entry)
+	{
+		if(!behind[entry])
+			continue;
+		own[entry] = static_cast<Uint8>(entry);
+		if(!onFlag[entry])
+			continue;
+		while(next < entries && (behind[next] || onFlag[next]))
+			++next;
+		if(next < entries) // none left: this shade stays blue in both
+			own[entry] = static_cast<Uint8>(next++);
+		else
+			own[entry] = 0;
+	}
+	for(int y = 0; y < surf->h; ++y)
+		for(int x = 0; x < surf->w; ++x)
+		{
+			Uint8 & entry = at(surf, x, y);
+			if(own[entry] != 0 && leather(place->surf->format->palette, at(place->surf, x, y)))
+				entry = own[entry];
+		}
+	SDL_UnlockSurface(place->surf);
+	SDL_UnlockSurface(surf);
+
+	for(SDL_Palette * palette : {surf->format->palette, originalPalette})
+	{
+		if(!palette || (palette == originalPalette && palette == surf->format->palette))
+			continue;
+		std::vector<SDL_Color> colours(palette->colors, palette->colors + palette->ncolors);
+		for(size_t entry = 8; entry < own.size() && entry < colours.size(); ++entry)
+			if(own[entry] != 0 && own[entry] < colours.size())
+			{
+				const SDL_Color was = palette->colors[entry];
+				const auto t = MenuTint::pixel(was.r, was.g, was.b, colour);
+				colours[own[entry]] = {static_cast<Uint8>(t[0]), static_cast<Uint8>(t[1]), static_cast<Uint8>(t[2]), was.a};
+			}
+		SDL_SetPaletteColors(palette, colours.data(), 0, static_cast<int>(colours.size()));
+	}
 }
 
 void SDLImageShared::exportBitmap(const boost::filesystem::path& path, SDL_Palette * palette) const

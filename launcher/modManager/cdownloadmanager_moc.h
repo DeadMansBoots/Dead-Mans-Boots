@@ -30,18 +30,21 @@ class CDownloadManager : public QObject
 		QNetworkReply * reply;
 		QSharedPointer<QFile> file;
 		QString filename;
+		QString error; // DMB (S722): why this file failed
 		Status status;
 		qint64 bytesReceived;
 		qint64 totalSize;
 	};
-
-	QStringList encounteredErrors;
 
 	QNetworkAccessManager manager;
 
 	QList<FileEntry> currentDownloads;
 
 	FileEntry & getEntry(QNetworkReply * reply);
+
+	/// DMB (S722): emits finished once, when no download is running anymore
+	void reportWhenDone();
+	bool reported = false;
 
 public:
 	CDownloadManager();
@@ -63,5 +66,6 @@ signals:
 
 	// called when all files were downloaded and manager goes to idle state
 	// Lists contains files that were successfully downloaded / failed to download
+	// DMB (S722): errors has one entry for each failed file, in the same order
 	void finished(QStringList savedFiles, QStringList failedFiles, QStringList errors);
 };

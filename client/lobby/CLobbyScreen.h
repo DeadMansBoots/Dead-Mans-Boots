@@ -44,6 +44,12 @@ public:
 
 	std::shared_ptr<CBonusSelection> bonusSel;
 
+	/// DMB (S379): the pages the launcher's preview pictures show (MenuPreviewMaker); a random map page's number is its mode, 0 VCMI's own
+	enum class EPreviewPage { RANDOM_MAP, ADVANCED_OPTIONS, TURN_OPTIONS };
+	/// each generator's name, and whether its page makes the lobby's map (one that makes maps to pick leaves the lobby's map as it is)
+	std::vector<std::pair<std::string, bool>> generatorNames() const;
+	void showPreviewPage(EPreviewPage page, size_t mode);
+
 private:
 	std::shared_ptr<CButton> buttonChat;
 	std::shared_ptr<GraphicalPrimitiveCanvas> blackScreen;

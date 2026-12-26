@@ -28,6 +28,14 @@ PlayerColor DmbSeatColours::shown(PlayerColor seat)
 	return picked >= 0 ? PlayerColor(picked) : seat;
 }
 
+std::string DmbSeatColours::name(PlayerColor seat)
+{
+	std::string colour = shown(seat).toString();
+	if(!colour.empty())
+		colour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(colour[0])));
+	return colour;
+}
+
 void DmbSeatColours::update(const StartInfo * info)
 {
 	for(auto & entry : table)

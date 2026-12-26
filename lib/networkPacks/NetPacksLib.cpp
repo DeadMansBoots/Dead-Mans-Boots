@@ -125,6 +125,26 @@ void AssignSeat::visitTyped(ICPackVisitor & visitor)
 	visitor.visitAssignSeat(*this);
 }
 
+void SeatPlayerChanged::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitSeatPlayerChanged(*this);
+}
+
+void SeatOffer::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitSeatOffer(*this);
+}
+
+void SeatOfferAnswer::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitSeatOfferAnswer(*this);
+}
+
+void ModFilesOfPlayer::visitTyped(ICPackVisitor & visitor)
+{
+	visitor.visitModFilesOfPlayer(*this);
+}
+
 void JoinPolicy::visitTyped(ICPackVisitor & visitor)
 {
 	visitor.visitJoinPolicy(*this);

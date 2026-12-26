@@ -146,6 +146,9 @@ public:
 	/// DMB: called by PlayerInterface when any player's turn starts, before that player can act: the turn bars read the game state now
 	void onTurnBarsPlayerStarts();
 
+	/// DMB (S757T): called before steps shown ahead of the server's answer are taken back (true) and when the last one is (false)
+	void onTurnBarsTakingBack(bool begins);
+
 	/// DMB: called by PlayerInterface when any player has ended the turn: that player's turn bar shows full
 	void onTurnBarsPlayerEnds(PlayerColor playerID);
 

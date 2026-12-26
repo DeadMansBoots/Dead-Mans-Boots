@@ -233,6 +233,11 @@
 				},
 				{
 					// DMB (K, November 5th: the hot join controls in the game): the host's switch for new players joining a running game, under Video Subtitles
+					// S009: a plain label in the small font, room for the Host Controls gear beside it (a customType's own font wins over an item's)
+					"type": "label",
+					"font": "small",
+					"alignment": "left",
+					"color": "white",
 					"text": "vcmi.otherOptions.allowJoin.hover"
 				}
 			]
@@ -258,6 +263,14 @@
 					"callback": "allowJoinChanged"
 				}
 			]
+		},
+		{
+			// DMB (S009, K, November 5th: "Host controls (to include hotjoin management, player to seat assignments, etc.)"): opens the host's page
+			"name": "hostControlsButton",
+			"type": "buttonGear",
+			"position": {"x": 557, "y": 260},
+			"help": "vcmi.dmb.hostControls.open",
+			"callback": "openHostControls"
 		},
 /////////////////////////////////////// Bottom section - Towns Settings
 		{

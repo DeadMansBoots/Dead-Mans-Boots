@@ -60,6 +60,12 @@ HeroTypeID PlayerSettings::getHeroValidated() const
 	return HeroTypeID(0);
 }
 
+bool StartInfo::isSeatInactive(const PlayerColor & seat) const
+{
+	const auto info = playerInfos.find(seat);
+	return info != playerInfos.end() && info->second.inactive;
+}
+
 bool PlayerSettings::isControlledByAI() const
 {
 	return connectedPlayerIDs.empty();
@@ -140,6 +146,31 @@ void LobbyInfo::verifyStateBeforeStart(bool ignoreNoHuman) const
 		if(!si->mapGenOptions->checkOptions())
 			throw std::domain_error(LIBRARY->generaltexth->translate("core.genrltxt.751"));
 	}
+}
+
+void LobbyInfo::noteWatching(const LobbyState & before)
+{
+	const auto seated = [](const LobbyState & state, PlayerConnectionID person)
+	{
+		return state.si && state.si->getPlayersSettings(person) != nullptr;
+	};
+	// a person who lost the seat because another map has fewer of them did not give it up
+	const auto humanSeats = [](const CMapInfo & map)
+	{
+		return map.mapHeader ? std::count_if(map.mapHeader->players.begin(), map.mapHeader->players.end(), [](const PlayerInfo & seat) { return seat.canHumanPlay; }) : 0;
+	};
+	const bool sameMap = before.mi && mi && before.mi->fileURI == mi->fileURI && before.mi->isRandomMap == mi->isRandomMap && humanSeats(*before.mi) == humanSeats(*mi);
+
+	vstd::erase_if(watching, [this, &seated](PlayerConnectionID person) { return !vstd::contains(playerNames, person) || seated(*this, person); });
+	if(sameMap)
+		for(const auto & person : playerNames)
+			if(seated(before, person.first) && !seated(*this, person.first))
+				watching.insert(person.first);
+}
+
+size_t LobbyInfo::peopleWhoPlay() const
+{
+	return std::count_if(playerNames.begin(), playerNames.end(), [this](const auto & person) { return !vstd::contains(watching, person.first); });
 }
 
 bool LobbyInfo::isClientHost(GameConnectionID clientId) const

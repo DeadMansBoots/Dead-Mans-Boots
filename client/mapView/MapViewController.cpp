@@ -18,6 +18,7 @@
 
 #include "../CPlayerInterface.h"
 #include "../adventureMap/AdventureMapInterface.h"
+#include "../adventureMap/ObserverBar.h"
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 #include "../CServerHandler.h"
@@ -187,7 +188,7 @@ void MapViewController::tick(uint32_t timeDelta)
 
 		double heroMoveTime = GAME->interface()->playerID == hero->getOwner() ?
 			settings["adventure"]["heroMoveTime"].Float() :
-			settings["adventure"]["enemyMoveTime"].Float();
+			ObserverBar::enemyMoveTime();
 
 		movementContext->progress += timeDelta / heroMoveTime;
 		movementContext->progress = std::min( 1.0, movementContext->progress);
@@ -296,7 +297,7 @@ bool MapViewController::isEventInstant(const CGObjectInstance * obj, const Playe
 	if (!initiator.isValidPlayer())
 		return true; // skip effects such as new monsters on new month
 
-	if(initiator != GAME->interface()->playerID && settings["adventure"]["enemyMoveTime"].Float() <= 0)
+	if(initiator != GAME->interface()->playerID && ObserverBar::enemyMoveTime() <= 0)
 		return true; // instant movement speed
 
 	if(initiator == GAME->interface()->playerID && settings["adventure"]["heroMoveTime"].Float() <= 0)
@@ -310,7 +311,7 @@ bool MapViewController::isEventVisible(const CGObjectInstance * obj, const Playe
 	if(adventureContext == nullptr)
 		return false;
 
-	if(initiator != GAME->interface()->playerID && settings["adventure"]["enemyMoveTime"].Float() < 0)
+	if(initiator != GAME->interface()->playerID && ObserverBar::enemyMoveTime() < 0)
 		return false; // enemy move speed set to "hidden/none"
 
 	if(!ENGINE->windows().isTopWindow(adventureInt))
@@ -336,7 +337,7 @@ bool MapViewController::isEventVisible(const CGHeroInstance * obj, const int3 & 
 	if(adventureContext == nullptr)
 		return false;
 
-	if(obj->getOwner() != GAME->interface()->playerID && settings["adventure"]["enemyMoveTime"].Float() < 0)
+	if(obj->getOwner() != GAME->interface()->playerID && ObserverBar::enemyMoveTime() < 0)
 		return false; // enemy move speed set to "hidden/none"
 
 	if(!ENGINE->windows().isTopWindow(adventureInt))
@@ -555,7 +556,7 @@ void MapViewController::onHeroMoved(const CGHeroInstance * obj, const int3 & fro
 
 	double movementTime = GAME->interface()->playerID == obj->tempOwner ?
 		settings["adventure"]["heroMoveTime"].Float() :
-		settings["adventure"]["enemyMoveTime"].Float();
+		ObserverBar::enemyMoveTime();
 
 	if(movementTime > 1)
 	{

@@ -173,6 +173,9 @@ struct DLL_LINKAGE PlayerSettings
 	bool aiThoughts = false;
 	/// DMB (S303, S424): the colour the seat is drawn in, picked in its Seat Settings; CANNOT_DETERMINE = its own (DmbSeatColours.h)
 	PlayerColor shownColor = PlayerColor::CANNOT_DETERMINE;
+	/// DMB (S751, K, December 24th: "there should also be an option to let the seat go cold/inactive (no ai or player)"): nobody plays the seat; its turns are
+	/// passed over (TurnOrderProcessor), everything it owns stays. Set by the host in Host Controls. The last field: an AI library reads those before it
+	bool inactive = false;
 	PlayerColor shown() const { return shownColor.isValidPlayer() ? shownColor : color; }
 	template <typename Handler>
 	void serialize(Handler &h)
@@ -203,6 +206,8 @@ struct DLL_LINKAGE PlayerSettings
 		}
 		if(h.version >= Handler::Version::DMB_SEAT_COLOURS)
 			h & shownColor;
+		if(h.version >= Handler::Version::DMB_INACTIVE_SEATS)
+			h & inactive;
 	}
 	/// DMB (S002): the seat's tier when the host set one (0 to 4), else the map's difficulty
 	int aiTierOr(int mapDifficulty) const { return aiTier >= 0 && aiTier <= 4 ? aiTier : mapDifficulty; }
@@ -250,6 +255,8 @@ struct DLL_LINKAGE StartInfo : public Serializeable
 
 	std::shared_ptr<CampaignState> campState;
 
+	/// DMB (S751): nobody plays this seat
+	bool isSeatInactive(const PlayerColor & seat) const;
 	PlayerSettings & getIthPlayersSettings(const PlayerColor & no);
 	const PlayerSettings & getIthPlayersSettings(const PlayerColor & no) const;
 	PlayerSettings * getPlayersSettings(PlayerConnectionID connectedPlayerId);
@@ -327,7 +334,16 @@ struct DLL_LINKAGE LobbyInfo : public LobbyState
 {
 	std::string uuid;
 
+	/// DMB (Q1225A, S001): the people who gave up their seat in the lobby to watch. A map needs no seat for them, and another map gives them none. Not sent:
+	/// the server marks them when a seat is given up, each client sees it from one lobby state to the next (noteWatching)
+	std::set<PlayerConnectionID> watching;
+
 	LobbyInfo() {}
+
+	/// DMB (Q1225A): called with the state the lobby had before: who had a seat on the same map and has none now watches; who has a seat does not
+	void noteWatching(const LobbyState & before);
+	/// DMB (Q1225A): the people in the lobby a map needs a seat for
+	size_t peopleWhoPlay() const;
 
 	void verifyStateBeforeStart(bool ignoreNoHuman = false) const;
 

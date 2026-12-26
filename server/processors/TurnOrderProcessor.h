@@ -73,6 +73,14 @@ class TurnOrderProcessor : boost::noncopyable
 	void doStartPlayerTurn(PlayerColor which);
 	void doEndPlayerTurn(PlayerColor which);
 
+	/// DMB (S751): seats nobody plays (PlayerSettings::inactive). A new day passes them over, so no turn of theirs begins and nobody waits for them;
+	/// when no other seat is left, no new day begins either
+	bool isInactive(PlayerColor which) const;
+	bool onlyInactiveLeft() const;
+	void passOverInactive();
+	/// the host has been told once that nobody is left to play; not saved
+	bool toldNobodyPlays = false;
+
 	bool isPlayerAwaitsTurn(PlayerColor which) const;
 	bool isPlayerAwaitsNewDay(PlayerColor which) const;
 
@@ -93,6 +101,9 @@ public:
 
 	/// Start turns for next players if possible
 	void resumeTurnOrder();
+
+	/// DMB (S751): a seat has become inactive, or somebody plays an inactive one again: the turns go on from here
+	void onSeatActivityChanged();
 
 	/// Start game (or resume from save) and send PlayerStartsTurn pack to player(s)
 	void onGameStarted();

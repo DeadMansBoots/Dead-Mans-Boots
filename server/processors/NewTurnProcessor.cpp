@@ -160,6 +160,13 @@ void NewTurnProcessor::onPlayerTurnStarted(PlayerColor which)
 	}
 }
 
+void NewTurnProcessor::onTurnPassedOver(PlayerColor which)
+{
+	handleTimeEvents(which);
+	for(const auto * town : gameHandler->gameState().getPlayerState(which)->getTowns())
+		handleTownEvents(town);
+}
+
 void NewTurnProcessor::onPlayerTurnEnded(PlayerColor which)
 {
 	const auto * playerState = gameHandler->gameState().getPlayerState(which);

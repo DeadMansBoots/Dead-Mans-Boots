@@ -116,6 +116,16 @@ namespace MapGenerators
 	/// Returns the count of numbers erased; nothing when the store has the version already or `list` names none (the store is then untouched).
 	DLL_LINKAGE std::optional<int> forgetOldDefaults(JsonNode & store, const JsonNode & list);
 
+	/// S387, S385 (K: "make sure all of the sliders (these included) default when reset to the templates neutral value and a \"template\" state"): a module whose tab
+	/// rests on water content Template (its layout's "defaults": params/waterContent 3) has the word stored and sent also when nobody touched the setting: a
+	/// generator that is sent nothing makes a dry map, as the "None" of an older lobby says. Works once on a `store` (mark "waterTemplate"), before
+	/// forgetOldDefaults takes the numbers it looks at.
+	/// No water content stored: Template; Normal beside a stored amount above 0, None beside a stored 0 (the older Reset wrote content and amount together, so an
+	/// amount alone is the player's). A stored None (0) counts as untouched only while the water layout beside it is Template (8) and the amount is not above 0:
+	/// pressing None has always put the layout on Lakes, and the older lobbies' Reset wrote None with layout Template.
+	/// Every other stored None is the player's and stays. Returns true when it changed the water content.
+	DLL_LINKAGE bool settleWaterTemplate(JsonNode & store, const JsonNode & layoutDefaults);
+
 	/// The cmd.exe line that runs a .cmd or .bat generator `script` with `args`: cmd /c ""script" "arg" ...", every argument
 	/// in quotes, so & | < > ^ ( ) in a template name or a folder are text. A quote, a percent sign or a line break cannot be
 	/// given to a batch script through cmd intact; an argument with one throws std::runtime_error naming it.

@@ -32,6 +32,7 @@
 #include "../../lib/AsyncRunner.h"
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/CThreadHelper.h"
+#include "../../lib/MetalTint.h"
 #include "../../lib/ExceptionsCommon.h"
 #include "../../lib/VCMIDirs.h"
 #include "../../lib/constants/StringConstants.h"
@@ -554,7 +555,49 @@ std::shared_ptr<ISharedImage> chessButton(const std::function<std::shared_ptr<CD
 }
 }
 
+static const std::string & shownMenuColour()
+{
+	const std::string & preview = settings["session"]["menuColour"].String();
+	return preview.empty() ? settings["general"]["menuColour"].String() : preview;
+}
+
+/// S379: the original menus' blue pictures and buttons in the player's menu colour; blue, the default, leaves every one as it is
+static void tintMenuArt(const std::shared_ptr<ISharedImage> & image, const std::string & path, bool ofDef)
+{
+	const std::string & colour = shownMenuColour();
+	if(colour.empty() || colour == "blue")
+		return;
+	const bool seatFlag = MenuTint::isSeatFlag(path);
+	if(seatFlag || MenuTint::isMenuArt(path))
+		if(const auto own = std::dynamic_pointer_cast<SDLImageShared>(image))
+			own->tintMenuBlue(colour, ofDef ? 8 : 0, seatFlag);
+}
+
 std::shared_ptr<ISharedImage> RenderHandler::loadImageFromFileUncached(const ImageLocator & locator)
+{
+	const auto image = loadImageAsItIs(locator);
+	if(locator.image)
+		tintMenuArt(image, locator.image->getName(), false);
+	else if(locator.defFile)
+	{
+		const std::string name = locator.defFile->getName();
+		if(MenuTint::isBlueSeatFlag(name))
+		{
+			// the blue flag is as blue as the leather behind it: the red flag's picture says where the leather is
+			const std::string & colour = shownMenuColour();
+			ImageLocator red = locator;
+			red.defFile = AnimationPath::builtin(name.substr(0, name.size() - 1) + "R");
+			const auto own = std::dynamic_pointer_cast<SDLImageShared>(image);
+			if(own && !colour.empty() && colour != "blue")
+				own->tintFlagLeather(colour, std::dynamic_pointer_cast<SDLImageShared>(loadImageAsItIs(red)));
+		}
+		else
+			tintMenuArt(image, name, true);
+	}
+	return image;
+}
+
+std::shared_ptr<ISharedImage> RenderHandler::loadImageAsItIs(const ImageLocator & locator)
 {
 	if(locator.image)
 	{
@@ -719,6 +762,9 @@ std::shared_ptr<SDLImageShared> RenderHandler::loadScaledImage(const ImageLocato
 		img = std::make_shared<SDLImageShared>(imagePath, optimizeImage);
 	if(!img && locator.scalingFactor == 1)
 		img = std::dynamic_pointer_cast<SDLImageShared>(assetGenerator->generateImage(imagePath));
+
+	if(img && !imagePathString.empty())
+		tintMenuArt(img, locator.defFile ? locator.defFile->getName() : pathToLoad.getName(), false); // a larger version of the same menu art (S379)
 
 	if(img)
 	{
@@ -965,6 +1011,12 @@ void RenderHandler::exportGeneratedAssets()
 std::shared_ptr<AssetGenerator> RenderHandler::getAssetGenerator()
 {
 	return assetGenerator;
+}
+
+void RenderHandler::remakeGeneratedAssets()
+{
+	assetGenerator->initialize();
+	updateGeneratedAssets();
 }
 
 void RenderHandler::updateGeneratedAssets()

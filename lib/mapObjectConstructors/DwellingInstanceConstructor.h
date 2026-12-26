@@ -40,6 +40,8 @@ public:
 	bool isBannedForRandomDwelling() const;
 	bool producesCreature(const CCreature * crea) const;
 	std::vector<const CCreature *> getProducedCreatures() const;
+	/// DMB (S632): the creature this kind of dwelling is for on the given level; nothing when it has no such level
+	CreatureID ownCreature(size_t level) const;
 	AnimationPath getKingdomOverviewImage() const;
 };
 

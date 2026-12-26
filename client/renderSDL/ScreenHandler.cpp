@@ -459,6 +459,9 @@ SDL_Window * ScreenHandler::createWindow()
 #ifndef VCMI_MOBILE
 	Point dimensions = getPreferredWindowResolution();
 
+	if(!settings["session"]["menuPreviews"].String().empty()) // DMB (S379): the launcher's preview pictures are drawn in a window nobody sees
+		return createWindowImpl(dimensions, SDL_WINDOW_HIDDEN, true);
+
 	switch(getPreferredWindowMode())
 	{
 		case EWindowMode::FULLSCREEN_EXCLUSIVE:
@@ -755,7 +758,9 @@ void ScreenHandler::screenShot() const
 	img->exportBitmap(filePath, nullptr);
 	MetaString txt;
 	txt.appendTextID("vcmi.client.screenShot");
-	txt.replaceRawString(filePath.string());
+	// DMB (S764P): stock sends this line as chat to every player, with the whole path, and the path has this PC's user name in it: it is for this player's own screen,
+	// and names the file alone
+	txt.replaceRawString(filePath.filename().string());
 	if(GAME->interface())
-		GAME->server().getGameChat().sendMessageGameplay(txt.toString());
+		GAME->server().getGameChat().onNewSystemMessageReceived(txt.toString());
 }

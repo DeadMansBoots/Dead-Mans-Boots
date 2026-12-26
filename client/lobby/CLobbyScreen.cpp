@@ -303,6 +303,25 @@ void CLobbyScreen::onRemoteClientLobbyStateChanged()
 	updateHostLobbyChatState();
 }
 
+std::vector<std::pair<std::string, bool>> CLobbyScreen::generatorNames() const
+{
+	std::vector<std::pair<std::string, bool>> names;
+	for(const auto & tab : generatorTabs)
+		names.emplace_back(tab->getGenerator().name, tab->getGenerator().atBegin);
+	return names;
+}
+
+void CLobbyScreen::showPreviewPage(EPreviewPage page, size_t mode)
+{
+	if(page == EPreviewPage::RANDOM_MAP)
+	{
+		randomMode = std::min(mode, generatorTabs.size());
+		showRandomMode(true);
+	}
+	else
+		toggleTab(page == EPreviewPage::ADVANCED_OPTIONS ? std::static_pointer_cast<CIntObject>(tabOpt) : std::static_pointer_cast<CIntObject>(tabTurnOptions));
+}
+
 void CLobbyScreen::pressRandomMap()
 {
 	// the random map window in the mode last used, or closed when it is open, as VCMI's button does
@@ -672,7 +691,8 @@ void CLobbyScreen::updateAfterStateChange()
 	OBJECT_CONSTRUCTION;
 	onRemoteClientLobbyStateChanged();
 	const bool shouldFilterByPlayerCount = screenType == ESelectionScreen::newGame && GAME->server().loadMode == ELoadMode::MULTI;
-	const size_t requiredHumanPlayers = shouldFilterByPlayerCount ? std::max<size_t>(2, GAME->server().playerNames.size()) : 0;
+	// DMB (Q1225A, S001): stock counts everybody in the lobby, so two players and a watcher were not shown a map for two. Who gave up the seat to watch needs none
+	const size_t requiredHumanPlayers = shouldFilterByPlayerCount ? std::max<size_t>(GAME->server().watching.empty() ? 2 : 1, GAME->server().peopleWhoPlay()) : 0;
 	bool refiltered = false;
 	if(!compatibilityFilterInitialized || (shouldFilterByPlayerCount && requiredHumanPlayers != lastRequiredHumanPlayers))
 	{

@@ -202,6 +202,7 @@ void CServerHandler::resetStateForLobby(EStartMode mode, ESelectionScreen screen
 	hostViewState.clear();
 	hostStateGenerator.clear();
 	hostMode.clear();
+	watching.clear();
 	setState(EClientState::NONE);
 	serverMode = newServerMode;
 	loadMode = ELoadMode::NONE;
@@ -209,7 +210,7 @@ void CServerHandler::resetStateForLobby(EStartMode mode, ESelectionScreen screen
 	hotseatMode = false;
 	battleMode = false;
 	th = std::make_unique<CStopWatch>();
-	logicConnection.reset();
+	setLogicConnection(nullptr);
 	si = std::make_shared<StartInfo>();
 	localPlayerNames.clear();
 	si->difficulty = 1;
@@ -301,8 +302,20 @@ void CServerHandler::startLocalServerAndConnect(bool connectToLobby)
 	logNetwork->trace("\tWaiting for connection");
 }
 
+void CServerHandler::closeWaitingConnection()
+{
+	if(client || !networkConnection || isServerLocal())
+		return;
+	logNetwork->info("The connection that waited to be let in is closed");
+	networkConnection->close();
+	networkConnection.reset();
+}
+
 void CServerHandler::connectToServer(const std::string & addr, const ui16 port)
 {
+	// DMB (S764J): a player who waited for the host's answer, pressed Cancel and joined again had two connections. The host said yes to both, every pack came twice, and
+	// the second restart of the same game crashed. Stock answers at once and has no such wait
+	closeWaitingConnection();
 	setState(EClientState::CONNECTING);
 	serverHostname = addr;
 	serverPort = port;
@@ -353,6 +366,7 @@ void CServerHandler::onConnectionFailed(const std::string & errorMessage)
 			autoRejoin = false;
 			DmbRejoin::autoAnswerUntil() = std::chrono::steady_clock::time_point();
 			logNetwork->info("Reconnect: no connection within 3 minutes, giving up");
+			DmbRejoin::askNoMore();
 			ENGINE->windows().popWindows(ENGINE->windows().topWindow<CSimpleJoinScreen>() ? 1 : 0);
 		}
 		setState(EClientState::NONE);
@@ -400,6 +414,7 @@ void CServerHandler::onConnectionEstablished(const NetworkConnectionPtr & netCon
 	networkConnection = netConnection;
 
 	logNetwork->info("Connection established");
+	comingBack = autoRejoin;
 	autoRejoin = false; // reached the server: if it refuses the client (the door is shut) that is the end of it, no retrying a refusal
 
 	if (serverMode == EServerMode::LOBBY_GUEST)
@@ -408,9 +423,10 @@ void CServerHandler::onConnectionEstablished(const NetworkConnectionPtr & netCon
 		getGlobalLobby().sendProxyConnectionLogin(netConnection);
 	}
 
-	logicConnection = std::make_shared<GameConnection>(netConnection);
-	logicConnection->uuid = uuid;
-	logicConnection->enterLobbyConnectionMode();
+	auto connection = std::make_shared<GameConnection>(netConnection);
+	connection->uuid = uuid;
+	connection->enterLobbyConnectionMode();
+	setLogicConnection(connection);
 	sendClientConnecting();
 }
 
@@ -515,7 +531,14 @@ ui16 CServerHandler::getCurrentPort() const
 void CServerHandler::sendClientConnecting() const
 {
 	// DMB: hot join step 1. A client that was given a secret shows it first; a server that has no use for it ignores it
-	if(!DmbRejoin::secret().empty())
+	// DMB (Q1225B): the program was started again since: the proof that was written down, if this is the same host
+	if(!DmbRejoin::hasSecretOf(serverHostname, serverPort) && isDirectGuest())
+		if(const auto kept = DmbRejoin::keptSeat(); !kept.secret.empty() && kept.address == serverHostname && kept.port == serverPort)
+		{
+			DmbRejoin::secret() = kept.secret;
+			DmbRejoin::givenBy() = {serverHostname, serverPort};
+		}
+	if(isDirectGuest() && DmbRejoin::hasSecretOf(serverHostname, serverPort)) // through the online lobby every host has the lobby's address
 	{
 		RejoinProof proof;
 		proof.secret = DmbRejoin::secret();
@@ -561,7 +584,7 @@ void CServerHandler::sendClientDisconnecting()
 	else
 		logNetwork->info("Leaving a connection that was already lost");
 	networkConnection.reset();
-	logicConnection.reset();
+	setLogicConnection(nullptr);
 	waitForServerShutdown();
 }
 
@@ -1008,6 +1031,7 @@ void CServerHandler::startGameplay(std::shared_ptr<CGameState> gameState)
 	// DMB: a client with no seat that the host let into a running game has no turn start coming for it until the next day, and the map window
 	// opens at a turn start (CPlayerInterface::playerStartsTurn), so it stayed on the lobby: show the map now
 	// the same for a player who came back to a running game (a rejoin, by hand or by itself): its seat may have no turn start coming either (the lobby screen stayed over the game)
+	comingBack = false;
 	const bool cameBack = DmbRejoin::returning();
 	DmbRejoin::returning() = false;
 	if(ENGINE && (settings["session"]["spectate"].Bool() || cameBack) && adventureInt && ENGINE->windows().findWindows<AdventureMapInterface>().empty())
@@ -1054,6 +1078,8 @@ void CServerHandler::endGameplay()
 	// DMB (S254): counted first, while this thread has the interface lock: a thread whose wait ended before the termination below (the "quit to
 	// main menu?" box's own Yes frees the dialog wait) gets the lock only after this game is deleted, and must see it ended (leaveIfGameEnded)
 	++gamesEnded;
+	if(!endedByLostConnection)
+		DmbRejoin::askNoMore();
 	client->endNetwork();
 	client->finishGameplay();
 
@@ -1353,6 +1379,16 @@ void CServerHandler::debugStartTest(std::string filename, bool save)
 			}
 			break;
 		}
+		catch(const std::exception & e)
+		{
+			// DMB (S764): stock tries again for ever without a word; a map that asks for a mod part that is off looked like a program that stands still
+			if(settings["session"]["headless"].Bool())
+			{
+				const auto * mods = dynamic_cast<const ModIncompatibility *>(&e);
+				logGlobal->error("The test map cannot start: %s. The run ends.", mods ? mods->getFullErrorMsg() : std::string(e.what()));
+				std::exit(3);
+			}
+		}
 		catch(...)
 		{
 
@@ -1385,9 +1421,12 @@ public:
 	}
 };
 
-void CServerHandler::onPacketReceived(const std::shared_ptr<INetworkConnection> &, const std::vector<std::byte> & message)
+void CServerHandler::onPacketReceived(const std::shared_ptr<INetworkConnection> & connection, const std::vector<std::byte> & message)
 {
 	auto interfaceLock = lockInterfaceIfPresent();
+
+	if(connection != networkConnection)
+		return; // DMB (S764J): what was still on its way on a connection this client has left (as in onDisconnected)
 
 	if(getState() == EClientState::DISCONNECTING)
 		return;
@@ -1588,8 +1627,10 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 	const ui16 comeBackPort = serverPort;
 	if(client)
 	{
-		comeBack = ENGINE && !isHost() && !isServerLocal() && serverMode != EServerMode::LOBBY_GUEST && !DmbRejoin::secret().empty();
+		comeBack = ENGINE && !isHost() && isDirectGuest() && DmbRejoin::hasSecretOf(serverHostname, serverPort);
+		endedByLostConnection = true;
 		endGameplay();
+		endedByLostConnection = false;
 		if(ENGINE && !comeBack) // a headless client has no main menu and no windows (DMB, Reviewer pass 49)
 		{
 			GAME->mainmenu()->menu->switchToTab("main");
@@ -1601,6 +1642,13 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 		LobbyClientDisconnected lcd;
 		lcd.clientId = logicConnection->connectionID;
 		applyPackOnLobbyScreen(lcd);
+		// DMB (S012): the player was back in the main menu without a word
+		if(comingBack && ENGINE)
+		{
+			DmbRejoin::askNoMore();
+			showServerError(LIBRARY->generaltexth->translate("vcmi.dmb.reconnect.closed"));
+		}
+		comingBack = false;
 	}
 
 	networkConnection.reset();
@@ -1613,8 +1661,32 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 		GAME->mainmenu()->menu->switchToTab("main");
 		CInfoWindow::showYesNoDialog(LIBRARY->generaltexth->translate("vcmi.dmb.reconnect.ask"), {},
 			[this, comeBackAddress, comeBackPort]() { beginAutoRejoin(comeBackAddress, comeBackPort); },
-			[]() { logNetwork->info("Reconnect: the player chose not to come back now"); });
+			[]()
+			{
+				logNetwork->info("Reconnect: the player chose not to come back now");
+				DmbRejoin::askNoMore();
+			});
 	}
+}
+
+bool CServerHandler::isDirectGuest() const
+{
+	return !isServerLocal() && serverMode != EServerMode::LOBBY_GUEST;
+}
+
+void CServerHandler::offerKeptSeat()
+{
+	const auto kept = DmbRejoin::keptSeat();
+	if(kept.secret.empty() || !kept.ask)
+		return;
+	logNetwork->info("Reconnect: the program ended while this player was in a game: the player is asked (Q1225B)");
+	CInfoWindow::showYesNoDialog(LIBRARY->generaltexth->translate("vcmi.dmb.reconnect.askStart"), {},
+		[this, kept]() { beginAutoRejoin(kept.address, kept.port); },
+		[]()
+		{
+			logNetwork->info("Reconnect: the player chose not to come back now");
+			DmbRejoin::askNoMore();
+		});
 }
 
 void CServerHandler::beginAutoRejoin(const std::string & addr, ui16 port)
@@ -1695,7 +1767,8 @@ void CServerHandler::sendLobbyPack(const CPackForLobby & pack) const
 	if(getState() == EClientState::STARTING)
 		return;
 
-	if(!logicConnection)
+	const auto connection = connectionToSendOn(); // lives until the pack is sent, whatever closes meanwhile (S764)
+	if(!connection)
 	{
 		logNetwork->warn("A lobby pack was not sent: the connection to the server is not established yet");
 		return;
@@ -1704,7 +1777,7 @@ void CServerHandler::sendLobbyPack(const CPackForLobby & pack) const
 	// DMB: a connection lost a moment ago (the host went away) throws on a send; a button pressed in that moment must not crash the game (Meg's crash, October 24th)
 	try
 	{
-		logicConnection->sendPack(pack);
+		connection->sendPack(pack);
 	}
 	catch(const std::exception & e)
 	{
@@ -1715,6 +1788,18 @@ void CServerHandler::sendLobbyPack(const CPackForLobby & pack) const
 bool CServerHandler::inLobbyRoom() const
 {
 	return serverMode == EServerMode::LOBBY_HOST || serverMode == EServerMode::LOBBY_GUEST;
+}
+
+void CServerHandler::setLogicConnection(std::shared_ptr<GameConnection> connection)
+{
+	std::scoped_lock lock(logicConnectionMutex);
+	logicConnection.swap(connection); // the old one goes after the lock, and only when nobody sends on it any more
+}
+
+std::shared_ptr<GameConnection> CServerHandler::connectionToSendOn() const
+{
+	std::scoped_lock lock(logicConnectionMutex);
+	return logicConnection;
 }
 
 bool CServerHandler::inGame() const
@@ -1728,14 +1813,15 @@ void CServerHandler::sendGamePack(const CPackForServer & pack) const
 		networkLagCompensator->tryPredictReply(pack);
 
 	// DMB: as sendLobbyPack, a request made in the moment the connection is lost is logged, not thrown into the game (Meg's crash, October 24th)
-	if(!logicConnection)
+	const auto connection = connectionToSendOn(); // lives until the pack is sent, whatever closes meanwhile (S764)
+	if(!connection)
 	{
 		logNetwork->warn("A game pack (%s) was not sent: there is no connection to the server", typeid(pack).name());
 		return;
 	}
 	try
 	{
-		logicConnection->sendPack(pack);
+		connection->sendPack(pack);
 	}
 	catch(const std::exception & e)
 	{

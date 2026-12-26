@@ -37,6 +37,7 @@
 #include "media/CMusicHandler.h"
 #include "media/IVideoPlayer.h"
 #include "windows/GUIClasses.h"
+#include "windows/HostControlsWindow.h"
 #include "windows/InfoWindows.h"
 
 #include "../lib/CConfigHandler.h"
@@ -115,6 +116,13 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientCon
 			ENGINE->windows().createAndPushWindow<CLobbyScreen>(handler.screenType, hideScreen);
 		}
 		handler.setState(EClientState::LOBBY);
+		if(pack.clientId != pack.hostClientId)
+		{
+			// DMB (S764M): the host's side compares the mods' files and names those of the same version that are not the same
+			ModFilesOfPlayer files;
+			files.mods = ModFiles::activeMods();
+			handler.sendLobbyPack(files);
+		}
 	}
 }
 
@@ -206,6 +214,9 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyPrepareStartGame(LobbyPrepareS
 
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyStartGame(LobbyStartGame & pack)
 {
+	// DMB (S009): a watcher who took a seat is sent the running game again, with the seat; the game on its screen ends first, as for a restart
+	if(handler.client)
+		handler.restartGameplay();
 	handler.setState(EClientState::STARTING);
 	if(handler.si->mode != EStartMode::LOAD_GAME)
 	{
@@ -276,7 +287,10 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitRejoinOffer(RejoinOffer & pack)
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & pack)
 {
 	pack.hostChanged = pack.state.hostClientId != handler.hostClientId;
+	const LobbyState before = handler;
 	static_cast<LobbyState &>(handler) = pack.state;
+	if(!handler.client) // in a game a seat is left for other reasons
+		handler.noteWatching(before); // DMB (Q1225A)
 	DmbSeatColours::update(handler.si.get()); // DMB (S424): the lobby's rows, flags and seat windows in each seat's picked colour
 	// DMB (S170): a watching host whose game is over waits for the other PCs to leave (NetPacksClient's visitPlayerEndsGame); the server says so here when one goes
 	if(handler.client && handler.client->watchEndStatistic && !handler.otherClientConnected() && ENGINE)
@@ -291,8 +305,14 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState &
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & pack)
 {
 	if(!lobby) //stub: ignore message for game mode
+	{
+		// DMB (S009): the host's page shows who plays and who watches now
+		if(handler.client && ENGINE)
+			for(const auto & page : ENGINE->windows().findWindows<HostControlsWindow>())
+				page->refresh();
 		return;
-		
+	}
+
 	if(!lobby->bonusSel && handler.si->campState && handler.getState() == EClientState::LOBBY_CAMPAIGN)
 	{
 		auto bonusSel = std::make_shared<CBonusSelection>();
@@ -329,10 +349,13 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyShowMessage(LobbyShowMessage & 
 		// DMB: a player coming back to a running game is told by the server why it cannot yet (its seat is in a battle); the lobby screen is not open then
 		if(handler.getState() == EClientState::CONNECTING)
 			handler.showServerError(pack.message.toString());
+		// DMB (S009): the host and a watcher are told in the running game too (a seat that cannot be given, a watcher who said no)
+		else if(handler.getState() == EClientState::GAMEPLAY && ENGINE)
+			CInfoWindow::showInfoDialog(pack.message.toString(), {});
 		return;
 	}
-	
-	lobby->buttonStart->block(false);
+
+	lobby->buttonStart->block(handler.isGuest()); // DMB (S764M): a guest can get a message too, and "Begin" is the host's
 	handler.showServerError(pack.message.toString());
 }
 

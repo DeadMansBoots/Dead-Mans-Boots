@@ -29,6 +29,7 @@ class CMessage
 
 public:
 	/// Draw border on exiting surface
+	/// playerColor: the seat the window belongs to; PlayerColor::SPECTATOR for a window of no seat (DMB: the menu color)
 	static void drawBorder(PlayerColor playerColor, Canvas & to, int w, int h, int x, int y);
 
 	static void drawIWindow(CInfoWindow * ret, std::string text, PlayerColor player);

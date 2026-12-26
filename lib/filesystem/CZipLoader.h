@@ -72,6 +72,8 @@ public:
 	~ZipArchive();
 
 	std::vector<std::string> listFiles();
+	/// DMB (S764M): each file with the CRC-32 the archive's table names for it; nothing is unpacked. Throws when the table cannot be read to its end
+	std::vector<std::pair<std::string, ui32>> listChecksums();
 	bool extract(const boost::filesystem::path & where, const std::vector<std::string> & what);
 	bool extract(const boost::filesystem::path & where, const std::string & what);
 };

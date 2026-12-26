@@ -146,6 +146,10 @@ private:
 	/// DMB: the main menu's background (general.mainMenuBackground, K, October 1st): random, as the mods set it, or one
 	/// release's own picture from the player's game files; the dropdown below the look's slots
 	QComboBox * menuBackgroundCombo = nullptr;
+	/// S735: the game's two colors
+	QComboBox * menuColourCombo = nullptr;
+	QComboBox * metalColourCombo = nullptr;
+	void fillGameColours();
 	void fillMenuBackgrounds();
 	/// DMB: the loading screen (general.loadingScreen): random, the game's own, or one picture of the LoadingScreens folder
 	QComboBox * loadingScreenCombo = nullptr;

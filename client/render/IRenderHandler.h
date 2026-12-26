@@ -57,4 +57,6 @@ public:
 	virtual std::shared_ptr<AssetGenerator> getAssetGenerator() = 0;
 
 	virtual void updateGeneratedAssets() = 0;
+	/// DMB (S379): makes the generated art again, after the menu colour changed (the launcher's preview pictures; a player's own change shows at the next start)
+	virtual void remakeGeneratedAssets() = 0;
 };

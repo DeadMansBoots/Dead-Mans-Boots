@@ -415,6 +415,7 @@ void ApplyOnServerNetPackVisitor::visitLobbySetDifficulty(LobbySetDifficulty & p
 void ApplyOnServerNetPackVisitor::visitLobbyForceSetPlayer(LobbyForceSetPlayer & pack)
 {
 	srv.si->playerInfos[pack.targetPlayerColor].connectedPlayerIDs.insert(pack.targetConnectedPlayer);
+	srv.watching.erase(pack.targetConnectedPlayer);
 	result = true;
 }
 

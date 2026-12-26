@@ -982,6 +982,7 @@ void CSimpleJoinScreen::leaveScreen()
 {
 	textTitle->setText(LIBRARY->generaltexth->translate("vcmi.mainMenu.serverClosing"));
 	GAME->server().setState(EClientState::CONNECTION_CANCELLED);
+	GAME->server().closeWaitingConnection(); // DMB (S764J): a yes of the host must not bring in a player who has given up
 	close();
 }
 

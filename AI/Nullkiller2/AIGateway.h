@@ -159,6 +159,8 @@ public:
 
 	void buildArmyIn(const CGTownInstance * t);
 	void endTurn();
+	/// DMB (S757N): the turn ended with an error nobody expected; it is still given back, so that the others do not wait for this player for ever
+	void endFailedTurn();
 
 	// TODO: all the routines like recruiting hero or building army should be removed from here and extracted to elementar goals or whatever
 	void recruitCreatures(const CGDwelling * d, const CArmedInstance * recruiter);

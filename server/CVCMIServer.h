@@ -24,6 +24,7 @@ struct CPackForLobby;
 struct LobbyGuiAction;
 struct LobbyClientConnected;
 struct JoinRequestAnswer;
+struct ModFilesOfPlayer;
 struct SeatDroppedAnswer;
 struct ObserverControl;
 struct AssignSeat;
@@ -114,6 +115,10 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	std::optional<bool> joinPolicy;
 	std::optional<bool> rejoinPolicy;
 	void answerJoin(const std::shared_ptr<GameConnection> & host, const JoinRequestAnswer & answer);
+	/// S764M: a player has mods of the same version as the host's with other rule files: the player and the host are told which, once for each player and game
+	void compareModFiles(const std::shared_ptr<GameConnection> & player, const ModFilesOfPlayer & theirs);
+	/// the players (GameConnection::uuid) whose mods were compared, or who came back to their seat and heard it before
+	std::set<std::string> modFilesCompared;
 	/// S611: seats whose player dropped and that wait for the host's choice or for the player (the name the player had)
 	std::map<PlayerColor, std::string> droppedSeats;
 	void answerSeatDropped(const std::shared_ptr<GameConnection> & host, const SeatDroppedAnswer & answer);
@@ -121,17 +126,39 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// soon as the battle and what it asks are over; it is never given a turn. Looked at with the timers, and when a player drops or a battle ends
 	std::set<PlayerColor> battleStandIns;
 	void updateBattleStandIns(bool justDropped = false);
-	/// S704: an observer's pause, step or speed, or a new bar asking what they are (DmbObserverPause::mayControlTime says who may change them); then every connection is told the state
+	/// S704: an observer's pause, step or speed, or a new bar asking what they are (DmbObserverPause::mayPause and maySetSpeed say who may change them); then every connection is told the state
 	void applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control);
 	void computerTakesSeat(const PlayerColor & seat);
+	/// S751: nobody plays the seat from now on (Host Controls, or the question about a player who dropped); a computer that played it lets go
+	void makeSeatInactive(const std::shared_ptr<GameConnection> & host, const PlayerColor & seat);
+	/// S751: the seat is played again, by a computer or a person: its mark goes, and a game that stood still goes on
+	void wakeSeat(const PlayerColor & seat);
+	/// S751: an inactive seat owes nobody an answer and holds no turn: open questions are answered with the first choice, and a turn it is in ends. A battle
+	/// goes to the host's stand-in first (updateBattleStandIns). Looked at with the timers
+	void settleInactiveSeats();
 public:
 	/// S611: the host's !waiting: the question about every seat that waits is asked again
 	void askAboutDroppedSeats() override;
 	void tellHost(const MetaString & text) override;
+	void nobodyIsLeftToPlay() override;
 private:
 	void assignSeat(const std::shared_ptr<GameConnection> & host, const AssignSeat & assign);
+	/// S009: seats the host gave to watching clients that have not answered yet
+	std::map<GameConnectionID, PlayerColor> seatOffers;
+	void answerSeatOffer(const std::shared_ptr<GameConnection> & watcher, const PlayerColor & seat, bool accept);
+	/// a computer plays the seat, it is still in the game, and no battle is going on: a person can take it
+	bool seatCanBeTaken(const PlayerColor & seat) const;
+	/// the seat is `person`'s from now on; the host's AI that played it lets go
+	void personTakesSeat(const PlayerColor & seat, PlayerConnectionID person);
+	/// the running game sent to one connection: the lobby state as a loaded game, then the game state
+	void sendRunningGame(const std::shared_ptr<GameConnection> & connection);
+	void tellOne(const std::shared_ptr<GameConnection> & connection, const MetaString & text);
 	std::map<GameConnectionID, std::string> connectionSecrets;
 	std::map<std::string, std::vector<PlayerColor>> rejoinSeats;
+	/// DMB (Q1225B): whom each kept seat waits for, by the name on it
+	std::map<std::string, std::map<PlayerColor, std::string>> rejoinSeatNames;
+	/// DMB (Q1225B): a new game begins: a seat stays kept only when it waits in this game for the same player
+	void forgetSeatsOfOtherGames();
 	std::vector<PendingRejoin> pendingRejoin;
 	void purgePendingRejoin();
 	bool rejoinOpen() const;
@@ -200,7 +227,7 @@ public:
 	void nameComputerSeats();
 	void prepareToRestart();
 	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
-	StartInfo startInfoForRestart(const StartInfo & atStart) const;
+	StartInfo startInfoForRestart(const StartInfo & atStart);
 	/// DMB (S611): asks the host about each seat of the game that just started whose player is gone (a restart after a drop), as after the drop itself
 	void askAboutSeatsWithoutPlayer();
 	void startGameImmediately();

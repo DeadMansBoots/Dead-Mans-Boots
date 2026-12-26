@@ -138,8 +138,12 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 
 	/// DMB (automatic reconnect): a guest that lost its connection to a running game keeps trying to come back until this time (every 5 seconds); false when it is not trying
 	bool autoRejoin = false;
+	/// DMB (S012): the player chose to come back and the server was reached; until the game is here, the end of this connection means it did not work
+	bool comingBack = false;
 	std::chrono::steady_clock::time_point autoRejoinDeadline;
 	void beginAutoRejoin(const std::string & addr, ui16 port);
+	/// DMB (Q1225B): the game that is being ended was not left by the player: the connection was lost
+	bool endedByLostConnection = false;
 	std::string serverHostname;
 	ui16 serverPort;
 
@@ -148,6 +152,11 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 public:
 	/// High-level connection overlay that is capable of (de)serializing network data
 	std::shared_ptr<GameConnection> logicConnection;
+	/// DMB (S764): set through here only. A computer player's own thread sends its requests (sendGamePack) while the player closes the game or the connection is lost:
+	/// what it sends on must live until it is done, and taking it and letting it go need one lock
+	void setLogicConnection(std::shared_ptr<GameConnection> connection);
+	std::shared_ptr<GameConnection> connectionToSendOn() const;
+	mutable std::mutex logicConnectionMutex;
 
 	////////////////////
 	// FIXME: Bunch of crutches to glue it all together
@@ -201,6 +210,12 @@ public:
 	bool inGame() const;
 
 	const std::string & getCurrentHostname() const;
+	/// DMB (Q1225B): whether this client reached its server by an address the player can use again (a guest of a direct connection)
+	bool isDirectGuest() const;
+	/// DMB (S764J): ends the connection of a player who was still waiting to be let in (the host has not answered) and gives up or tries again
+	void closeWaitingConnection();
+	/// DMB (Q1225B): asked once when the program starts: a game this player was in when the program ended
+	void offerKeptSeat();
 	const std::string & getLocalHostname() const;
 	const std::string & getRemoteHostname() const;
 

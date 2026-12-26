@@ -94,7 +94,11 @@ void ExchangeSwapTownHeroes::accept(AIGateway * aiGw)
 		{
 			while (upperArmy->stacksCount() != 0)
 			{
+				const auto stacks = upperArmy->stacksCount();
 				aiGw->cc->dismissCreature(upperArmy, upperArmy->Slots().begin()->first);
+				// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): the same would be asked for again without end
+				if(upperArmy->stacksCount() == stacks)
+					break;
 			}
 		}
 	}

@@ -84,7 +84,9 @@ public:
 	void waitWhileContains(const T & item)
 	{
 		TLock lock(mx);
-		cond.wait(lock, [this, &item](){ return !vstd::contains(items, item);});
+		// DMB (S764, H1): a computer player's request sent just after requestTermination() is put on the emptied list and nobody answers it: without a look at
+		// isTerminating it waited for ever, and closing the game waited for that computer player
+		cond.wait(lock, [this, &item](){ return isTerminating || !vstd::contains(items, item);});
 
 		if (isTerminating)
 			throw TerminationRequestedException();
@@ -189,6 +191,7 @@ public:
 	void releaseAI(PlayerColor color);
 	/// DMB hot join: the seats this client plays with an AI (the host's), which the host may give to a newcomer
 	std::vector<PlayerColor> aiSeats();
+	std::map<PlayerColor, std::string> seatsWaiting; // S611, S009: on the host, the seats that wait for a player who dropped, and that player's name
 	/// DMB (S611, S170): an AI here plays this seat, or fights its battle, for a player of another PC who left: its victory or defeat is not this PC's player's
 	bool playsForSomebodyWhoLeft(PlayerColor color) const { return seatsOfPlayersWhoLeft.count(color) != 0; }
 	std::set<PlayerColor> seatsOfPlayersWhoLeft; // from takeOverByAI until releaseAI

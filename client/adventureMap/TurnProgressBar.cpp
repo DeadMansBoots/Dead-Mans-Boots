@@ -24,6 +24,8 @@
 
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/DmbSeatColours.h"
+#include "../../lib/GameLibrary.h"
+#include "../../lib/texts/CGeneralTextHandler.h"
 #include "../../lib/CPlayerState.h"
 #include "../../lib/StartInfo.h"
 #include "../../lib/callback/CCallback.h"
@@ -60,6 +62,8 @@ const int NAME_TIME_GAP = 6;
 // S572 (K, November 27th: "but make the timer font the same height as the \"Player\" font"): the name and the time on that line in one font, the bars' small label font
 const EFonts LINE_FONT = LABEL_FONT;
 }
+
+bool TurnProgressBar::takingBack = false;
 
 TurnProgressBar::TurnProgressBar(const Point & position, PlayerColor player)
 	: CIntObject(TIME)
@@ -129,18 +133,25 @@ Point TurnProgressBar::frameOffset() const
 	return frame.topLeft();
 }
 
-void TurnProgressBar::readName()
+bool TurnProgressBar::readName()
 {
+	const std::string before = playerName;
 	// the name the lobby shows for this player; the colour's name when the lobby has none
-	playerName = player.toString();
+	playerName = DmbSeatColours::name(player);
 	if(GAME->interface() && GAME->interface()->cb)
 	{
 		const auto & infos = GAME->interface()->cb->getStartInfo()->playerInfos;
 		const auto found = infos.find(player);
 		if(found != infos.end() && !found->second.name.empty())
 			playerName = found->second.name;
+		inactive = found != infos.end() && found->second.inactive; // S751
+		if(inactive)
+			playerName += " (" + LIBRARY->generaltexth->translate("vcmi.dmb.inactiveSeat.bar") + ")";
 	}
+	if(playerName == before)
+		return false;
 	fitName();
+	return true;
 }
 
 void TurnProgressBar::fitName()
@@ -234,7 +245,10 @@ void TurnProgressBar::update()
 			std::vector<TurnProgressMath::HeroNow> now;
 			for(const CGHeroInstance * hero : state->getHeroes())
 				now.push_back({hero->id.getNum(), hero->movementPointsRemaining(), true});
-			TurnProgressMath::addGains(heroes, now);
+			if(takingBack) // S757T
+				TurnProgressMath::takeBack(heroes, now);
+			else
+				TurnProgressMath::addGains(heroes, now);
 			for(const CGHeroInstance * hero : state->getHeroes())
 				if(std::none_of(heroes.begin(), heroes.end(), [hero](const TurnProgressMath::HeroStart & start) { return start.id == hero->id.getNum(); }))
 					heroes.push_back({hero->id.getNum(), hero->movementPointsRemaining()});
@@ -650,7 +664,7 @@ void TurnProgressBar::drawBar(Canvas & to)
 		{
 			// centred over the frame, or from pos's left edge when wider (fitName)
 			const int nameWidth = static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(playerName)) + 2;
-			drawOutlined(to, nameText, playerName, Point(std::max(outer.x + outer.w / 2, pos.x + 1 + nameWidth / 2), outer.y - NAME_ABOVE), LABEL_FONT, Colors::WHITE);
+			drawOutlined(to, nameText, playerName, Point(std::max(outer.x + outer.w / 2, pos.x + 1 + nameWidth / 2), outer.y - NAME_ABOVE), LABEL_FONT, inactive ? ColorRGBA(150, 150, 150, 255) : Colors::WHITE);
 		}
 		// S554: the seat's turn time, its left edge TIME_GAP past the right end piece, centred on the frame's height. S556 (K, November 27th: "The top picture
 		// looks correct, only we want the time remaining text in each player's color"): in the seat's own colour, the one the stock timer box gives it
@@ -799,6 +813,7 @@ TurnProgressBars::TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const
 	, mapArea(mapArea)
 	, humans(humans)
 {
+	TurnProgressBar::takingBack = false; // S757T: a game that ended in the middle of it leaves nothing behind
 	recActions &= ~DEACTIVATE;
 	folded = settings["adventure"]["turnBarFolded"].Bool();
 	{
@@ -878,6 +893,10 @@ void TurnProgressBars::refresh(bool force)
 {
 	const auto wanted = members();
 	bool changed = force || wanted.size() != bars.size();
+	// S009: a seat can change hands in a running game (the computer takes it over, a watcher is given it)
+	for(const auto & bar : bars)
+		if(bar->readName())
+			changed = true;
 	for(size_t i = 0; !changed && i < wanted.size(); ++i)
 		changed = bars[i]->getPlayer() != wanted[i];
 	if(!changed)
@@ -1007,6 +1026,11 @@ Point TurnProgressBars::stockCorner() const
 	return Point(24 + std::max(0, covered.x - mapArea.x), 24 + std::max(0, covered.y - mapArea.y));
 }
 
+int TurnProgressBars::columnWidth()
+{
+	return 24 + TurnBarFoldButton::SIZE + 4 + END_PIECE + FRAME_SIZE.x + END_PIECE;
+}
+
 void TurnProgressBars::setCoveredArea(std::function<Rect()> area)
 {
 	coveredArea = std::move(area);
@@ -1084,7 +1108,7 @@ EnemyTimersBox::EnemyTimersBox()
 
 std::string EnemyTimersBox::nameOf(PlayerColor seat)
 {
-	std::string name = seat.toString();
+	std::string name = DmbSeatColours::name(seat);
 	const auto & infos = GAME->interface()->cb->getStartInfo()->playerInfos;
 	if(infos.count(seat) && !infos.at(seat).name.empty())
 		name = infos.at(seat).name;

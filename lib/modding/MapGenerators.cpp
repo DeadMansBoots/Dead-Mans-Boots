@@ -449,6 +449,36 @@ std::optional<int> MapGenerators::forgetOldDefaults(JsonNode & store, const Json
 	return erased;
 }
 
+bool MapGenerators::settleWaterTemplate(JsonNode & store, const JsonNode & layoutDefaults)
+{
+	constexpr int CONTENT_NONE = 0;
+	constexpr int CONTENT_NORMAL = 1;
+	constexpr int CONTENT_TEMPLATE = 3;
+	constexpr int SHAPE_TEMPLATE = 8;
+
+	const JsonNode & rest = layoutDefaults["params"]["waterContent"];
+	const JsonNode & stored = store;
+	if(!rest.isNumber() || rest.Integer() != CONTENT_TEMPLATE || stored["waterTemplate"].isNumber())
+		return false;
+
+	const JsonNode & params = stored["params"];
+	const double amount = params["waterCoverage"].isNumber() ? params["waterCoverage"].Float() : -1; // below 0: the bar's own Template notch
+	const bool layoutUntouched = params["waterShape"].isNumber() && static_cast<int>(params["waterShape"].Float()) == SHAPE_TEMPLATE;
+	int content = -1;
+	if(!params["waterContent"].isNumber())
+		content = amount > 0 ? CONTENT_NORMAL : amount == 0 ? CONTENT_NONE : CONTENT_TEMPLATE;
+	else if(static_cast<int>(params["waterContent"].Float()) == CONTENT_NONE && layoutUntouched && amount <= 0)
+		content = CONTENT_TEMPLATE;
+
+	store["waterTemplate"].Integer() = 1;
+	if(content < 0)
+		return false;
+	store["params"]["waterContent"].Integer() = content;
+	if(content == CONTENT_TEMPLATE)
+		store["params"].Struct().erase("waterCoverage"); // the 0 beside an old None is no order either
+	return true;
+}
+
 boost::filesystem::path MapGenerators::generateForGame(const CMapGenOptions & options, const StartInfo & start, int seed, Load::Progress * progress)
 {
 	std::optional<MapGeneratorInfo> generator;

@@ -12,6 +12,7 @@
 
 #include "AddonCode.h"
 #include "CModVersion.h"
+#include "ModFiles.h"
 #include "ModVerificationInfo.h"
 
 #include "../json/JsonNode.h"
@@ -295,6 +296,21 @@ bool ModDescription::affectsGameplay() const
 	return false;
 }
 
+bool ModDescription::hasOtherFiles() const
+{
+	if(otherFiles)
+		return *otherFiles;
+	otherFiles = false;
+	const JsonNode & listed = getRepositoryValue("rulesNumber");
+	if(!listed.isString() || !isInstalled() || identifier.find('.') != std::string::npos
+		|| CModVersion::fromString(getLocalValue("version").String()) != CModVersion::fromString(getRepositoryValue("version").String()))
+		return false;
+	const auto folder = AddonCode::modFolder(identifier);
+	const auto number = folder ? ModFiles::rulesNumber(*folder) : std::nullopt;
+	otherFiles = number && boost::str(boost::format("%08x") % *number) != listed.String(); // a copy whose files cannot be read is left alone
+	return *otherFiles;
+}
+
 bool ModDescription::isUpdateAvailable() const
 {
 	if (getRepositoryValue("version").isNull())
@@ -313,6 +329,10 @@ bool ModDescription::isUpdateAvailable() const
 	// DMB (S084): an installed copy this engine cannot run (a newer mod than the engine, or an engine older than the mod) is offered the repository's version when that one can run
 	if(localVersion != repositoryVersion && !isCompatible() && isRepositoryCompatible())
 		return true;
+
+	// DMB (S764M, S086): the mod's files were changed and the version number was not: the vetted copy is offered as an update is
+	if(hasOtherFiles())
+		return isRepositoryCompatible();
 
 	return false;
 }

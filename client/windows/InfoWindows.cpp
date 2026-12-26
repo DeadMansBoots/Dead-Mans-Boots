@@ -141,7 +141,7 @@ CInfoWindow::CInfoWindow()
 
 bool CInfoWindow::awaitsAnswer() const
 {
-	return ID != QueryID::NONE;
+	return ID != QueryID::NONE || lastingQuestion;
 }
 
 void CInfoWindow::close()
@@ -172,7 +172,7 @@ void CInfoWindow::afterClosing()
 void CInfoWindow::showAll(Canvas & to)
 {
 	CIntObject::showAll(to);
-	CMessage::drawBorder(GAME->interface() ? GAME->interface()->playerID : menuColour(), to, pos.w+28, pos.h+29, pos.x-14, pos.y-15);
+	CMessage::drawBorder(GAME->interface() ? GAME->interface()->playerID : PlayerColor::SPECTATOR, to, pos.w+28, pos.h+29, pos.x-14, pos.y-15);
 }
 
 CInfoWindow::~CInfoWindow() = default;
@@ -195,6 +195,13 @@ void CInfoWindow::showYesNoDialog(const std::string & text, const TCompsInfo & c
 	temp->ID = askID;
 
 	ENGINE->windows().pushWindow(temp);
+}
+
+void CInfoWindow::showLastingQuestion(const std::string & text, const CFunctionList<void()> & onYes, const CFunctionList<void()> & onNo)
+{
+	showYesNoDialog(text, {}, onYes, onNo);
+	if(const auto window = ENGINE->windows().topWindow<CInfoWindow>())
+		window->lastingQuestion = true;
 }
 
 std::shared_ptr<CInfoWindow> CInfoWindow::create(const std::string & text, PlayerColor playerID, const TCompsInfo & components)

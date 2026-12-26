@@ -49,6 +49,7 @@ class RenderHandler final : public IRenderHandler
 	std::shared_ptr<ScalableImageShared> loadImageImpl(const ImageLocator & config);
 
 	std::shared_ptr<ISharedImage> loadImageFromFileUncached(const ImageLocator & locator);
+	std::shared_ptr<ISharedImage> loadImageAsItIs(const ImageLocator & locator);
 
 	ImageLocator getLocatorForAnimationFrame(const AnimationPath & path, int frame, int group, int scaling, EImageBlitMode mode);
 
@@ -78,4 +79,5 @@ public:
 
 	std::shared_ptr<AssetGenerator> getAssetGenerator() override;
 	void updateGeneratedAssets() override;
+	void remakeGeneratedAssets() override;
 };

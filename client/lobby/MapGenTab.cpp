@@ -29,6 +29,7 @@
 #include "../widgets/Buttons.h"
 #include "../widgets/CTextInput.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
+#include "../widgets/HoverTip.h"
 #include "../widgets/Images.h"
 #include "../widgets/MiscWidgets.h"
 #include "../widgets/ObjectLists.h"
@@ -98,150 +99,6 @@ public:
 };
 }
 
-namespace
-{
-/// DMB: the lobby has no status bar, so the hover text that every button and hover area writes to it showed
-/// nowhere, and the tab's settings had only their right-click popups (K, October 1st: "the mapgen tooltips"). This is
-/// the tab's own status bar: a box beside the pointer with the control's name and, where the tab knows one, what it
-/// does. Like CGStatusBar it is the engine's status bar while it is active, which is while the tab is shown.
-class HoverTip : public CIntObject, public IStatusBar, public std::enable_shared_from_this<HoverTip>
-{
-	static constexpr int WRAP_WIDTH = 300;
-	/// K, October 1st: "the tooltip should only show up after a second, if the mouse doesn't move after it stops on a
-	/// button/text/bar". Any movement hides the box and starts the wait again, so it is never drawn while the pointer moves.
-	static constexpr std::chrono::milliseconds STILL_FOR{1000};
-
-	std::string title;
-	std::string body;
-	std::function<std::string(const std::string &)> bodyOf;
-	Point lastCursor{-1, -1};
-	std::chrono::steady_clock::time_point movedAt = std::chrono::steady_clock::now();
-	bool shown = false;
-
-	/// The box is wanted (a control is named and the pointer has rested a second) or not; leaving the wanted state clears
-	/// the box's place on the screen once.
-	void settle()
-	{
-		const Point cursor = ENGINE->getCursorPosition();
-		const auto now = std::chrono::steady_clock::now();
-		if(!(cursor == lastCursor))
-		{
-			lastCursor = cursor;
-			movedAt = now;
-			hideBox();
-		}
-		else if(!shown && !title.empty() && now - movedAt >= STILL_FOR)
-		{
-			shown = true;
-		}
-	}
-
-	void hideBox()
-	{
-		if(!shown)
-			return;
-		shown = false;
-		redraw();
-	}
-
-public:
-	HoverTip(const Rect & area, std::function<std::string(const std::string &)> lookup)
-		: CIntObject(0, area.topLeft())
-		, bodyOf(std::move(lookup))
-	{
-		pos = area;
-		setRedrawParent(true);
-	}
-
-	void write(const std::string & text) override
-	{
-		logGlobal->debug("Hover box: '%s'", text);
-		if(text == title)
-			return;
-		title = text;
-		body = title.empty() ? std::string() : bodyOf(title);
-		// the wait is on the pointer being still, not on the text: a control that names itself again under a still
-		// pointer is shown as soon as the second is up
-		shown = false;
-		redraw();
-	}
-
-	void clear() override
-	{
-		write({});
-	}
-
-	void clearIfMatching(const std::string & testedText) override
-	{
-		if(title == testedText)
-			clear();
-	}
-
-	void setEnteringMode(bool on) override {}
-	void setEnteredText(const std::string & text) override {}
-
-	void activate() override
-	{
-		logGlobal->debug("Hover box: the tab's status bar");
-		ENGINE->setStatusbar(shared_from_this());
-		CIntObject::activate();
-	}
-
-	void deactivate() override
-	{
-		ENGINE->setStatusbar(nullptr);
-		title.clear();
-		body.clear();
-		shown = false;
-		CIntObject::deactivate();
-	}
-
-	/// every frame, after the labels: a CLabel redraws itself each frame, which would paint its text over a box drawn once
-	void show(Canvas & to) override
-	{
-		settle();
-		showAll(to);
-	}
-
-	void showAll(Canvas & to) override
-	{
-		if(title.empty() || !shown)
-			return;
-		const auto font = ENGINE->renderHandler().loadFont(FONT_SMALL);
-		std::vector<std::string> lines;
-		if(!body.empty())
-			lines = CMessage::breakText(body, WRAP_WIDTH, FONT_SMALL);
-		const int lineHeight = static_cast<int>(font->getLineHeight());
-		int width = static_cast<int>(font->getStringWidth(title));
-		for(const auto & line : lines)
-			width = std::max(width, static_cast<int>(font->getStringWidth(line)));
-		const int height = lineHeight * (1 + static_cast<int>(lines.size())) + (lines.empty() ? 0 : 4);
-		const Point pad(7, 5);
-		Rect box(0, 0, width + 2 * pad.x, height + 2 * pad.y);
-
-		// beside the pointer, below it, and inside the lobby window (the tab's own rectangle is empty: its parts
-		// are placed in the window's coordinates): above the pointer when there is no room below
-		const Rect window = parent && parent->parent ? parent->parent->pos : Rect(Point(0, 0), ENGINE->screenDimensions());
-		const Point cursor = ENGINE->getCursorPosition();
-		box.x = std::clamp(cursor.x + 14, window.x, std::max(window.x, window.x + window.w - box.w));
-		box.y = cursor.y + 22;
-		if(box.y + box.h > window.y + window.h)
-			box.y = std::max(window.y, cursor.y - box.h - 8);
-
-		to.drawColor(box, ColorRGBA(8, 12, 40, 255));
-		to.drawBorder(box, ColorRGBA(201, 165, 74));
-		Point at(box.x + pad.x, box.y + pad.y);
-		to.drawText(at, FONT_SMALL, Colors::YELLOW, ETextAlignment::TOPLEFT, title);
-		at.y += lineHeight + 4;
-		for(const auto & line : lines)
-		{
-			to.drawText(at, FONT_SMALL, Colors::WHITE, ETextAlignment::TOPLEFT, line);
-			at.y += lineHeight;
-		}
-	}
-};
-}
-
 /// the template a generator picks for itself from those that fit (OmniMapGen reads "random" so)
 static const std::string RANDOM_TEMPLATE = "random";
 
@@ -253,6 +110,8 @@ static const std::string RANDOM_TEMPLATE = "random";
 const int WATER_NONE = 0;
 const int WATER_NORMAL = 1;
 const int WATER_ISLANDS = 2;
+const int WATER_TEMPLATE = 3; // S387: the template's own water, and on Classic the map's draw; the state it rests in
+const int NOT_STORED = -99;
 const int WATER_SHAPE_LAKES = 0;
 const int WATER_SHAPE_ISLANDS = 5;
 const int WATER_SHAPE_RANDOM = 7; // the module's "Random" stop: one of the five land layouts from the seed (S279)
@@ -360,7 +219,7 @@ std::shared_ptr<CSlider> MapGenPage::slider(const std::string & name) const
 static void greyWaterAmountOn(const std::shared_ptr<CSlider> & bar, const std::shared_ptr<CLabel> & value)
 {
 	const JsonNode & params = persistentStorage["mapGen"]["params"];
-	if(!params["waterContent"].isNumber() || static_cast<int>(params["waterContent"].Float()) >= 0)
+	if(!params["waterContent"].isNumber() || static_cast<int>(params["waterContent"].Float()) >= 0) // -1: Random
 		return;
 	if(bar)
 		bar->block(true);
@@ -492,35 +351,54 @@ void MapGenTab::greyMirrorLevels()
 	}
 }
 
-void MapGenTab::greyCustomSize()
+/// the custom size boxes and the size row of one page, by the size stored: greyed on Random; with a standard size picked the boxes read that size (BUG1225S: they
+/// lifted the stored 0 to their least number, so M read 36 x 36); with a custom one the row shows none picked. The page is named and not looked up: while it is
+/// built it is not the tab's current one yet. A box typed in right now is left alone
+template<class Page>
+static void showCustomSizeOn(const Page & page, int size, bool custom)
 {
-	const bool random = mapSetting("size") < 0;
-	const ColorRGBA shown = random ? ColorRGBA(120, 120, 120) : Colors::WHITE;
-	const auto apply = [&shown, random](const std::shared_ptr<CTextInput> & box)
+	const bool random = size < 0;
+	for(const char * name : {"input_map.width", "input_map.height"})
 	{
+		const auto box = page.template find<CTextInput>(name);
 		if(!box)
-			return;
-		box->setColor(shown);
+			continue;
+		if(!custom && !random && size > 0 && !box->hasFocus())
+			box->setText(std::to_string(size));
+		box->setColor(random ? ColorRGBA(120, 120, 120) : Colors::WHITE);
 		// a box typed in a moment ago keeps its typing caret otherwise, in a box that now reads as off
 		if(random && box->hasFocus())
 			box->removeFocus();
-	};
+	}
+	if(custom)
+		if(const auto row = page.template find<CToggleGroup>("group_map.size"))
+			row->clearSelection();
+}
+
+void MapGenTab::greyCustomSize()
+{
+	const bool custom = mapSetting("width") > 0 && mapSetting("height") > 0;
 	if(layoutPages)
 	{
 		if(auto page = layoutPages->shownPage())
-		{
-			apply(page->find<CTextInput>("input_map.width"));
-			apply(page->find<CTextInput>("input_map.height"));
-		}
+			showCustomSizeOn(*page, mapSetting("size"), custom);
 	}
 	else if(pages)
 	{
 		if(auto page = std::dynamic_pointer_cast<MapGenPage>(pages->getItem()))
-		{
-			apply(page->textInput("input_map.width"));
-			apply(page->textInput("input_map.height"));
-		}
+			showCustomSizeOn(*page, mapSetting("size"), custom);
 	}
+}
+
+std::shared_ptr<CTextInput> MapGenTab::sizeBox(const std::string & name) const
+{
+	if(layoutPages)
+	{
+		const auto page = layoutPages->shownPage();
+		return page ? page->find<CTextInput>(name) : nullptr;
+	}
+	const auto page = pages ? std::dynamic_pointer_cast<MapGenPage>(pages->getItem()) : nullptr;
+	return page ? page->textInput(name) : nullptr;
 }
 
 void MapGenTab::askRunAnyway(const MapGeneratorInfo & generator, const std::string & problem, std::function<void()> onRun, std::function<void()> onCancel)
@@ -580,7 +458,6 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	OBJECT_CONSTRUCTION;
 	recActions = 0; // hidden until its lobby button opens it, like the other tabs
 	restoreOwnStateAfterCrash(); // before anything reads the settings
-	forgetOldDefaults();
 	dropUnapprovedTemplate();
 
 	// the mod's own filesystem, so a file of the same name in another mod never stands in
@@ -588,6 +465,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	for(const auto & page : config["pages"].Vector())
 		pageFiles.push_back(page.String());
 	defaults = config["defaults"];
+	forgetOldDefaults(); // before anything shows the settings
 	// K, October 4th: "reset should default all settings to the open template, with the most widest and varying settings we offer":
 	// the module's "reset" block, beside its "defaults"; a module without one resets to its defaults
 	resetValues = config["reset"].isStruct() ? config["reset"] : config["defaults"];
@@ -613,11 +491,26 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	onSettingChanged = [this](const std::string & setting)
 	{
 		if(setting == "persistent:mapGen/map/size")
+		{
 			clearCustomSize(); // a standard size picked after a custom one replaces it
+			for(const char * name : {"input_map.width", "input_map.height"})
+				if(const auto box = sizeBox(name); box && box->hasFocus())
+					box->removeFocus(); // and ends the typing there
+		}
 		if(setting == "persistent:mapGen/map/width" || setting == "persistent:mapGen/map/height")
 		{
 			// a custom size typed (an inline "textInput" bound to these, K's "just a type entry box")
 			// replaces any standard size picked, the same as the popup this replaces used to
+			// BUG1225S: with a standard size picked the other number is only shown, not stored; it is kept as it stands there (a width of 100 typed at M is 100 x 72)
+			const std::string other = setting == "persistent:mapGen/map/width" ? "height" : "width";
+			// from Random it is 108, the size the lobby shows for Random (lobbyOptions)
+			if(const int standard = mapSetting("size") < 0 ? 108 : mapSetting("size"); standard > 0 && mapSetting(other) <= 0)
+			{
+				Settings kept = persistentStorage.write["mapGen"]["map"][other];
+				kept->Integer() = standard;
+				if(const auto box = sizeBox("input_map." + other))
+					box->setText(std::to_string(standard));
+			}
 			Settings size = persistentStorage.write["mapGen"]["map"]["size"];
 			size->Integer() = 0;
 			// and the size row shows no size picked (Random included), so a click on the one that was picked counts again
@@ -635,7 +528,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 			if(sizeRow)
 				sizeRow->clearSelection();
 		}
-		if(setting == "persistent:mapGen/params/waterContent")
+		if(setting == "persistent:mapGen/params/waterContent" && !followingWater)
 		{
 			// K, September 28th, and again on the 29th after two fixes that did not move it: "the old 'none'
 			// 'Normal' 'Islands' should automatically move the slider to where the correlatory original game
@@ -646,8 +539,9 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 			// None did nothing at all. Random leaves both as they are.
 			const JsonNode & params = persistentStorage["mapGen"]["params"];
 			const int content = static_cast<int>(params["waterContent"].Integer());
-			const double coverage = params["waterCoverage"].isNumber() ? params["waterCoverage"].Float() : 0;
-			const int shape = params["waterShape"].isNumber() ? static_cast<int>(params["waterShape"].Float()) : 0;
+			// S387: a value never stored is no 0 and no Lakes: None on a fresh profile left the layout reading "Template", and "Lakes" on every other
+			const double coverage = params["waterCoverage"].isNumber() ? params["waterCoverage"].Float() : NOT_STORED;
+			const int shape = params["waterShape"].isNumber() ? static_cast<int>(params["waterShape"].Float()) : NOT_STORED;
 			double wantedCoverage = coverage;
 			int wantedShape = shape;
 			for(const auto & choice : WATER_CHOICES)
@@ -657,6 +551,13 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 					wantedCoverage = choice.amount;
 					wantedShape = choice.shape;
 				}
+			}
+			if(content == WATER_TEMPLATE)
+			{
+				// S387: Template is the template's whole water: the amount and the layout go to the value Reset gives them
+				const JsonNode & rest = resetValues;
+				wantedCoverage = rest["params"]["waterCoverage"].isNumber() ? rest["params"]["waterCoverage"].Float() : 0;
+				wantedShape = WATER_SHAPE_TEMPLATE;
 			}
 			if(wantedCoverage != coverage || wantedShape != shape)
 			{
@@ -692,6 +593,37 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 				contentSetting->Integer() = WATER_NORMAL;
 				refreshPagesAfterClick();
 			}
+			// S387: a layout picked is the player's own water, no longer the template's
+			if(waterRestsOnTemplate() && content == WATER_TEMPLATE && shape != WATER_SHAPE_TEMPLATE)
+			{
+				Settings contentSetting = persistentStorage.write["mapGen"]["params"]["waterContent"];
+				contentSetting->Integer() = WATER_NORMAL;
+				// the Reviewer, December 24th: with no amount of the player's own the generator gives Normal's, so the bar shows that one and no 0%
+				if(!params["waterCoverage"].isNumber() || params["waterCoverage"].Float() <= 0)
+				{
+					Settings coverageSetting = persistentStorage.write["mapGen"]["params"]["waterCoverage"];
+					for(const auto & choice : WATER_CHOICES)
+						if(choice.content == WATER_NORMAL)
+							coverageSetting->Float() = choice.amount;
+				}
+				refreshPagesAfterClick();
+			}
+		}
+		if(setting == "persistent:mapGen/params/waterCoverage" && waterRestsOnTemplate())
+		{
+			// S387: the same for an amount: water above 0 is Normal, 0 by hand is None. None follows too, or a bar dragged from Template over 0 to 20%
+			// would end on None, a dry map beside "20%". Where the template itself has 0 the bar's lower half is closed and its first notches still read 0:
+			// that is no order, it stays Template
+			const JsonNode & params = persistentStorage["mapGen"]["params"];
+			const int content = params["waterContent"].isNumber() ? static_cast<int>(params["waterContent"].Float()) : WATER_TEMPLATE;
+			const double coverage = params["waterCoverage"].isNumber() ? params["waterCoverage"].Float() : -1;
+			if(content == WATER_TEMPLATE || content == WATER_NONE)
+			{
+				if(coverage > 0)
+					showWaterContent(WATER_NORMAL);
+				else if(coverage == 0 && content == WATER_TEMPLATE && !(closedHalves.count("slider_waterCoverage") && closedHalves.at("slider_waterCoverage") < 0))
+					showWaterContent(WATER_NONE);
+			}
 		}
 		if(setting == "persistent:mapGen/map/size" || setting == "persistent:mapGen/map/width" || setting == "persistent:mapGen/map/height")
 			greyCustomSize();
@@ -711,7 +643,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	{
 		if(auto name = page.find<CLabel>("labelTemplateName"))
 			name->setText(templateLabel());
-		greyCustomSize();
+		showCustomSizeOn(page, mapSetting("size"), mapSetting("width") > 0 && mapSetting("height") > 0);
 		greyWaterAmount();
 		greyMirrorLevelsOn(page, mirrorLevelsUsable());
 		greyInertOn(page, inertLevers, inertKeys());
@@ -816,12 +748,7 @@ std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 		{
 			if(auto name = page.label("labelTemplateName"))
 				name->setText(templateLabel());
-			// the page is not the tab's current one yet while it is built: grey its own boxes
-			const bool random = mapSetting("size") < 0;
-			const ColorRGBA shown = random ? ColorRGBA(120, 120, 120) : Colors::WHITE;
-			for(const char * boxName : {"input_map.width", "input_map.height"})
-				if(auto box = page.textInput(boxName))
-					box->setColor(shown);
+			showCustomSizeOn(page, mapSetting("size"), mapSetting("width") > 0 && mapSetting("height") > 0);
 			// S278: the same for the Amount of water bar (greyWaterAmount works on the tab's current page, which this one is not yet)
 			greyWaterAmountOn(page.slider("slider_waterCoverage"), page.label("value_waterCoverage"));
 			greyMirrorLevelsOn(page, mirrorLevelsUsable());
@@ -938,8 +865,17 @@ std::optional<InterfaceObjectConfigurable::SliderMapping> MapGenTab::middleMappi
 			return middle - low > eps ? static_cast<int>(std::lround(half * (v - low) / (middle - low))) : half;
 		return top - middle > eps ? half + static_cast<int>(std::lround(half * (v - middle) / (top - middle))) : half;
 	};
-	rule.text = [this, plain, templateValue, middle, random, randomText, inert, inertText, eps](double v) -> std::string
+	// S387: on the open layout the map draws its own water under Template (a third get a sea), so no number is true there
+	const bool drawnWater = lever == "waterCoverage" && waterRestsOnTemplate() && info["openLayout"].Bool();
+	const std::string drawnText = drawnWater ? LIBRARY->generaltexth->translate(stop.Vector()[1].String()) : std::string();
+	rule.text = [this, plain, templateValue, middle, random, randomText, inert, inertText, drawnWater, drawnText, eps](double v) -> std::string
 	{
+		if(drawnWater && !(v > 0))
+		{
+			const JsonNode & content = persistentStorage["mapGen"]["params"]["waterContent"];
+			if(!content.isNumber() || content.Integer() == WATER_TEMPLATE)
+				return drawnText;
+		}
 		if(std::isnan(v) || v < templateValue + eps || v < plain["valueMin"].Float() + eps)
 			return random ? randomText : (inert ? inertText : formatBoundValue(middle, plain));
 		return formatBoundValue(v, plain);
@@ -1077,9 +1013,72 @@ static JsonNode oldDefaultsOf(const std::string & modID)
 	return known[modID];
 }
 
+bool MapGenTab::waterRestsOnTemplate() const
+{
+	const JsonNode & rest = defaults;
+	return rest["params"]["waterContent"].isNumber() && rest["params"]["waterContent"].Integer() == WATER_TEMPLATE;
+}
+
+void MapGenTab::showWaterContent(int content)
+{
+	{
+		Settings stored = persistentStorage.write["mapGen"]["params"]["waterContent"];
+		stored->Integer() = content;
+	}
+	const std::string name = "group_waterContent";
+	std::shared_ptr<CToggleGroup> group;
+	if(layoutPages)
+	{
+		if(auto page = layoutPages->shownPage())
+			group = page->find<CToggleGroup>(name);
+	}
+	else if(pages)
+	{
+		if(auto page = std::dynamic_pointer_cast<MapGenPage>(pages->getItem()))
+			group = page->toggleGroup(name);
+	}
+	if(!group)
+		return;
+	// which button has this value is the page's own to say
+	for(const auto & file : pageFiles)
+	{
+		if(!CResourceHandler::get(generator.modID)->existsResource(JsonPath::builtin(file)))
+			continue;
+		const JsonNode page(JsonPath::builtin(file), generator.modID);
+		for(const auto & item : page["items"].Vector())
+		{
+			if(item["name"].String() != name)
+				continue;
+			const auto & values = item["values"].Vector();
+			for(size_t i = 0; i < values.size(); ++i)
+			{
+				if(values[i].isNumber() && values[i].Integer() == content)
+				{
+					followingWater = true;
+					group->setSelected(static_cast<int>(i));
+					followingWater = false;
+					return;
+				}
+			}
+		}
+	}
+}
+
 void MapGenTab::forgetOldDefaults()
 {
 	JsonNode own = persistentStorage["mapGen"];
+	{
+		const JsonNode before = own;
+		const bool changed = MapGenerators::settleWaterTemplate(own, defaults);
+		if(own["waterTemplate"].isNumber() != before["waterTemplate"].isNumber())
+		{
+			logGlobal->info("Map generator %s: the water setting rests on Template now; stored before: %s, %s (S387)", generator.name,
+				before["params"]["waterContent"].isNumber() ? std::to_string(before["params"]["waterContent"].Integer()) : std::string("nothing"),
+				changed ? "taken as untouched" : "kept as the player's");
+			Settings stored = persistentStorage.write["mapGen"];
+			*stored.operator->() = own;
+		}
+	}
 	const auto erased = MapGenerators::forgetOldDefaults(own, oldDefaultsOf(generator.modID));
 	if(!erased)
 		return;
@@ -1186,36 +1185,33 @@ void MapGenTab::resetToDefaults()
 	// every setting back to the generator's own default, from the mod's tab layout, then the
 	// open page is rebuilt so it shows them. S320: on Classic, a lever the size band sets is cleared instead, so the generator takes the
 	// band's value for the map's size (a stored number would hold it fixed at every size)
-	for(const auto & entry : resetValues["params"].Struct())
-	{
-		Settings params = persistentStorage.write["mapGen"]["params"];
-		if(bandValues.count(entry.first))
-		{
-			params->Struct().erase(entry.first);
-			continue;
-		}
-		Settings value = persistentStorage.write["mapGen"]["params"][entry.first];
-		*value.operator->() = entry.second;
-	}
-	for(const auto & entry : resetValues["map"].Struct())
-	{
-		Settings value = persistentStorage.write["mapGen"]["map"][entry.first];
-		*value.operator->() = entry.second;
-	}
-	{
-		// a reset to no template is the open layout, and stays so (an empty template is otherwise read as the one approved template)
-		const bool noTemplate = resetValues["map"]["template"].isString() && resetValues["map"]["template"].String().empty();
-		Settings openLayout = persistentStorage.write["mapGen"]["map"]["openLayout"];
-		openLayout->Integer() = noTemplate ? 1 : 0;
-	}
-	{
-		Settings chosenPreset = persistentStorage.write["mapGen"]["preset"];
-		chosenPreset->String() = resetValues["preset"].isString() ? resetValues["preset"].String() : (defaults["preset"].isString() ? defaults["preset"].String() : std::string());
-	}
-	// a custom size the reset names no number for goes too
+	// All of it in one write: each write saves the whole file, and about sixty of them kept the lobby standing still for 15 to 30 seconds on a busy PC
 	const JsonNode & layoutDefaults = resetValues;
+	JsonNode own = persistentStorage["mapGen"];
+	for(const auto & entry : layoutDefaults["params"].Struct())
+	{
+		if(bandValues.count(entry.first))
+			own["params"].Struct().erase(entry.first);
+		else
+			own["params"][entry.first] = entry.second;
+	}
+	for(const auto & entry : layoutDefaults["map"].Struct())
+		own["map"][entry.first] = entry.second;
+	// a reset to no template is the open layout, and stays so (an empty template is otherwise read as the one approved template)
+	const bool noTemplate = layoutDefaults["map"]["template"].isString() && layoutDefaults["map"]["template"].String().empty();
+	own["map"]["openLayout"].Integer() = noTemplate ? 1 : 0;
+	const JsonNode & firstRun = defaults;
+	own["preset"].String() = layoutDefaults["preset"].isString() ? layoutDefaults["preset"].String() : (firstRun["preset"].isString() ? firstRun["preset"].String() : std::string());
+	// a custom size the reset names no number for goes too
 	if(!layoutDefaults["map"]["width"].isNumber() || !layoutDefaults["map"]["height"].isNumber())
-		clearCustomSize();
+	{
+		own["map"]["width"].Integer() = 0;
+		own["map"]["height"].Integer() = 0;
+	}
+	{
+		Settings stored = persistentStorage.write["mapGen"];
+		*stored.operator->() = own;
+	}
 	refreshPages();
 	updateMapInfoByHost();
 }
@@ -1245,10 +1241,26 @@ void MapGenTab::collectHelp(const JsonNode & items, std::map<std::string, std::s
 
 void MapGenTab::refreshPages()
 {
+	// BUG1225S: the generator's answer for a new size (requestBands) builds the page again while the player still types that size: the box keeps the typing, or
+	// "100" ended after its first key and read 36
+	std::string typedIn;
+	std::string typed;
+	for(const char * name : {"input_map.width", "input_map.height"})
+		if(const auto box = sizeBox(name); box && box->hasFocus())
+		{
+			typedIn = name;
+			typed = box->getText();
+		}
 	if(pages)
 		pages->reset();
 	if(layoutPages)
 		layoutPages->refresh();
+	if(!typedIn.empty())
+		if(const auto box = sizeBox(typedIn))
+		{
+			box->setText(typed);
+			box->giveFocus();
+		}
 	CIntObject::redraw();
 }
 
@@ -1339,7 +1351,7 @@ std::shared_ptr<CMapGenOptions> MapGenTab::lobbyOptions() const
 	// lobby (friends who joined, or hotseat names), as the Generate button's maps have; params/compOnly
 	// only the computer, or, in a layout without it, the rest of map/players
 	int humans = number("map", "humans", 1);
-	const int inLobby = std::clamp<int>(static_cast<int>(GAME->server().playerNames.size()), 1, PlayerColor::PLAYER_LIMIT_I);
+	const int inLobby = std::clamp<int>(static_cast<int>(GAME->server().peopleWhoPlay()), 1, PlayerColor::PLAYER_LIMIT_I); // Q1225A: who watches needs no slot
 	if(humans >= 0 && humans < inLobby)
 		humans = inLobby;
 	const bool hasCompOnly = stored["params"]["compOnly"].isNumber() || layoutDefaults["params"]["compOnly"].isNumber();
@@ -1483,6 +1495,8 @@ void MapGenTab::savePreset()
 		preset["preset"] = stored["preset"];
 		if(stored["settingsVersion"].isNumber())
 			preset["settingsVersion"] = stored["settingsVersion"]; // S385: a file without it was saved by an older lobby
+		if(stored["waterTemplate"].isNumber())
+			preset["waterTemplate"] = stored["waterTemplate"]; // S387, likewise
 		boost::system::error_code ec;
 		boost::filesystem::create_directories(presetFolder(), ec);
 		const auto path = presetFolder() / (name + ".json");
@@ -1521,17 +1535,18 @@ void MapGenTab::loadPreset()
 			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 			JsonNode loadedPreset(reinterpret_cast<const std::byte *>(text.data()), text.size(), path.string());
 			// S385: a file an older lobby saved has a number for every slider, touched or not, as its store had
+			MapGenerators::settleWaterTemplate(loadedPreset, defaults); // S387, the same way
 			if(const auto erased = MapGenerators::forgetOldDefaults(loadedPreset, oldDefaultsOf(generator.modID)))
 				logGlobal->info("Map generator %s: %s was saved by an older lobby: %d numbers that were only old defaults are Template (S385)", generator.name, path.string(), *erased);
 			const JsonNode & preset = loadedPreset;
 			// the saved settings in place of the tab's, as they were saved
 			{
-				Settings map = persistentStorage.write["mapGen"]["map"];
-				*map.operator->() = preset["map"].isStruct() ? preset["map"] : JsonNode();
-				Settings params = persistentStorage.write["mapGen"]["params"];
-				*params.operator->() = preset["params"].isStruct() ? preset["params"] : JsonNode();
-				Settings chosenPreset = persistentStorage.write["mapGen"]["preset"];
-				chosenPreset->String() = preset["preset"].isString() ? preset["preset"].String() : std::string();
+				JsonNode own = persistentStorage["mapGen"];
+				own["map"] = preset["map"].isStruct() ? preset["map"] : JsonNode();
+				own["params"] = preset["params"].isStruct() ? preset["params"] : JsonNode();
+				own["preset"].String() = preset["preset"].isString() ? preset["preset"].String() : std::string();
+				Settings stored = persistentStorage.write["mapGen"]; // one write, one save
+				*stored.operator->() = own;
 			}
 			refreshPages();
 			updateMapInfoByHost();
@@ -2456,8 +2471,8 @@ public:
 		const JsonNode & params = persistentStorage["mapGen"]["params"];
 		const int content = params["waterContent"].isNumber() ? static_cast<int>(params["waterContent"].Float()) : -2;
 		std::map<std::string, std::string> replaced = {{"--bio.waterShape", std::to_string(stop)}};
-		// as a click on this layout does: Islands content goes back to Normal with any layout but Islands
-		if(content == WATER_ISLANDS && stop != WATER_SHAPE_ISLANDS)
+		// as a click on this layout does: Islands content goes back to Normal with any layout but Islands, and Template with any but Template
+		if((content == WATER_ISLANDS && stop != WATER_SHAPE_ISLANDS) || (content == WATER_TEMPLATE && stop != WATER_SHAPE_TEMPLATE))
 			replaced["--bio.waterContent"] = std::to_string(WATER_NORMAL);
 		liveKey = MapGenPreview::requestWith(*start->mapGenOptions, *start, replaced);
 	}
@@ -2724,7 +2739,7 @@ void MapGenTab::generate()
 	// gets a human slot for everyone in the lobby (friends who joined, or hotseat names), and more
 	// players if that takes more.
 	std::string humansNote;
-	const int inLobby = std::clamp(static_cast<int>(GAME->server().playerNames.size()), 1, 8);
+	const int inLobby = std::clamp(static_cast<int>(GAME->server().peopleWhoPlay()), 1, 8); // Q1225A: who watches needs no slot
 	if(humans < inLobby)
 	{
 		logGlobal->info("Map generator: %d players are in the lobby, so the map gets %d human slots instead of %d", inLobby, inLobby, humans);

@@ -179,7 +179,11 @@ bool ResourceTrader::tradeHelper(
 		return false;
 	}
 
+	const TResources before = cc.getResourceAmount();
 	cc.trade(market.getObjInstanceID(), EMarketMode::RESOURCE_RESOURCE, GameResID(mostExpendable), GameResID(mostWanted), givenMultiplied);
+	// DMB (S719-NKLOOP): refused (a battle is open, the player is beaten): the same trade would be asked for again without end
+	if(cc.getResourceAmount() == before)
+		return false;
 	logAi->info("ResourceTrader: Traded %d of %s for %d receivedPerUnit of %s", givenMultiplied, mostExpendable, receivedPerUnit, mostWanted);
 	return true;
 }

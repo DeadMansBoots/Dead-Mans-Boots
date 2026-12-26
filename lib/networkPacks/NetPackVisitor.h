@@ -206,7 +206,11 @@ public:
 	virtual void visitJoinRequestAnswer(JoinRequestAnswer & pack) {}
 	virtual void visitJoinAdmitted(JoinAdmitted & pack) {}
 	virtual void visitAssignSeat(AssignSeat & pack) {}
+	virtual void visitSeatOffer(SeatOffer & pack) {}
+	virtual void visitSeatPlayerChanged(SeatPlayerChanged & pack) {}
+	virtual void visitSeatOfferAnswer(SeatOfferAnswer & pack) {}
 	virtual void visitJoinPolicy(JoinPolicy & pack) {}
+	virtual void visitModFilesOfPlayer(ModFilesOfPlayer & pack) {}
 	virtual void visitRejoinAnswer(RejoinAnswer & pack) {}
 	virtual void visitBattleCancelled(BattleCancelled & pack) {}
 	virtual void visitBattleResultAccepted(BattleResultAccepted & pack) {}

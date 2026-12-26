@@ -334,9 +334,10 @@ void CMessage::drawIWindow(CInfoWindow * ret, std::string text, PlayerColor play
 
 void CMessage::drawBorder(PlayerColor playerColor, Canvas & to, int w, int h, int x, int y)
 {
-	if(playerColor.isSpectator())
-		playerColor = menuColour();
-	auto & box = piecesOfBox.at(DmbSeatColours::shown(playerColor).getNum()); // DMB (S424)
+	// DMB (S339, S424): a frame that belongs to no seat (outside a game, and for a watcher) is in the menu color. That is a color as it is, not a seat: with
+	// the second seat drawn in teal, the menus' blue frames came out teal
+	const PlayerColor drawn = playerColor.isSpectator() ? menuColour() : DmbSeatColours::shown(playerColor);
+	auto & box = piecesOfBox.at(drawn.getNum());
 
 	// Note: this code assumes that the corner dimensions are all the same.
 

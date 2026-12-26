@@ -10,6 +10,8 @@
 #pragma once
 
 #include "PacksForLobby.h"
+#include "../StartInfo.h"
+#include "../modding/ModFiles.h"
 
 VCMI_LIB_NAMESPACE_BEGIN
 
@@ -122,11 +124,13 @@ struct DLL_LINKAGE SeatDropped : public CPackForClient
 	}
 };
 
-/// DMB (S611): the host's answer for a dropped seat (client to server): computerPlays = the computer plays it until the player comes back; otherwise it waits
+/// DMB (S611): the host's answer for a dropped seat (client to server): computerPlays = the computer plays it until the player comes back; otherwise it waits.
+/// S751: inactive = nobody plays the seat from now on, and its turns are passed over; for a computer's seat too. computerPlays wakes an inactive seat
 struct DLL_LINKAGE SeatDroppedAnswer : public CLobbyPackToServer
 {
 	PlayerColor player;
 	bool computerPlays = false;
+	bool inactive = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -134,6 +138,7 @@ struct DLL_LINKAGE SeatDroppedAnswer : public CLobbyPackToServer
 	{
 		h & player;
 		h & computerPlays;
+		h & inactive;
 	}
 };
 
@@ -231,6 +236,63 @@ struct DLL_LINKAGE AssignSeat : public CLobbyPackToServer
 	{
 		h & spectator;
 		h & seat;
+	}
+};
+
+/// DMB (S009, S011; K, November 5th: the host "should also be able to assign them a player seat, or to assign them to a seat long after they join in the host
+/// controls"): the host gives this watching client a seat; it is asked, and goes on watching if it says no (server to that client)
+struct DLL_LINKAGE SeatOffer : public CPackForClient
+{
+	PlayerColor seat;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & seat;
+	}
+};
+
+/// DMB (S009): who plays a seat from now on, for every game state (the server's and each client's). A seat a computer had from the start is a computer's in the
+/// game state too (PlayerState::human, the StartInfo): its income, its turn timer and the end of the game follow that (server to all)
+struct DLL_LINKAGE SeatPlayerChanged : public CPackForClient
+{
+	PlayerSettings settings;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & settings;
+	}
+};
+
+/// DMB (S009): the watcher's answer. With yes it leaves the game it watches and is sent the game again, with the seat (client to server)
+struct DLL_LINKAGE SeatOfferAnswer : public CLobbyPackToServer
+{
+	bool accept = false;
+	PlayerColor seat; // the seat the question named: the host may have offered another since
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & accept;
+		h & seat;
+	}
+};
+
+/// DMB (S764M): the mods a player has on, with the number of each one's rule files, once the player is in the lobby or in the running game. The server names the
+/// mods of the same version with other files; nobody is turned away for it (client to server)
+struct DLL_LINKAGE ModFilesOfPlayer : public CLobbyPackToServer
+{
+	std::map<std::string, ModFiles::InstalledMod> mods;
+
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & mods;
 	}
 };
 

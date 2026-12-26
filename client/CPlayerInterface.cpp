@@ -27,6 +27,8 @@
 #include "battle/BattleEffectsController.h"
 #include "battle/BattleFieldController.h"
 #include "battle/BattleInterface.h"
+#include "battle/BattleSiegeController.h"
+#include "battle/BattleStacksController.h"
 #include "battle/BattleResultWindow.h"
 #include "battle/BattleWindow.h"
 
@@ -899,6 +901,9 @@ void CPlayerInterface::activeStack(const BattleID & battleID, const CStack * sta
 		return ;
 	}
 
+	if(autofightingAI && isAutoFightOn && !battleInt && quickCombatStandsStill(battleID))
+		openBattleWindow(battleID);
+
 	if (autofightingAI)
 	{
 		if (isAutoFightOn)
@@ -924,6 +929,53 @@ void CPlayerInterface::activeStack(const BattleID & battleID, const CStack * sta
 	}
 
 	battleInt->stackActivated(stack);
+}
+
+// DMB (S764): a person's side never retreats by itself in quick combat (18ffcbedfb), so a battle in which neither side reaches the other went on without a
+// window and without an end. After 30 rounds in which neither side fell below the least health it has had, the person gets the battle window and decides
+bool CPlayerInterface::quickCombatStandsStill(const BattleID & battleID)
+{
+	// what counts is the least health a side has had: a tower that hurts a unit and a tent that heals it, every round, are no progress
+	std::array<int64_t, 2> health = {};
+	for(const auto * unit : cb->getBattle(battleID)->battleGetAllStacks())
+		health[unit->unitSide() == BattleSide::ATTACKER ? 0 : 1] += unit->getAvailableHealth();
+
+	const int round = cb->getBattle(battleID)->battleGetRound();
+	if(quickCombatWatched != battleID || round < quickCombatLastProgress)
+	{
+		quickCombatWatched = battleID;
+		quickCombatLeastHealth = health;
+		quickCombatLastProgress = round;
+	}
+	for(size_t side = 0; side < health.size(); ++side)
+	{
+		if(health[side] < quickCombatLeastHealth[side])
+		{
+			quickCombatLeastHealth[side] = health[side];
+			quickCombatLastProgress = round;
+		}
+	}
+	// only for the test: an environment variable nobody has, as DMB_NK2_THROWS_ON_DAY
+	const char * testRounds = std::getenv("DMB_QUICK_COMBAT_STILL_ROUNDS");
+	return round - quickCombatLastProgress >= (testRounds ? std::atoi(testRounds) : 30);
+}
+
+void CPlayerInterface::openBattleWindow(const BattleID & battleID)
+{
+	const BattleInfo * battle = GAME->server().client->gameState().getBattle(battleID);
+	if(!battle || settings["session"]["headless"].Bool())
+		return;
+	logGlobal->info("Quick combat: no progress since round %d, now round %d: the battle window opens (S764Q)", quickCombatLastProgress, battle->battleGetRound());
+	const auto & leftSide = battle->getSide(BattleSide::LEFT_SIDE);
+	const auto & rightSide = battle->getSide(BattleSide::RIGHT_SIDE);
+	const auto me = std::dynamic_pointer_cast<CPlayerInterface>(GAME->server().client->playerint.at(playerID));
+	isAutoFightOn = false;
+	battleInt = std::make_shared<BattleInterface>(battleID, leftSide.getArmy(), rightSide.getArmy(), leftSide.getHero(), rightSide.getHero(),
+		leftSide.color == playerID ? me : nullptr, leftSide.color == playerID ? nullptr : me);
+	// F1 of the Opus Reviewer: the window's parts draw the beginning of a battle
+	battleInt->stacksController->showPresentState();
+	if(battleInt->siegeController)
+		battleInt->siegeController->showPresentState();
 }
 
 // DMB: the auto-combat retreat question's window, built as showYesNoDialog builds a dialog (movement abort, the dialog marked busy,

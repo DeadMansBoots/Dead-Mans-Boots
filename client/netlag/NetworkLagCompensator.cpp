@@ -18,6 +18,7 @@
 #include "../Client.h"
 #include "../GameEngine.h"
 #include "../GameInstance.h"
+#include "../adventureMap/AdventureMapInterface.h"
 
 #include "../../lib/gameState/CGameState.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
@@ -146,10 +147,15 @@ bool NetworkLagCompensator::verifyReply(const CPackForClient & pack)
 		// Prediction was incorrect. DMB (S757D, after VCMI's 983f9f27f0): the later predictions were made on top of this one, so all of them are taken back, the newest
 		// first, and real server packs are used from here on. Taking back this one alone left the hero beside the place the server has him
 		logGlobal->trace("The server's '%s' is not what was predicted: %d predicted replies are taken back", typeid(pack).name(), static_cast<int>(predictedReplies.size()));
+		// DMB (S757T): the movement that comes back is not movement given to the hero
+		if(adventureInt)
+			adventureInt->onTurnBarsTakingBack(true);
 		for(auto & reply : boost::adaptors::reverse(predictedReplies))
 			for(auto & prediction : boost::adaptors::reverse(reply.writtenPacks))
 				for(auto & undo : prediction.rollbackPacks)
 					GAME->server().client->handlePack(*undo);
+		if(adventureInt)
+			adventureInt->onTurnBarsTakingBack(false);
 		predictedReplies.clear();
 		currentPackageID = invalidPackageID;
 		return false;

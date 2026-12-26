@@ -18,6 +18,7 @@ class GlobalLobbyClient;
 class CPlayerInterface;
 class CMapHandler;
 class CMainMenu;
+class MenuPreviewMaker;
 
 VCMI_LIB_NAMESPACE_BEGIN
 class INetworkHandler;
@@ -41,6 +42,7 @@ class GameInstance final : boost::noncopyable, public IGameEngineUser
 	std::unique_ptr<CMapHandler> mapInstance;
 	std::shared_ptr<CMainMenu> mainMenuInstance;
 	CPlayerInterface * interfaceInstance;
+	std::unique_ptr<MenuPreviewMaker> menuPreviews; // DMB (S379): only in a run the launcher started for its preview pictures
 
 	void pauseAutoSave();
 
@@ -57,6 +59,9 @@ public:
 	void setServerInstance(std::unique_ptr<CServerHandler> ptr);
 	void setMapInstance(std::unique_ptr<CMapHandler> ptr);
 	void setInterfaceInstance(CPlayerInterface * ptr);
+
+	/// DMB (S379): draws the launcher's preview pictures into `folder`, then ends the game
+	void startMenuPreviews(const boost::filesystem::path & folder);
 
 	void onGlobalLobbyInterfaceActivated() final;
 	void onUpdate() final;

@@ -479,10 +479,14 @@ void CGameHandler::handleClientDisconnection(GameConnectionID connectionID, cons
 		}
 	}
 
+	// S612 (K, November 28th: "The host needs to be prompted"): the host is asked about each of these seats (CVCMIServer::clientDisconnected), with the player's name. This
+	// box said the same and held the host's program until it was closed: with two players gone the second question came minutes late
 	for (const auto & inGamePlayer : remainingPlayers)
 	{
 		for (const auto & lostPlayer : disconnectedPlayers)
 		{
+			if(gameServer().hasPlayerAt(lostPlayer, connectionID) && gameServer().isPlayerHost(inGamePlayer))
+				continue;
 			InfoWindow out;
 			out.player = inGamePlayer;
 			out.text.appendTextID("vcmi.server.errors.playerLeft");
@@ -3942,6 +3946,40 @@ void CGameHandler::checkVictoryLossConditionsForPlayer(PlayerColor player)
 				turnOrder->resumeTurnOrder();
 		}
 	}
+}
+
+std::vector<std::unique_ptr<CPackForClient>> CGameHandler::endOfGameFor(PlayerColor player)
+{
+	std::vector<std::unique_ptr<CPackForClient>> packs;
+	const auto * state = gameInfo().getPlayerState(player, false);
+	if(!state || state->status == EPlayerStatus::INGAME)
+		return packs;
+
+	auto result = gameState().checkForVictoryAndLoss(player);
+	// the seat was not beaten itself: another player won, and this one lost or won with them (checkVictoryLossConditionsForPlayer)
+	for(const auto & other : gameState().players)
+	{
+		if(result.victory() || result.loss())
+			break;
+		if(other.first == player || other.second.status != EPlayerStatus::WINNER)
+			continue;
+		const auto theirs = gameState().checkForVictoryAndLoss(other.first);
+		if(theirs.victory())
+			result = gameInfo().getPlayerRelations(other.first, player) == PlayerRelations::ALLIES ? theirs : theirs.invert();
+	}
+	if(!result.victory() && !result.loss())
+		result = EVictoryLossCheckResult::defeat(MetaString::createFromTextID("core.genrltxt.7"), MetaString::createFromTextID("core.genrltxt.8"));
+
+	auto message = std::make_unique<InfoWindow>();
+	getVictoryLossMessage(player, result, *message);
+	packs.push_back(std::move(message));
+
+	auto end = std::make_unique<PlayerEndsGame>();
+	end->player = player;
+	end->victoryLossCheckResult = result;
+	end->statistic = *statistics;
+	packs.push_back(std::move(end));
+	return packs;
 }
 
 void CGameHandler::getVictoryLossMessage(PlayerColor player, const EVictoryLossCheckResult & victoryLossCheckResult, InfoWindow & out) const

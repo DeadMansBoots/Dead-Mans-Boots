@@ -15,7 +15,6 @@ class ChatConsoleWindow;
 /// opens the console window (ChatConsoleWindow). Its pos is everything it draws; the map view paints the tiles under it fresh every frame (AdventureMapInterface::show asks it to).
 class ChatChip : public CIntObject
 {
-	std::shared_ptr<TransparentFilledRectangle> background;
 	std::shared_ptr<TransparentFilledRectangle> frame;
 	std::shared_ptr<CLabel> label;
 	std::vector<std::shared_ptr<TransparentFilledRectangle>> badgeParts; // the red round-cornered badge with the unread count, behind badgeLabel

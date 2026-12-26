@@ -13,6 +13,7 @@ set(vcmiclientcommon_SRCS
 	adventureMap/MapAudioPlayer.cpp
 	adventureMap/ObserverBar.cpp
 	adventureMap/ChatChip.cpp
+	adventureMap/HostControlsButton.cpp
 	adventureMap/TurnProgressBar.cpp
 	adventureMap/TurnProgressMath.cpp
 	adventureMap/TurnTimerWidget.cpp
@@ -202,6 +203,7 @@ set(vcmiclientcommon_SRCS
 	windows/CWindowObject.cpp
 	windows/CreaturePurchaseCard.cpp
 	windows/GUIClasses.cpp
+	windows/HostControlsWindow.cpp
 	windows/InfoWindows.cpp
 	windows/QuickRecruitmentWindow.cpp
 	windows/CHeroBackpackWindow.cpp
@@ -218,8 +220,10 @@ set(vcmiclientcommon_SRCS
 	ArtifactsUIController.cpp
 	GameEngine.cpp
 	GameInstance.cpp
+	MenuPreviewMaker.cpp
 	CPlayerInterface.cpp
 	PlayerLocalState.cpp
+	DmbRejoin.cpp
 	PlayRecorder.cpp
 	CServerHandler.cpp
 	Client.cpp
@@ -249,6 +253,7 @@ set(vcmiclientcommon_HEADERS
 	adventureMap/MapAudioPlayer.h
 	adventureMap/ObserverBar.h
 	adventureMap/ChatChip.h
+	adventureMap/HostControlsButton.h
 	adventureMap/TurnProgressBar.h
 	adventureMap/TurnProgressMath.h
 	adventureMap/TurnTimerWidget.h
@@ -408,6 +413,7 @@ set(vcmiclientcommon_HEADERS
 	widgets/CTextInput.h
 	widgets/GraphicalPrimitiveCanvas.h
 	widgets/Images.h
+	widgets/HoverTip.h
 	widgets/MiscWidgets.h
 	widgets/CViewport.h
 	widgets/ObjectLists.h
@@ -461,6 +467,7 @@ set(vcmiclientcommon_HEADERS
 	windows/CWindowObject.h
 	windows/CreaturePurchaseCard.h
 	windows/GUIClasses.h
+	windows/HostControlsWindow.h
 	windows/InfoWindows.h
 	windows/QuickRecruitmentWindow.h
 	windows/CHeroBackpackWindow.h
@@ -481,6 +488,7 @@ set(vcmiclientcommon_HEADERS
 	GameEngine.h
 	GameEngineUser.h
 	GameInstance.h
+	MenuPreviewMaker.h
 	PlayerLocalState.h
 	PlayRecorder.h
 	CServerHandler.h

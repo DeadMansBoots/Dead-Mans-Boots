@@ -62,6 +62,10 @@ double townWeight(int remaining);
 /// what the hero started with, so the walk already made still counts. Called at every look, a gain and a walk in one look apart
 void addGains(std::vector<HeroStart> & heroes, const std::vector<HeroNow> & heroesNow);
 
+/// S757T: steps shown before the server's answer were taken back (NetworkLagCompensator): the movement that came back with them is not given movement, so the next
+/// look compares with it as it is now, and the start stays as it was. Called in place of addGains at every look while steps are being taken back
+void takeBack(std::vector<HeroStart> & heroes, const std::vector<HeroNow> & heroesNow);
+
 /// how much of the turn is done, 0 to 100 (K, October 23rd 13:0x: "i mainly just want the turn progress bar to track: 1. Heroes to move 2. Towns that can
 /// be built in"; roster\NOTE-turnbar-formula-1023.md). H: the movement the heroes have spent of what they had at dawn (a hero with no affordable step
 /// counts as spent). T: the weighted share of towns that could build at dawn and have built today or can build nothing now; W: their weights summed, at

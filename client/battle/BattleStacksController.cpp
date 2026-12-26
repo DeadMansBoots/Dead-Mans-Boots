@@ -215,6 +215,13 @@ void BattleStacksController::stackAdded(const CStack * stack, bool instant)
 	}
 }
 
+void BattleStacksController::showPresentState()
+{
+	for(const CStack * stack : owner.getBattle()->battleGetAllStacks(true))
+		if(const auto animation = stackAnimation.find(stack->unitId()); animation != stackAnimation.end() && !stack->alive())
+			animation->second->setType(ECreatureAnimType::DEAD);
+}
+
 void BattleStacksController::setActiveStack(const CStack *stack)
 {
 	if (activeStack) // update UI

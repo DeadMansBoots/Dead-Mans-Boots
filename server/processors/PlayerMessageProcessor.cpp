@@ -16,6 +16,7 @@
 #include "../CVCMIServer.h"
 #include "../TurnTimerHandler.h"
 
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/CPlayerState.h"
 #include "../../lib/CSkillHandler.h"
 #include "../../lib/StartInfo.h"
@@ -46,9 +47,20 @@ PlayerMessageProcessor::PlayerMessageProcessor(CGameHandler * gameHandler)
 
 void PlayerMessageProcessor::playerMessage(PlayerColor player, const std::string & message, ObjectInstanceID currObj, EChatChannel channel, GameConnectionID senderConnection)
 {
+	// DMB (Q1225A, S001): a watcher's line names the person: every watcher was only "Spectator". The name goes in front of the text, so nothing in the
+	// format changes; the receiving game takes it off again (GameChatHandler::onNewGameMessageReceived)
+	std::string shown = message;
+	if(const auto * server = dynamic_cast<const CVCMIServer *>(&gameHandler->gameServer()); server && player.isSpectator())
+		for(const auto & person : server->playerNames)
+			if(person.second.connection == senderConnection)
+			{
+				shown = person.second.name + ": " + message;
+				break;
+			}
+
 	if(!message.empty() && message[0] == '!')
 	{
-		broadcastMessage(player, message);
+		broadcastMessage(player, shown);
 		handleCommand(player, message);
 		return;
 	}
@@ -68,7 +80,7 @@ void PlayerMessageProcessor::playerMessage(PlayerColor player, const std::string
 		return;
 	}
 
-	routeMessage(player, message, channel, senderConnection);
+	routeMessage(player, shown, channel, senderConnection);
 }
 
 void PlayerMessageProcessor::commandExit(PlayerColor player, const std::vector<std::string> & words)
@@ -89,7 +101,7 @@ void PlayerMessageProcessor::commandKick(PlayerColor player, const std::vector<s
 
 	if(words.size() == 2)
 	{
-		auto playername = words[1];
+		const auto playername = boost::to_lower_copy(words[1]); // "Teal", as the windows write it, is teal
 		// S717-KICK: only a player who is still in the game can be meant: by the colour the host sees (picked in the lobby), else by the seat's own colour,
 		// else by its number. Stock 1.7.5 looked at the seats' own colours only and took one that nobody plays, or any number, and marking a player who does
 		// not exist ended the server and every client; so did a picked colour's name (played December 22nd)
@@ -116,7 +128,7 @@ void PlayerMessageProcessor::commandKick(PlayerColor player, const std::vector<s
 			// a command that finds nobody says so to the host, who alone may type it
 			MetaString nobody;
 			nobody.appendTextID("vcmi.dmb.kick.nobody");
-			nobody.replaceRawString(playername);
+			nobody.replaceRawString(words[1]);
 			gameHandler->gameServer().tellHost(nobody);
 		}
 		else
@@ -175,7 +187,8 @@ void PlayerMessageProcessor::commandStatistic(PlayerColor player, const std::vec
 
 	auto str = MetaString::createFromTextID("vcmi.broadcast.statisticFile");
 	str.replaceRawString(path);
-	broadcastSystemMessage(str);
+	// DMB (S764P): the folder has the host's Windows user name in it, and the file is on the host's PC: the line goes to the host alone, who asked for it
+	gameHandler->gameServer().tellHost(str);
 }
 
 void PlayerMessageProcessor::commandHelp(PlayerColor player, const std::vector<std::string> & words)
@@ -854,7 +867,7 @@ bool PlayerMessageProcessor::handleCheatCode(const std::string & cheat, PlayerCo
 		if (words.front() == "ai" && i.second.human)
 			continue;
 
-		if (words.front() != "all" && words.front() != i.first.toString())
+		if (words.front() != "all" && words.front() != DmbSeatColours::shown(i.first).toString())
 			continue;
 
 		std::vector<std::string> parameters = words;

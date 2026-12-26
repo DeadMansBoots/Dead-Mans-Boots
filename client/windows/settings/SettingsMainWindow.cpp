@@ -179,9 +179,9 @@ void SettingsMainWindow::restartGameButtonCallback()
 
 void SettingsMainWindow::showAll(Canvas & to)
 {
-	auto color = GAME->interface() ? GAME->interface()->playerID : PlayerColor(1);
+	auto color = GAME->interface() ? GAME->interface()->playerID : PlayerColor::SPECTATOR;
 	if(settings["session"]["spectate"].Bool())
-		color = PlayerColor(1); // TODO: Spectator shouldn't need special code for UI colors
+		color = PlayerColor::SPECTATOR; // TODO: Spectator shouldn't need special code for UI colors
 
 	CIntObject::showAll(to);
 	CMessage::drawBorder(color, to, pos.w+28, pos.h+29, pos.x-14, pos.y-15);

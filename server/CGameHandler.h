@@ -345,6 +345,8 @@ private:
 	void reinitScripting();
 
 	void getVictoryLossMessage(PlayerColor player, const EVictoryLossCheckResult & victoryLossCheckResult, InfoWindow & out) const;
+	/// DMB (S611): what a player whose game ended while they were away would have seen in their seat: the message and the end of the game; empty while the seat still plays
+	std::vector<std::unique_ptr<CPackForClient>> endOfGameFor(PlayerColor player);
 
 	const std::string complainNoCreatures;
 	const std::string complainNotEnoughCreatures;

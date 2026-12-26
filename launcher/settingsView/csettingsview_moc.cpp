@@ -15,6 +15,7 @@
 #include "mainwindow_moc.h"
 #include "configeditordialog_moc.h"
 #include "legacypictures.h"
+#include "menupreviews.h"
 
 #include "../modManager/cmodlistview_moc.h"
 #include "../helper.h"
@@ -322,6 +323,7 @@ void CSettingsView::loadSettings()
 		ui->comboBoxLauncherLook->setCurrentIndex(std::max(0, stored));
 	}
 	fillLookSlots();
+	fillGameColours();
 
 	// DMB: a stored filter this build does not list (hand-edited, or from another build) is shown as itself and kept
 	// The stored value is taken by value and the box's signals are blocked: removing the current entry would otherwise select another and
@@ -815,6 +817,59 @@ void CSettingsView::buildCategoryPages()
 		});
 	}
 
+	// DMB (S735, K, December 22nd: "should also be a menu before you enter the ui editor itself in the launcher so you can just set the universal colors,
+	// similar to how the launcher works, or they can go in and see how each color changes each page"): the game's own two colors, a category right after the
+	// launcher's own look (General). A choice is stored at once, as the launcher's are; the button opens the preview window (S734, MenuPreviewDialog)
+	{
+		const int first = std::next(starts.begin())->first;
+		constexpr int added = 5;
+		std::map<int, QLabel *> moved;
+		for(auto & [row, header] : starts)
+			moved[row >= first ? row + added : row] = header;
+		starts = moved;
+		for(auto & cell : cells)
+			if(cell.row >= first)
+				cell.row += added;
+
+		auto * header = new QLabel(tr("Game Colors"), this);
+		header->setObjectName("labelGameColors");
+		header->setFont(ui->labelMiscellaneous->font());
+		header->setMargin(ui->labelMiscellaneous->margin());
+		cells.push_back({new QWidgetItem(header), first, 0, 1, 1});
+		starts[first] = header;
+
+		menuColourCombo = new QComboBox(this);
+		menuColourCombo->setObjectName("comboBoxMenuColour");
+		metalColourCombo = new QComboBox(this);
+		metalColourCombo->setObjectName("comboBoxMetalColour");
+		auto * intro = new QLabel(tr("The colors of every menu in the game. The launcher's own colors are on the General page."), this);
+		intro->setWordWrap(true);
+		cells.push_back({new QWidgetItem(intro), first + 1, 0, 1, 6});
+		cells.push_back({new QWidgetItem(new QLabel(tr("Menu color: the menus' background and the buttons on it"), this)), first + 2, 0, 1, 1});
+		cells.push_back({new QWidgetItem(menuColourCombo), first + 2, 1, 1, 5});
+		cells.push_back({new QWidgetItem(new QLabel(tr("Metal color: the buttons Dead Man's Boots adds (the game's own stay gold)"), this)), first + 3, 0, 1, 1});
+		cells.push_back({new QWidgetItem(metalColourCombo), first + 3, 1, 1, 5});
+		auto * previewButton = new QPushButton(tr("Preview Each Menu"), this);
+		previewButton->setObjectName("buttonPreviewMenus");
+		cells.push_back({new QWidgetItem(new QLabel(tr("See what the colors change on each menu"), this)), first + 4, 0, 1, 1});
+		cells.push_back({new QWidgetItem(previewButton), first + 4, 1, 1, 5});
+		menuColourCombo->setToolTip(tr("The color of the game's menus outside a game. Blue is the game's own."));
+		metalColourCombo->setToolTip(tr("The color of the metal buttons Dead Man's Boots adds to the game."));
+		previewButton->setToolTip(tr("Look at each menu of the game in the colors you choose."));
+		fillGameColours();
+		for(auto * combo : {menuColourCombo, metalColourCombo})
+			connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int)
+			{
+				MenuColourLists::store(menuColourCombo->currentData().toString(), metalColourCombo->currentData().toString());
+			});
+		connect(previewButton, &QPushButton::clicked, this, [this]()
+		{
+			MenuPreviewDialog dialog(this);
+			connect(&dialog, &MenuPreviewDialog::applied, this, [this]() { fillGameColours(); });
+			dialog.exec();
+		});
+	}
+
 	// DMB (S093): the gameplay data framework, a category of its own after the others. K, November 7th: "a switch that gets turned on in DMB for data
 	// acquisition for various outputs", "a checkbox for each of the criteria ... maybe a scroll panel that's hidden unless you open it?", "the output path
 	// url should be configurable, and you should be able to set it"; November 10th: "switch on whatever you need", "yes, output folder on pc"
@@ -1196,6 +1251,14 @@ void CSettingsView::fillLookSlots()
 		row.combo->setCurrentIndex(std::max(0, row.combo->findData(QString::fromStdString(LauncherTheme::slotColour(row.slot)))));
 		row.combo->setEnabled(themed); // the platform's own look has no slots
 	}
+}
+
+void CSettingsView::fillGameColours()
+{
+	if(menuColourCombo == nullptr)
+		return;
+	MenuColourLists::fillMenu(menuColourCombo, MenuColourLists::menuSetting());
+	MenuColourLists::fillMetal(metalColourCombo, MenuColourLists::metalSetting());
 }
 
 void CSettingsView::fillMenuBackgrounds()

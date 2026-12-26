@@ -55,6 +55,7 @@ class TurnProgressBar : public CIntObject
 	uint32_t clockMs = 0;
 	/// the name of the tracked player, drawn above the bar
 	std::string playerName;
+	bool inactive = false; ///< S751: nobody plays the seat; its name is grey and says so
 public:
 	/// a text drawn white with a black outline, kept as an image until it changes: the outline is the text drawn nine times, laid out glyph by glyph
 	struct OutlinedText
@@ -89,8 +90,6 @@ private:
 	static TurnProgressMath::TownStart readTownStart(const CGTownInstance * town);
 	/// a step to a neighbouring tile is still affordable with the hero's movement left
 	static bool canStillMove(const CGHeroInstance * hero);
-	/// the name the lobby shows for the player, and pos fitted to it
-	void readName();
 	/// pos widens to the right for a name wider than the frame and its end pieces, so pos stays all the bar draws
 	void fitName();
 	/// the snapshot of what the player's heroes and towns have now, taken when the day changes, or at the first look of a game loaded from a save
@@ -112,11 +111,15 @@ public:
 	Rect drawnRect() const;
 
 	PlayerColor getPlayer() const;
+	/// the name of who plays the seat, and pos fitted to it; true when it is another name than before
+	bool readName();
 	/// where the frame sits inside pos
 	Point frameOffset() const;
 
 	/// reads the game state now: a new day takes a new snapshot, and whether the player is acting
 	void update();
+	/// S757T: predicted steps are being taken back, one after another with frames drawn in between: until it is over no look counts a hero's movement as given
+	static bool takingBack;
 	/// the player ended the turn (the server's PlayerEndsTurn, or this client's own end of turn): the bar shows full until the day changes
 	void endTurn();
 };
@@ -249,6 +252,8 @@ class TurnProgressBars : public CIntObject
 public:
 	TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const Rect & mapArea, int humans);
 	~TurnProgressBars();
+	/// how far the column of bars reaches from the map's left edge in view (the stock corner, the minimize button, a frame with its two end pieces)
+	static int columnWidth();
 	/// S565: where to read the part of the map view the map covers (AdventureMapInterface: the map view's mapCoveredArea)
 	void setCoveredArea(std::function<Rect()> area);
 

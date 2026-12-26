@@ -188,8 +188,9 @@ void GameChatHandler::onNewLobbyMessageReceived(const std::string & senderName, 
 	chatHistory.push_back({senderName, messageText, TextOperations::getCurrentFormattedTimeLocal()});
 }
 
-void GameChatHandler::onNewGameMessageReceived(PlayerColor sender, const std::string & messageText, EChatChannel channel)
+void GameChatHandler::onNewGameMessageReceived(PlayerColor sender, const std::string & receivedText, EChatChannel channel)
 {
+	std::string messageText = receivedText;
 
 	std::string timeFormatted = TextOperations::getCurrentFormattedTimeLocal();
 	std::string playerName = "<UNKNOWN>";
@@ -198,7 +199,19 @@ void GameChatHandler::onNewGameMessageReceived(PlayerColor sender, const std::st
 		playerName = GAME->interface()->cb->getStartInfo()->playerInfos.at(sender).name;
 
 	if (sender.isSpectator())
+	{
 		playerName = LIBRARY->generaltexth->translate("vcmi.lobby.login.spectator");
+		// DMB (Q1225A, S001): the server puts the watcher's own name in front of the line (PlayerMessageProcessor::playerMessage)
+		const std::string * own = nullptr;
+		for(const auto & person : GAME->server().playerNames)
+			if(boost::algorithm::starts_with(receivedText, person.second.name + ": ") && (!own || person.second.name.size() > own->size()))
+				own = &person.second.name;
+		if(own)
+		{
+			playerName = *own + " (" + playerName + ")"; // a watcher can have a player's name
+			messageText = receivedText.substr(own->size() + 2);
+		}
+	}
 
 	chatHistory.push_back({playerName, messageText, timeFormatted, channel, sender});
 	if(!consoleWindowOpen)

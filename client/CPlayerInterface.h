@@ -106,6 +106,14 @@ public: // TODO: make private
 	//During battle is quick combat mode is used
 	std::shared_ptr<CBattleGameInterface> autofightingAI; //AI that makes decisions
 	bool isAutoFightOn; //Flag, switch it to stop quick combat. Don't touch if there is no battle interface.
+	/// DMB (S764Q): the least health each side has had in the running quick combat, and the round in which one of them last went below its own
+	std::optional<BattleID> quickCombatWatched;
+	std::array<int64_t, 2> quickCombatLeastHealth = {};
+	int quickCombatLastProgress = 0;
+	/// whether this quick combat has come no nearer to its end for 30 rounds: neither side reaches the other, or every wound is healed again
+	bool quickCombatStandsStill(const BattleID & battleID);
+	/// ends the quick combat and opens the battle window in the middle of the battle
+	void openBattleWindow(const BattleID & battleID);
 	bool isAutoFightEndBattle; //Flag, if battle forced to end with autocombat
 	/// DMB: the auto-combat retreat question, one per battle (makeSurrenderRetreatDecision): -1 while it waits for the player, then
 	/// 0 fight on, 1 retreat, 2 surrender. Written on the main thread by answerRetreat; its presence means "asked", on any thread.

@@ -13,6 +13,7 @@
 #include "../widgets/Images.h"
 #include "../widgets/TextControls.h"
 
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/GameLibrary.h"
 #include "../../lib/gameState/InfoAboutArmy.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
@@ -117,7 +118,7 @@ HeroArtifactsPopup::HeroArtifactsPopup(const CGHeroInstance * hero, const Point 
 	pos.w = pad * 2 + columns * cell;
 	pos.h = top + pad + rows * cell;
 	backgroundTexture = std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, pos.w, pos.h));
-	backgroundTexture->setPlayerColor(hero->getOwner());
+	backgroundTexture->setPlayerColor(DmbSeatColours::shown(hero->getOwner())); // S335
 	title = std::make_shared<CLabel>(pos.w / 2, 14, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW,
 		LIBRARY->generaltexth->translate(worn.empty() ? "vcmi.dmb.battle.heroWearsNothing" : "vcmi.dmb.battle.heroWears"));
 	for(size_t i = 0; i < worn.size(); ++i)

@@ -11,6 +11,7 @@
 #include "StdInc.h"
 
 #include "InterfaceObjectConfigurable.h"
+#include "MenuColour.h"
 
 #include "../CPlayerInterface.h"
 #include "../GameEngine.h"
@@ -549,6 +550,19 @@ void InterfaceObjectConfigurable::chooseOption(const JsonNode & config) const
 		values.push_back(value);
 		names.push_back(readText(option.Vector()[1]));
 	}
+	// DMB (S387, the Reviewer, December 24th): nothing stored yet: the list opens on the line the player sees beside the button (the label's "emptyText"), not on the
+	// first one, or OK without a choice changed the setting ("Template" shown, "Lakes" marked and taken)
+	if(stored.isNull())
+	{
+		for(const auto & [label, spec] : settingLabels)
+		{
+			if(label.expired() || spec["setting"].String() != config["setting"].String())
+				continue;
+			const auto shown = std::find(names.begin(), names.end(), settingLabelText(spec));
+			if(shown != names.end())
+				current = shown - names.begin();
+		}
+	}
 	if(names.empty())
 	{
 		logGlobal->error("The chooser for %s lists no options", config["setting"].String());
@@ -932,6 +946,9 @@ std::shared_ptr<CFilledTexture> InterfaceObjectConfigurable::buildTexture(const 
 	logGlobal->debug("Building widget CFilledTexture");
 	auto rect = readRect(config["rect"]);
 	auto playerColor = readPlayerColor(config["color"]);
+	// DMB (S379, S339): a layout that asks for the blue texture outside a game means the menus' own background, which has the player's menu colour
+	if(config["color"].String() == "blue" && !GAME->interface())
+		playerColor = menuColour();
 	if(playerColor.isValidPlayer())
 	{
 		auto result = std::make_shared<FilledTexturePlayerColored>(rect);

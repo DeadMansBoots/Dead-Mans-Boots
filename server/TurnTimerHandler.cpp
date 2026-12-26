@@ -108,6 +108,9 @@ void TurnTimerHandler::update(int waitTimeMs)
 
 	for(PlayerColor player(0); player < PlayerColor::PLAYER_LIMIT; ++player)
 	{
+		// DMB (S764L): a color that is not in the game has no turn and no heroes; asked about it all the same, each time with an error line, the log of a game of 31 days grew to 135 MB
+		if(!gameHandler.gameInfo().getPlayerState(player, false))
+			continue;
 		if(gameHandler.gameState().isPlayerMakingTurn(player))
 			onPlayerMakingTurn(player, waitTimeMs);
 		

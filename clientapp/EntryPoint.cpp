@@ -178,6 +178,7 @@ int main(int argc, char * argv[])
 		("autoSkip", "automatically skip turns in GUI")
 		("disable-video", "disable video player")
 		("nointro,i", "skips intro movies")
+		("menuPreviews", po::value<std::string>(), "draw the launcher's preview pictures of the menus into this folder, without a window, and exit")
 		("donotstartserver,d","do not attempt to start server and just connect to it instead server")
 		("serverport", po::value<si64>(), "override port specified in config file")
 		("savefrequency", po::value<si64>(), "limit auto save creation to each N days");
@@ -272,7 +273,29 @@ int main(int argc, char * argv[])
 		handleFatalError(e.what(), true);
 	}
 
+	if(vm.count("menuPreviews"))
+	{
+		// DMB (S379): nothing of the player's is written from here on; the pictures are 800x600, without sound or intro, over a menu picture that stays the same
+		keepSettingsInMemory();
+		Settings video = settings.write["video"];
+		video["resolution"]["width"].Integer() = 800;
+		video["resolution"]["height"].Integer() = 600;
+		video["resolution"]["scaling"].Integer() = 100;
+		video["fullscreen"].Bool() = false;
+		video["showIntro"].Bool() = false;
+		video["upscalingFilter"].String() = "none";
+		Settings general = settings.write["general"];
+		general["music"].Integer() = 0;
+		general["sound"].Integer() = 0;
+		general["lastSettingsTab"].Integer() = 0;
+		Settings reports = settings.write["launcher"]["sendCrashReports"];
+		reports->Bool() = false; // a slow frame of this run is nobody's report
+		if(general["mainMenuBackground"].String() == "random")
+			general["mainMenuBackground"].String() = "default";
+	}
 	Settings session = settings.write["session"];
+	if(vm.count("menuPreviews"))
+		session["menuPreviews"].String() = vm["menuPreviews"].as<std::string>();
 	auto setSettingBool = [&](const std::string & key, const std::string & arg) {
 		Settings s = settings.write(vstd::split(key, "/"));
 		if(vm.count(arg))
@@ -404,6 +427,8 @@ int main(int argc, char * argv[])
 		else if (!settings["session"]["headless"].Bool())
 		{
 			GAME->mainmenu()->makeActiveInterface();
+			if(vm.count("menuPreviews"))
+				GAME->startMenuPreviews(vm["menuPreviews"].as<std::string>());
 
 			bool playIntroVideo = !vm.count("battle") && !vm.count("nointro") && settings["video"]["showIntro"].Bool();
 			if(playIntroVideo)
@@ -423,7 +448,12 @@ int main(int argc, char * argv[])
 			{
 				if (ENGINE)
 				{
-					checkForModLoadingFailure();
+					if(settings["session"]["menuPreviews"].String().empty())
+					{
+						checkForModLoadingFailure();
+						if(settings["session"]["testmap"].isNull() && settings["session"]["testsave"].isNull())
+							GAME->server().offerKeptSeat();
+					}
 					ENGINE->mainLoop();
 				}
 				else

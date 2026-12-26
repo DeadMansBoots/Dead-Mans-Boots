@@ -43,6 +43,8 @@ public:
 	virtual void askAboutDroppedSeats() {}
 	/// DMB (S717-KICK): one line in the host's chat, for a command only the host can type
 	virtual void tellHost(const MetaString & text) {}
+	/// DMB (S751): only inactive seats are left, the game stands still until the host lets somebody play
+	virtual void nobodyIsLeftToPlay() {}
 	virtual bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const = 0;
 	virtual void applyPack(CPackForClient & pack) = 0;
 	virtual void sendPack(CPackForClient & pack, GameConnectionID connectionID) = 0;

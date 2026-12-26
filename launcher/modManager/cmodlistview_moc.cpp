@@ -300,6 +300,7 @@ void CModListView::reload(const QString & modToSelect)
 void CModListView::loadRepositories()
 {
 	accumulatedRepositoryData.clear();
+	lastRepositoryData.clear();
 
 	QStringList repositories;
 
@@ -466,6 +467,10 @@ QString CModListView::genModInfoText(const ModState & mod)
 		else
 			result += replaceIfNotEmpty(mod.getRepositoryVersion(), lineTemplate.arg(tr("Latest version")));
 	}
+
+	// DMB (S764M): an update with the same version number says why
+	if(mod.isUpdateAvailable() && mod.hasOtherFiles())
+		result += "**" + tr("Update") + "**: " + tr("the mod's authors changed its files but not its version number. Press \"Update\" to get the newer files.") + "\n\n";
 
 	// DMB (S084): a newer version is out but needs a newer game engine than this DMB has: not offered, and the installed copy stays
 	if(mod.isUpdateBlocked() || (!mod.isInstalled() && !mod.isRepositoryCompatible()))
@@ -996,6 +1001,7 @@ void CModListView::downloadFile(QString file, QUrl url, QString description, qin
 	}
 
 	Helper::keepScreenOn(true);
+	requestedDownloads[file] = {file, url, description, sizeBytes, {}};
 	dlManager->downloadFile(url, file, sizeBytes);
 }
 
@@ -1027,33 +1033,19 @@ void CModListView::contentExtractionProgress(QString modName, qint64 current, qi
 
 void CModListView::downloadFinished(QStringList savedFiles, QStringList failedFiles, QStringList errors)
 {
-	QString title = tr("Download failed");
-	QString firstLine = tr("Unable to download all files.\n\nEncountered errors:\n\n");
-	QString lastLine = tr("\n\nInstall successfully downloaded?");
-	bool doInstallFiles = false;
+	// every failed file comes with its error
+	assert(failedFiles.size() == errors.size());
 
-	// if all files were d/loaded there should be no errors. And on failure there must be an error
-	assert(failedFiles.empty() == errors.empty());
-
-	if(savedFiles.empty())
+	// DMB (S722, K, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"; stock VCMI asks whether to install the ones
+	// that worked, with No as the default, and never tries the others again)
+	for(int i = 0; i < failedFiles.size(); ++i)
 	{
-		// no successfully downloaded mods
-		QMessageBox::warning(this, title, firstLine + errors.join("\n"), QMessageBox::Ok, QMessageBox::Ok);
+		DownloadRequest request = requestedDownloads.value(QFileInfo(failedFiles[i]).fileName());
+		request.error = errors.value(i);
+		logGlobal->warn("Download failed: %s: %s", qUtf8Printable(request.file), qUtf8Printable(request.error));
+		failedDownloads.push_back(request);
 	}
-	else if(!failedFiles.empty())
-	{
-		// some mods were not downloaded
-		int result = QMessageBox::warning (this, title, firstLine + errors.join("\n") + lastLine,
-							QMessageBox::Yes | QMessageBox::No, QMessageBox::No );
-
-		if(result == QMessageBox::Yes)
-			doInstallFiles = true;
-	}
-	else
-	{
-		// everything OK
-		doInstallFiles = true;
-	}
+	requestedDownloads.clear();
 
 	enqueuedModDownloads.clear();
 	dlManager->deleteLater();
@@ -1062,11 +1054,87 @@ void CModListView::downloadFinished(QStringList savedFiles, QStringList failedFi
 	ui->progressBar->setMaximum(0);
 	ui->progressBar->setValue(0);
 
-	if(doInstallFiles)
+	if(!savedFiles.empty())
+	{
+		// a page of the mod list or a screenshot is not something the player installed
+		for(const auto & file : savedFiles)
+			if(!file.endsWith(".json", Qt::CaseInsensitive) && !file.endsWith(".md", Qt::CaseInsensitive) && !file.endsWith(".png", Qt::CaseInsensitive))
+				othersInstalled = true;
 		installFiles(savedFiles);
+	}
 
 	Helper::keepScreenOn(false);
 	hideProgressBar();
+	offerRetry();
+}
+
+void CModListView::offerRetry()
+{
+	// the catalog comes in two rounds, its list and then each mod's page: the player is asked once, when both are over
+	if(dlManager)
+		return;
+	if(failedDownloads.isEmpty())
+	{
+		unfinishedImport.clear();
+		return;
+	}
+
+	const QList<DownloadRequest> missing = failedDownloads;
+	failedDownloads.clear();
+
+	const int shownAtMost = 10; // a server that is down can fail hundreds of files
+	QStringList lines;
+	for(int i = 0; i < missing.size() && i < shownAtMost; ++i)
+		lines.push_back(QString("%1: %2").arg(missing[i].description.left(1).toUpper() + missing[i].description.mid(1), missing[i].error));
+	lines.removeDuplicates();
+	if(missing.size() > shownAtMost)
+		lines.push_back(tr("and %n more", "", missing.size() - shownAtMost));
+
+	QString text = tr("These downloads failed:") + "\n\n" + lines.join("\n") + "\n\n";
+	if(othersInstalled)
+		text += tr("Everything else is installed.") + " ";
+	if(!enableAfterRetry.isEmpty())
+	{
+		QStringList names;
+		for(const auto & mod : enableAfterRetry)
+			names.push_back(modStateModel->isModExists(mod) ? modStateModel->getMod(mod).getName() : mod);
+		text += tr("Still switched off, because they need a missing mod: %1.").arg(names.join(", ")) + " ";
+	}
+	text += tr("Press \"Retry\" to download only what is missing.");
+	othersInstalled = false;
+
+	QMessageBox box(QMessageBox::Warning, tr("Download failed"), text, QMessageBox::NoButton, this);
+	box.setTextFormat(Qt::PlainText);
+	QPushButton * retry = box.addButton(tr("Retry"), QMessageBox::AcceptRole);
+	QPushButton * close = box.addButton(tr("Close"), QMessageBox::RejectRole);
+	box.setDefaultButton(retry);
+	box.setEscapeButton(close);
+	box.exec();
+	if(box.clickedButton() != retry)
+	{
+		enableAfterRetry.clear();
+		if(!unfinishedImport.isNull())
+			activatingPreset.clear(); // the imported list is not switched on by the next mod somebody installs
+		unfinishedImport.clear();
+		return;
+	}
+
+	if(!unfinishedImport.isNull())
+		activatingPreset = QString::fromStdString(unfinishedImport["name"].String());
+
+	logGlobal->info("Download again: %d file(s)", static_cast<int>(missing.size()));
+	for(const auto & request : missing)
+	{
+		// a part of the catalog is added to the mod list that is there; alone, it would replace the whole list
+		if(request.file.endsWith(".json", Qt::CaseInsensitive) || request.file.endsWith(".md", Qt::CaseInsensitive))
+			accumulatedRepositoryData = lastRepositoryData;
+	}
+	for(const auto & request : missing)
+	{
+		if(request.file.endsWith(".zip", Qt::CaseInsensitive))
+			enqueuedModDownloads.push_back(request.file.left(request.file.size() - 4));
+		downloadFile(request.file, request.url, request.description, request.sizeBytes);
+	}
 }
 
 void CModListView::hideProgressBar()
@@ -1291,6 +1359,7 @@ void CModListView::installFiles(QStringList files)
 				// This is json of a single mod. Extract name of mod and add it to repo
 				auto modName = QFileInfo(filename).completeBaseName().toStdString();
 				auto modNameLower = boost::algorithm::to_lower_copy(modName);
+				repoData.Struct().erase("rulesNumber"); // DMB (S764M): the catalog's alone, which gives it with an address of a fixed commit
 				JsonUtils::merge(accumulatedRepositoryData[modNameLower], repoData);
 			}
 		}
@@ -1319,6 +1388,7 @@ void CModListView::installFiles(QStringList files)
 		logGlobal->info("Installing repository: started");
 		manager->setRepositoryData(accumulatedRepositoryData);
 		modModel->reloadViewModel();
+		lastRepositoryData = accumulatedRepositoryData;
 		accumulatedRepositoryData.clear();
 
 		static const QString repositoryCachePath = CLauncherDirs::downloadsPath() + "/repositoryCache.json";
@@ -1446,6 +1516,10 @@ void CModListView::installMods(QStringList archives)
 
 	if (!activatingPreset.isEmpty())
 	{
+		// DMB (S764): the settings of a mod that is not installed are dropped from the preset when the mods are read again, so a mod that came with "Retry"
+		// had its default parts switched on in place of the parts of the imported list, and could not meet the other players' mods
+		if(!unfinishedImport.isNull())
+			modStateModel->importPreset(unfinishedImport);
 		modStateModel->activatePreset(activatingPreset);
 		activatingPreset.clear();
 	}
@@ -1503,6 +1577,24 @@ void CModListView::installMods(QStringList archives)
 		if(modStateModel->isModExists(mod) && modStateModel->isModEnabled(mod))
 			manager->disableMod(mod);
 
+	// DMB (S722): a mod that needs one whose download failed is switched on when a retry brings that one, not refused now
+	for(const QString & mod : enableAfterRetry)
+		if(!modsToEnable.contains(mod) && isModInstalled(mod))
+			modsToEnable.push_back(mod);
+	enableAfterRetry.clear();
+	QStringList missingMods;
+	for(const auto & request : failedDownloads)
+		if(request.file.endsWith(".zip", Qt::CaseInsensitive))
+			missingMods.push_back(request.file.left(request.file.size() - 4));
+	for(const QString & mod : QStringList(modsToEnable))
+	{
+		for(const QString & needed : getModsToInstall(mod))
+			if(missingMods.contains(needed, Qt::CaseInsensitive) && !enableAfterRetry.contains(mod))
+				enableAfterRetry.push_back(mod);
+		if(enableAfterRetry.contains(mod))
+			modsToEnable.removeAll(mod);
+	}
+
 	if(!modsToEnable.empty())
 	{
 		try
@@ -1551,6 +1643,12 @@ void CModListView::installMods(QStringList archives)
 				manager->disableMod(submod);
 		}
 	}
+
+	// DMB (BUG1225E): reload() above drew the list and the buttons while the mods were installed but not switched on again yet, and nothing drew them
+	// after that: the button read "Enable" for a mod that is on (stock does the same)
+	for(const auto & mod : modNames)
+		if(modStateModel->isModExists(mod))
+			modModel->modChanged(mod);
 
 	checkManagerErrors();
 
@@ -1719,6 +1817,12 @@ void CModListView::on_abortButton_clicked()
 {
 	delete dlManager;
 	dlManager = nullptr;
+	requestedDownloads.clear();
+	failedDownloads.clear();
+	enableAfterRetry.clear();
+	if(!unfinishedImport.isNull())
+		activatingPreset.clear();
+	unfinishedImport.clear();
 	Helper::keepScreenOn(false);
 	hideProgressBar();
 }
@@ -2049,6 +2153,7 @@ void CModListView::importPreset(const JsonNode & data)
 	else
 	{
 		activatingPreset = presetName;
+		unfinishedImport = data;
 		for (const auto & modID : modList)
 		{
 			if (modStateModel->isModExists(modID))

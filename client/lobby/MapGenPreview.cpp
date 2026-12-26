@@ -216,6 +216,12 @@ void work()
 
 }
 
+bool MapGenPreview::waiting()
+{
+	std::lock_guard guard(pending().lock);
+	return pending().running;
+}
+
 bool MapGenPreview::applies(const CMapGenOptions & options)
 {
 	return generatorFor(options).has_value();

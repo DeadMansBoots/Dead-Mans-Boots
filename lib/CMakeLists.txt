@@ -199,6 +199,7 @@ set(lib_MAIN_SRCS
 	modding/AddonCode.cpp
 	modding/MapGenerators.cpp
 	modding/ModDescription.cpp
+	modding/ModFiles.cpp
 	modding/ModIncompatibility.cpp
 	modding/ModManager.cpp
 	modding/ModUtility.cpp
@@ -656,6 +657,7 @@ set(lib_MAIN_HEADERS
 	modding/AddonCode.h
 	modding/MapGenerators.h
 	modding/ModDescription.h
+	modding/ModFiles.h
 	modding/ModIncompatibility.h
 	modding/ModManager.h
 	modding/ModScope.h

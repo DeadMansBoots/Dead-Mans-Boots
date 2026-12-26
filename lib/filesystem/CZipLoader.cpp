@@ -192,6 +192,25 @@ std::vector<std::string> ZipArchive::listFiles()
 	return ret;
 }
 
+std::vector<std::pair<std::string, ui32>> ZipArchive::listChecksums()
+{
+	std::vector<std::pair<std::string, ui32>> ret;
+	int result = unzGoToFirstFile(archive);
+	for(; result == UNZ_OK; result = unzGoToNextFile(archive))
+	{
+		unz_file_info64 info;
+		if(unzGetCurrentFileInfo64(archive, &info, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
+			throw std::runtime_error("the table of an archive cannot be read");
+		std::vector<char> name(info.size_filename + 1);
+		if(unzGetCurrentFileInfo64(archive, &info, name.data(), static_cast<uLong>(name.size()), nullptr, 0, nullptr, 0) != UNZ_OK)
+			throw std::runtime_error("the table of an archive cannot be read");
+		ret.emplace_back(std::string(name.data(), info.size_filename), static_cast<ui32>(info.crc));
+	}
+	if(result != UNZ_END_OF_LIST_OF_FILE)
+		throw std::runtime_error("the table of an archive cannot be read");
+	return ret;
+}
+
 ZipArchive::ZipArchive(const boost::filesystem::path & from)
 {
 	CDefaultIOApi zipAPI;

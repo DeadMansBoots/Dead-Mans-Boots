@@ -99,6 +99,9 @@ public:
 	void gateStateChanged(const EGateState state);
 	void stackIsCatapulting(const CatapultAttack & ca);
 
+	/// DMB (S764Q): for a window opened in the middle of a battle: walls, towers and the gate as they are now
+	void showPresentState();
+
 	/// call-ins from other battle controllers
 	void showAbsoluteObstacles(Canvas & canvas);
 	void collectRenderableObjects(BattleRenderer & renderer);

@@ -10,6 +10,9 @@
 #include "StdInc.h"
 #include "GeneralOptionsTab.h"
 
+#include "SettingsMainWindow.h"
+#include "../HostControlsWindow.h"
+
 #include "CPlayerInterface.h"
 #include "CServerHandler.h"
 #include "media/IMusicPlayer.h"
@@ -215,6 +218,17 @@ GeneralOptionsTab::GeneralOptionsTab()
 		GAME->server().sendLobbyPack(policy);
 	});
 
+	// DMB (S009): the host's page; the settings window closes under it
+	addCallback("openHostControls", [](int)
+	{
+		ENGINE->dispatchMainThread([]()
+		{
+			if(const auto settingsWindow = ENGINE->windows().topWindow<SettingsMainWindow>())
+				settingsWindow->close();
+			HostControlsWindow::open();
+		});
+	});
+
 	build(config);
 
 	std::shared_ptr<CLabel> scalingLabel = widget<CLabel>("scalingLabel");
@@ -265,6 +279,9 @@ GeneralOptionsTab::GeneralOptionsTab()
 	std::shared_ptr<CToggleButton> enableSubtitleCheckbox = widget<CToggleButton>("enableSubtitleCheckbox");
 	if (enableSubtitleCheckbox)
 		enableSubtitleCheckbox->setSelected(settings["general"]["enableSubtitle"].Bool());
+
+	if(auto hostControls = widget<CButton>("hostControlsButton"))
+		hostControls->block(!HostControlsWindow::canOpen());
 
 	if(auto allowJoin = widget<CToggleButton>("allowJoinCheckbox"))
 	{

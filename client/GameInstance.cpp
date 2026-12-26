@@ -14,6 +14,7 @@
 #include "CPlayerInterface.h"
 #include "CMT.h"
 #include "CServerHandler.h"
+#include "MenuPreviewMaker.h"
 #include "mapView/mapHandler.h"
 #include "globalLobby/GlobalLobbyClient.h"
 #include "mainmenu/CMainMenu.h"
@@ -86,8 +87,15 @@ void GameInstance::onGlobalLobbyInterfaceActivated()
 	server().getGlobalLobby().activateInterface();
 }
 
+void GameInstance::startMenuPreviews(const boost::filesystem::path & folder)
+{
+	menuPreviews = std::make_unique<MenuPreviewMaker>(folder);
+}
+
 void GameInstance::onUpdate()
 {
+	if(menuPreviews)
+		menuPreviews->update();
 	if (interfaceInstance)
 		interfaceInstance->update();
 }

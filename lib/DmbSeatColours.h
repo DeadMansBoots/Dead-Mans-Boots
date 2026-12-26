@@ -23,6 +23,8 @@ namespace DmbSeatColours
 {
 	/// the colour a seat is drawn in; a neutral or invalid colour is returned unchanged
 	DLL_LINKAGE PlayerColor shown(PlayerColor seat);
+	/// that colour's name with a capital, "Purple": what a text calls the seat (S335: a purple seat was called Red in the host's questions)
+	DLL_LINKAGE std::string name(PlayerColor seat);
 	/// take the picks of every seat of this StartInfo (nullptr: back to stock)
 	DLL_LINKAGE void update(const StartInfo * info);
 }

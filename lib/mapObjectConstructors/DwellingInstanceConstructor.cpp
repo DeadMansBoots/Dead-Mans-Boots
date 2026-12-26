@@ -169,6 +169,13 @@ bool DwellingInstanceConstructor::producesCreature(const CCreature * crea) const
 	return false;
 }
 
+CreatureID DwellingInstanceConstructor::ownCreature(size_t level) const
+{
+	if(level >= availableCreatures.size() || availableCreatures[level].empty())
+		return CreatureID::NONE;
+	return availableCreatures[level].front()->getId();
+}
+
 std::vector<const CCreature *> DwellingInstanceConstructor::getProducedCreatures() const
 {
 	std::vector<const CCreature *> creatures; //no idea why it's 2D, to be honest

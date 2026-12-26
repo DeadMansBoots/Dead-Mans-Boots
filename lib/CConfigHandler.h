@@ -124,6 +124,13 @@ public:
 using SettingsChangeObserver = std::function<void(const std::string & file, const std::vector<std::string> & path, const JsonNode & before, const JsonNode & after)>;
 DLL_LINKAGE void setSettingsChangeObserver(SettingsChangeObserver observer);
 
+/// DMB (S379): from here on no settings file is written: a run that draws the launcher's preview pictures changes nothing of the player's
+DLL_LINKAGE void keepSettingsInMemory();
+
+/// DMB (S385): writes `text` beside `file` and then puts it in its place, so a program that ends in the middle (a crash) leaves the old file whole;
+/// stock emptied the file first. False when nothing could be written
+DLL_LINKAGE bool writeWholeFile(const boost::filesystem::path & file, const std::string & text);
+
 extern DLL_LINKAGE SettingsStorage settings;
 extern DLL_LINKAGE SettingsStorage persistentStorage;
 extern DLL_LINKAGE SettingsStorage keyBindingsConfig;

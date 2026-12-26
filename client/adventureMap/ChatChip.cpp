@@ -11,6 +11,7 @@
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 #include "../gui/WindowHandler.h"
+#include "../render/Canvas.h"
 #include "../render/Colors.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
 #include "../widgets/TextControls.h"
@@ -33,11 +34,10 @@ ChatChip::ChatChip(const Rect & area, bool onlyWhileOpen)
 	// K, November 4th: the minimized box sits offset from the corner garnish (the gold frill and the red orb): right of them, above the frame's bottom line
 	pos = Rect(area.x + 40, area.y + area.h - CHIP_H - 4, CHIP_W, CHIP_H);
 	ChatConsoleWindow::chipArea = chipShown() ? pos : Rect();
-	// K's mockup (October 22nd): a framed box in the screen frame's red rail: a red band, a thin gold line, a plum fill
-	const ColorRGBA red = ChatConsoleWindow::bandColour();
+	// K's mockup (October 22nd): a framed box in the screen frame's red rail: a red band, a thin gold line, a plum fill. The band is drawn in show(), in the
+	// colour of the player whose screen it is now: in a hot seat game one chip serves every player (S302)
 	const ColorRGBA gold(232, 204, 120, 255);
 	const ColorRGBA plum(44, 10, 48, 255);
-	background = std::make_shared<TransparentFilledRectangle>(Rect(0, 0, CHIP_W, CHIP_H), red);
 	frame = std::make_shared<TransparentFilledRectangle>(Rect(1, 2, CHIP_W - 2, CHIP_H - 4), plum, gold, 1);
 	label = std::make_shared<CLabel>(8, CHIP_H / 2, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::YELLOW, "");
 	// the badge: a round disc, dark red inside a gold ring (K's mockup), drawn as one-pixel rows: a gold disc of radius 8, a dark red one of radius 6 on it
@@ -80,7 +80,10 @@ void ChatChip::showAll(Canvas & to)
 void ChatChip::show(Canvas & to)
 {
 	if(chipShown())
+	{
+		to.drawColorBlended(Rect(pos.x, pos.y, CHIP_W, CHIP_H), ChatConsoleWindow::bandColour());
 		CIntObject::showAll(to);
+	}
 	else if(panel)
 		panel->showAll(to); // the chip is not drawn while the console is open, the console (its child) is
 }

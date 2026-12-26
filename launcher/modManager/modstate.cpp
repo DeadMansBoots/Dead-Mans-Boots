@@ -244,6 +244,11 @@ bool ModState::isUpdateAvailable() const
 	return impl.isUpdateAvailable();
 }
 
+bool ModState::hasOtherFiles() const
+{
+	return impl.hasOtherFiles();
+}
+
 bool ModState::isCompatible() const
 {
 	return impl.isCompatible();

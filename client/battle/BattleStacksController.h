@@ -110,6 +110,8 @@ public:
 
 	void stackReset(const CStack * stack);
 	void stackAdded(const CStack * stack, bool instant); //new stack appeared on battlefield
+	/// DMB (S764Q): for a window opened in the middle of a battle: those who died before lie on the ground
+	void showPresentState();
 	void stackRemoved(uint32_t stackID); //stack disappeared from batlefiled
 	void stackActivated(const CStack *stack); //active stack has been changed
 	void stackMoved(const CStack *stack, const BattleHexArray & destHex, int distance); //stack with id number moved to destHex

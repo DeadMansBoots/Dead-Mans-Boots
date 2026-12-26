@@ -230,6 +230,9 @@ void AboutProjectView::on_pushButtonExportLogs_clicked()
 			// Skip persistent storage to avoid logging private data (e.g. lobby login tokens)
 			if (fi.fileName().compare(QStringLiteral("persistentStorage.json"), Qt::CaseInsensitive) == 0)
 				continue;
+			// DMB (Q1225B): the proof of a seat in a running game, with the host's address
+			if (fi.fileName().compare(QStringLiteral("dmbSeat.json"), Qt::CaseInsensitive) == 0)
+				continue;
 
 			QFile f(fi.absoluteFilePath());
 			if (!f.open(QIODevice::ReadOnly))

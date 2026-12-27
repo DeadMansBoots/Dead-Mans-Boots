@@ -491,6 +491,7 @@ set(vcmiclientcommon_HEADERS
 	MenuPreviewMaker.h
 	PlayerLocalState.h
 	PlayRecorder.h
+	ConnectionAttempt.h
 	CServerHandler.h
 	Client.h
 	ClientCommandManager.h

@@ -194,6 +194,7 @@ void CServerHandler::threadRunNetwork()
 
 void CServerHandler::resetStateForLobby(EStartMode mode, ESelectionScreen screen, EServerMode newServerMode, const std::vector<std::string> & playerNames)
 {
+	endConnectionAttempt(); // nothing of an earlier attempt may act in the new lobby
 	hostClientId = GameConnectionID::INVALID;
 	// a new lobby has no page or generator settings of a host yet (the last lobby's would be shown in it)
 	hostViewAction = 0;
@@ -311,11 +312,45 @@ void CServerHandler::closeWaitingConnection()
 	networkConnection.reset();
 }
 
+std::unique_lock<std::mutex> CServerHandler::lockForAttempts()
+{
+	return lockInterfaceIfPresent();
+}
+
+void CServerHandler::endConnectionAttempt()
+{
+	const auto * attempt = connectionAttempts.current();
+	if(!attempt)
+		return;
+	if(attempt->comeBackUntil)
+		DmbRejoin::autoAnswerUntil() = std::chrono::steady_clock::time_point(); // an offer of another game is asked about
+	comingBack = false;
+	connectionAttempts.end();
+}
+
+void CServerHandler::cancelConnection()
+{
+	logNetwork->info("Connection aborted by player!");
+	endConnectionAttempt();
+	closeWaitingConnection();
+	setState(EClientState::CONNECTION_CANCELLED); // tells a local server to stop
+	if(!serverRunner)
+		return;
+	// the attempt that would have waited for its server has ended: it is waited for here, or the next join would take this client for its host
+	if(networkConnection)
+		networkConnection->close();
+	networkConnection.reset();
+	serverRunner->wait();
+	serverRunner.reset();
+}
+
 void CServerHandler::connectToServer(const std::string & addr, const ui16 port)
 {
 	// DMB (S764J): a player who waited for the host's answer, pressed Cancel and joined again had two connections. The host said yes to both, every pack came twice, and
 	// the second restart of the same game crashed. Stock answers at once and has no such wait
 	closeWaitingConnection();
+	endConnectionAttempt();
+	ConnectionAttempt & attempt = connectionAttempts.begin();
 	setState(EClientState::CONNECTING);
 	serverHostname = addr;
 	serverPort = port;
@@ -328,94 +363,62 @@ void CServerHandler::connectToServer(const std::string & addr, const ui16 port)
 		Settings remotePort = settings.write["server"]["remotePort"];
 		remotePort->Integer() = port;
 
-		networkHandler->connectToRemote(*this, addr, port);
+		networkHandler->connectToRemote(attempt, addr, port);
 	}
 	else
 	{
-		serverRunner->connect(*networkHandler, *this);
+		serverRunner->connect(*networkHandler, attempt);
 	}
 }
 
-void CServerHandler::onConnectionFailed(const std::string & errorMessage)
+void CServerHandler::onAttemptFailed(ConnectionAttempt & attempt, const std::string & errorMessage)
 {
-	if(autoRejoin && getState() == EClientState::CONNECTION_CANCELLED)
-	{
-		autoRejoin = false; // the player pressed Cancel on the connecting window
-		return;
-	}
 	assert(getState() == EClientState::CONNECTING);
-	auto interfaceLock = lockInterfaceIfPresent();
 
 	if (isServerLocal())
 	{
 		// retry - local server might be still starting up
 		logNetwork->debug("\nCannot establish connection. %s. Retrying...", errorMessage);
-		networkHandler->createTimer(*this, std::chrono::milliseconds(100));
+		networkHandler->createTimer(attempt, std::chrono::milliseconds(100));
 	}
-	else if(autoRejoin && std::chrono::steady_clock::now() < autoRejoinDeadline)
+	else if(attempt.comeBackUntil && std::chrono::steady_clock::now() < *attempt.comeBackUntil)
 	{
 		// DMB (automatic reconnect): the host is not reachable yet, try again in 5 seconds
 		logNetwork->info("Reconnect: no connection yet (%s), trying again in 5 seconds", errorMessage);
-		networkHandler->createTimer(*this, std::chrono::milliseconds(5000));
+		networkHandler->createTimer(attempt, std::chrono::milliseconds(5000));
 	}
 	else
 	{
 		// remote server refused connection - show error message
-		if(autoRejoin)
+		if(attempt.comeBackUntil)
 		{
-			autoRejoin = false;
-			DmbRejoin::autoAnswerUntil() = std::chrono::steady_clock::time_point();
 			logNetwork->info("Reconnect: no connection within 3 minutes, giving up");
 			DmbRejoin::askNoMore();
 			ENGINE->windows().popWindows(ENGINE->windows().topWindow<CSimpleJoinScreen>() ? 1 : 0);
 		}
+		endConnectionAttempt();
 		setState(EClientState::NONE);
 		CInfoWindow::showInfoDialog(LIBRARY->generaltexth->translate("vcmi.mainMenu.serverConnectionFailed"), {});
 	}
 }
 
-void CServerHandler::onTimer()
+void CServerHandler::onAttemptTimer(ConnectionAttempt & attempt)
 {
-	auto interfaceLock = lockInterfaceIfPresent();
-
-	if(autoRejoin)
-	{
-		// DMB (automatic reconnect): the next attempt to reach the host's server
-		if(getState() == EClientState::CONNECTION_CANCELLED)
-		{
-			autoRejoin = false;
-			DmbRejoin::autoAnswerUntil() = std::chrono::steady_clock::time_point();
-			return;
-		}
-		networkHandler->connectToRemote(*this, serverHostname, serverPort);
-		return;
-	}
-
-	if(getState() == EClientState::CONNECTION_CANCELLED)
-	{
-		logNetwork->info("Connection aborted by player!");
-		serverRunner->wait();
-		serverRunner.reset();
-		if (ENGINE && ENGINE->windows().topWindow<CSimpleJoinScreen>() != nullptr)
-			ENGINE->windows().popWindows(1);
-		return;
-	}
-
-	assert(isServerLocal());
-	serverRunner->connect(*networkHandler, *this);
+	// the next try of this attempt
+	if(isServerLocal())
+		serverRunner->connect(*networkHandler, attempt);
+	else
+		networkHandler->connectToRemote(attempt, serverHostname, serverPort);
 }
 
-void CServerHandler::onConnectionEstablished(const NetworkConnectionPtr & netConnection)
+void CServerHandler::onAttemptEstablished(ConnectionAttempt & attempt, const NetworkConnectionPtr & netConnection)
 {
 	assert(getState() == EClientState::CONNECTING);
-
-	auto interfaceLock = lockInterfaceIfPresent();
 
 	networkConnection = netConnection;
 
 	logNetwork->info("Connection established");
-	comingBack = autoRejoin;
-	autoRejoin = false; // reached the server: if it refuses the client (the door is shut) that is the end of it, no retrying a refusal
+	comingBack = attempt.comeBackUntil.has_value(); // reached the server: if it refuses the client (the door is shut) that is the end of it, no retrying a refusal
 
 	if (serverMode == EServerMode::LOBBY_GUEST)
 	{
@@ -1693,11 +1696,14 @@ void CServerHandler::beginAutoRejoin(const std::string & addr, ui16 port)
 {
 	// the connecting window of a join by hand (with its Cancel button) does the connecting, and closes itself when the server answers; the lobby state is made new as the main menu does
 	logNetwork->info("Reconnect: the connection to %s:%d was lost, trying to come back for up to 3 minutes", addr, port);
-	autoRejoin = true;
-	autoRejoinDeadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
-	DmbRejoin::autoAnswerUntil() = autoRejoinDeadline + std::chrono::seconds(30);
 	resetStateForLobby(EStartMode::LOAD_GAME, ESelectionScreen::loadGame, EServerMode::LOCAL, {});
 	ENGINE->windows().createAndPushWindow<CSimpleJoinScreen>(false, addr, port);
+	// the window has begun the attempt; its answers wait for the interface lock, which this thread has
+	if(auto * attempt = connectionAttempts.current())
+	{
+		attempt->comeBackUntil = std::chrono::steady_clock::now() + std::chrono::minutes(3);
+		DmbRejoin::autoAnswerUntil() = *attempt->comeBackUntil + std::chrono::seconds(30);
+	}
 }
 
 void CServerHandler::waitForServerShutdown()
@@ -1733,7 +1739,8 @@ void CServerHandler::waitForServerShutdown()
 		if (getState() == EClientState::CONNECTING)
 		{
 			showServerError(LIBRARY->generaltexth->translate("vcmi.server.errors.existingProcess"));
-			setState(EClientState::CONNECTION_CANCELLED); // stop attempts to reconnect
+			endConnectionAttempt();
+			setState(EClientState::CONNECTION_CANCELLED);
 		}
 		logNetwork->error("Error: server failed to close correctly or crashed!");
 		logNetwork->error("Check log file for more info");

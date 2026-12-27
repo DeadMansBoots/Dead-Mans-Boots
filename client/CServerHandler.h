@@ -9,6 +9,8 @@
  */
 #pragma once
 
+#include "ConnectionAttempt.h"
+
 #include "../lib/CStopWatch.h"
 
 #include "../lib/network/NetworkInterface.h"
@@ -102,7 +104,7 @@ public:
 };
 
 /// structure to handle running server and connecting to it
-class CServerHandler final : public IServerAPI, public LobbyInfo, public INetworkClientListener, public INetworkTimerListener, boost::noncopyable
+class CServerHandler final : public IServerAPI, public LobbyInfo, public IConnectionAttemptOwner, boost::noncopyable
 {
 	friend class ApplyOnLobbyHandlerNetPackVisitor;
 
@@ -129,18 +131,21 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 	void onPacketReceived(const NetworkConnectionPtr &, const std::vector<std::byte> & message) override;
 	/// DMB (S084): the host's lobby state could not be read here (content this PC's mods do not have): says which, and leaves the lobby
 	void refuseUnreadablePack(const std::string & failure, const std::vector<std::string> & unknownContent, const ModCompatibilityInfo & hostMods);
-	void onConnectionFailed(const std::string & errorMessage) override;
-	void onConnectionEstablished(const NetworkConnectionPtr &) override;
 	void onDisconnected(const NetworkConnectionPtr &, const std::string & errorMessage) override;
-	void onTimer() override;
+
+	/// The network's answers about a connection come through the attempt they belong to: an attempt that was cancelled or replaced never acts again
+	ConnectionAttempts connectionAttempts{*this};
+	std::unique_lock<std::mutex> lockForAttempts() override;
+	void onAttemptFailed(ConnectionAttempt & attempt, const std::string & errorMessage) override;
+	void onAttemptEstablished(ConnectionAttempt & attempt, const NetworkConnectionPtr &) override;
+	void onAttemptTimer(ConnectionAttempt & attempt) override;
+	void endConnectionAttempt();
 
 	void applyPackOnLobbyScreen(CPackForLobby & pack);
 
-	/// DMB (automatic reconnect): a guest that lost its connection to a running game keeps trying to come back until this time (every 5 seconds); false when it is not trying
-	bool autoRejoin = false;
 	/// DMB (S012): the player chose to come back and the server was reached; until the game is here, the end of this connection means it did not work
 	bool comingBack = false;
-	std::chrono::steady_clock::time_point autoRejoinDeadline;
+	/// DMB (automatic reconnect): a guest that lost its connection to a running game keeps trying to come back for 3 minutes (every 5 seconds)
 	void beginAutoRejoin(const std::string & addr, ui16 port);
 	/// DMB (Q1225B): the game that is being ended was not left by the player: the connection was lost
 	bool endedByLostConnection = false;
@@ -214,6 +219,8 @@ public:
 	bool isDirectGuest() const;
 	/// DMB (S764J): ends the connection of a player who was still waiting to be let in (the host has not answered) and gives up or tries again
 	void closeWaitingConnection();
+	/// The player gives up while the game connects: the attempt ends here with all its tries, and with it the local server it was for
+	void cancelConnection();
 	/// DMB (Q1225B): asked once when the program starts: a game this player was in when the program ended
 	void offerKeptSeat();
 	const std::string & getLocalHostname() const;

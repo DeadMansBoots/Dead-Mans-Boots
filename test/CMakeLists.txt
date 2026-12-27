@@ -17,6 +17,7 @@ set(test_SRCS
  		JsonComparer.cpp
 		VCMIDirsTest.cpp
 
+		lobby/ConnectionAttemptTest.cpp
 		lobby/TimerStringTest.cpp
 
 		modding/MapGeneratorsTest.cpp

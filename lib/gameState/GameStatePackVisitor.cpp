@@ -1195,6 +1195,8 @@ void GameStatePackVisitor::visitSetObjectProperty(SetObjectProperty & pack)
 
 void GameStatePackVisitor::visitHeroLevelUp(HeroLevelUp & pack)
 {
+	if(pack.levelRaisedBefore)
+		return;
 	auto * hero = gs.getHero(pack.heroId);
 	assert(hero);
 	hero->levelUp();
@@ -1202,6 +1204,8 @@ void GameStatePackVisitor::visitHeroLevelUp(HeroLevelUp & pack)
 
 void GameStatePackVisitor::visitCommanderLevelUp(CommanderLevelUp & pack)
 {
+	if(pack.levelRaisedBefore)
+		return;
 	auto * hero = gs.getHero(pack.heroId);
 	assert(hero);
 	const auto & commander = hero->getCommander();

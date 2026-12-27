@@ -1312,6 +1312,8 @@ struct DLL_LINKAGE HeroLevelUp : public Query
 
 	PrimarySkill primskill = PrimarySkill::ATTACK;
 	std::vector<SecondarySkill> skills;
+	/// the choice is asked again, of an interface new in the seat: the level itself was raised before
+	bool levelRaisedBefore = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -1322,6 +1324,7 @@ struct DLL_LINKAGE HeroLevelUp : public Query
 		h & heroId;
 		h & primskill;
 		h & skills;
+		h & levelRaisedBefore;
 	}
 };
 
@@ -1331,6 +1334,8 @@ struct DLL_LINKAGE CommanderLevelUp : public Query
 	ObjectInstanceID heroId;
 
 	std::vector<ui32> skills; //0-5 - secondary skills, val-100 - special skill
+	/// as in HeroLevelUp
+	bool levelRaisedBefore = false;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -1340,6 +1345,7 @@ struct DLL_LINKAGE CommanderLevelUp : public Query
 		h & player;
 		h & heroId;
 		h & skills;
+		h & levelRaisedBefore;
 	}
 };
 

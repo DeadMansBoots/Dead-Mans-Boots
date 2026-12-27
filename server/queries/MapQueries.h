@@ -110,38 +110,54 @@ protected:
 	void askAgain(PlayerColor color) override;
 };
 
-class CHeroLevelUpDialogQuery : public CDialogQuery
+/// The choice after a level gained by a hero or a commander. The pack that asks for it also raises the level, in the game state of everybody:
+/// that happens once, and an interface that is asked again gets the question alone.
+class CLevelUpDialogQuery : public CDialogQuery
+{
+public:
+	CLevelUpDialogQuery(CGameHandler * owner, const CGHeroInstance * hero);
+
+	void onAdded(PlayerColor color) override;
+	void onExposure(QueryPtr topQuery) override;
+	void onInterfaceReady(PlayerColor color) override;
+	void onRemoval(PlayerColor color) final;
+	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
+
+	const CGHeroInstance * hero;
+protected:
+	/// whether the level can be raised, and the player asked, already
+	virtual bool canBeRaised(PlayerColor color) const = 0;
+	/// raises the level for everybody; asks the player if its interface is there to answer
+	virtual void raiseLevel(bool ask) = 0;
+	virtual void applyChoice(ui32 choice) = 0;
+private:
+	bool levelRaised = false;
+
+	void raiseOrAsk(PlayerColor color);
+};
+
+class CHeroLevelUpDialogQuery : public CLevelUpDialogQuery
 {
 public:
 	CHeroLevelUpDialogQuery(CGameHandler * owner, const HeroLevelUp &Hlu, const CGHeroInstance * Hero);
 
-	void onRemoval(PlayerColor color) override;
-	void onAdded(PlayerColor color) override;
-	void onExposure(QueryPtr topQuery) override;
-	void onInterfaceReady(PlayerColor color) override;
-	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
-
 	HeroLevelUp hlu;
-	const CGHeroInstance * hero;
-	bool prompted = false;
 protected:
+	bool canBeRaised(PlayerColor color) const override;
+	void raiseLevel(bool ask) override;
+	void applyChoice(ui32 choice) override;
 	void askAgain(PlayerColor color) override;
 };
 
-class CCommanderLevelUpDialogQuery : public CDialogQuery
+class CCommanderLevelUpDialogQuery : public CLevelUpDialogQuery
 {
 public:
 	CCommanderLevelUpDialogQuery(CGameHandler * owner, const CommanderLevelUp &Clu, const CGHeroInstance * Hero);
 
-	void onRemoval(PlayerColor color) override;
-	void onExposure(QueryPtr topQuery) override;
-	void onInterfaceReady(PlayerColor color) override;
-	void onAdded(PlayerColor color) override;
-	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
-
 	CommanderLevelUp clu;
-	const CGHeroInstance * hero;
-	bool prompted = false;
 protected:
+	bool canBeRaised(PlayerColor color) const override;
+	void raiseLevel(bool ask) override;
+	void applyChoice(ui32 choice) override;
 	void askAgain(PlayerColor color) override;
 };

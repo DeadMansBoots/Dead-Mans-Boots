@@ -315,150 +315,142 @@ void CTeleportDialogQuery::askAgain(PlayerColor color)
 	gh->gameServer().sendPackToPlayer(td, color);
 }
 
-CHeroLevelUpDialogQuery::CHeroLevelUpDialogQuery(CGameHandler * owner, const HeroLevelUp & Hlu, const CGHeroInstance * Hero):
-	CDialogQuery(owner), hero(Hero)
+CLevelUpDialogQuery::CLevelUpDialogQuery(CGameHandler * owner, const CGHeroInstance * hero):
+	CDialogQuery(owner), hero(hero)
 {
-	hlu = Hlu;
 	addPlayer(hero->tempOwner);
 }
 
-void CHeroLevelUpDialogQuery::onRemoval(PlayerColor color)
+void CLevelUpDialogQuery::onRemoval(PlayerColor color)
 {
 	if(!answer)
 	{
 		logGlobal->error("Query %d is removed without an answer: %s gets no skill for the level", queryID, hero->getObjectName());
 		return;
 	}
-	logGlobal->trace("Completing hero level-up query. %s gains skill %d", hero->getObjectName(), answer.value());
-	gh->levelUpHero(hero, hlu.skills[*answer]);
+	// a seat nobody plays can be answered for before anybody was asked
+	if(!levelRaised)
+	{
+		levelRaised = true;
+		raiseLevel(false);
+	}
+	applyChoice(*answer);
 }
 
-void CHeroLevelUpDialogQuery::onAdded(PlayerColor color)
+void CLevelUpDialogQuery::onAdded(PlayerColor color)
 {
-	if(prompted || answer)
-		return;
-
-	if(owner->topQuery(color).get() != this)
-		return;
-
-	if(!gh->uiReadyForDialogs.contains(color))
-		return;
-
-	prompted = true;
-	hlu.queryID = queryID;
-	gh->sendAndApply(hlu);
+	CDialogQuery::onAdded(color);
+	raiseOrAsk(color);
 }
 
-void CHeroLevelUpDialogQuery::onExposure(QueryPtr topQuery)
+void CLevelUpDialogQuery::onExposure(QueryPtr topQuery)
 {
-	if(prompted)
-		return;
-
-	if(answer)
+	if(isAnswered())
 	{
 		owner->popIfTop(*this);
 		return;
 	}
 
-	for(auto color : players)
-	{
-		if(owner->topQuery(color).get() != this)
-			continue;
-
-		if(!gh->uiReadyForDialogs.contains(color))
-			continue;
-
-		prompted = true;
-		hlu.queryID = queryID;
-		gh->sendAndApply(hlu);
-		break;
-	}
+	for(const auto & color : players)
+		raiseOrAsk(color);
 }
 
-void CHeroLevelUpDialogQuery::onInterfaceReady(PlayerColor color)
+void CLevelUpDialogQuery::onInterfaceReady(PlayerColor color)
 {
-	// one that waited for an interface is asked now
-	onExposure(owner->topQuery(color));
+	raiseOrAsk(color);
+}
+
+void CLevelUpDialogQuery::raiseOrAsk(PlayerColor color)
+{
+	if(levelRaised)
+	{
+		askIfUnseen(color);
+		return;
+	}
+
+	if(isAnswered() || owner->topQuery(color).get() != this || !canBeRaised(color))
+		return;
+
+	const bool ask = gh->seatHasInterface(color);
+	if(ask)
+		setSeen(color);
+	levelRaised = true;
+	raiseLevel(ask);
+}
+
+void CLevelUpDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
+{
+	visitedObject->heroLevelUpDone(*gh, visitingHero);
+}
+
+CHeroLevelUpDialogQuery::CHeroLevelUpDialogQuery(CGameHandler * owner, const HeroLevelUp & Hlu, const CGHeroInstance * Hero):
+	CLevelUpDialogQuery(owner, Hero), hlu(Hlu)
+{
+	hlu.queryID = queryID;
+}
+
+bool CHeroLevelUpDialogQuery::canBeRaised(PlayerColor color) const
+{
+	return gh->uiReadyForDialogs.contains(color);
+}
+
+void CHeroLevelUpDialogQuery::raiseLevel(bool ask)
+{
+	HeroLevelUp pack = hlu;
+	if(!ask)
+	{
+		pack.queryID = QueryID::NONE;
+		pack.skills.clear();
+	}
+	gh->sendAndApply(pack);
 }
 
 void CHeroLevelUpDialogQuery::askAgain(PlayerColor color)
 {
-	// the pack that asks also raises the level, so it cannot be sent twice
+	HeroLevelUp pack = hlu;
+	pack.levelRaisedBefore = true;
+	gh->gameServer().sendPackToPlayer(pack, color);
 }
 
-void CHeroLevelUpDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
+void CHeroLevelUpDialogQuery::applyChoice(ui32 choice)
 {
-	visitedObject->heroLevelUpDone(*gh, visitingHero);
+	logGlobal->trace("Completing hero level-up query. %s gains skill %d", hero->getObjectName(), choice);
+	gh->levelUpHero(hero, hlu.skills[choice]);
 }
 
 CCommanderLevelUpDialogQuery::CCommanderLevelUpDialogQuery(CGameHandler * owner, const CommanderLevelUp & Clu, const CGHeroInstance * Hero):
-	CDialogQuery(owner), hero(Hero)
+	CLevelUpDialogQuery(owner, Hero), clu(Clu)
 {
-	clu = Clu;
-	addPlayer(hero->tempOwner);
-}
-
-void CCommanderLevelUpDialogQuery::onRemoval(PlayerColor color)
-{
-	if(!answer)
-	{
-		logGlobal->error("Query %d is removed without an answer: %s gets no skill for the level", queryID, hero->getObjectName());
-		return;
-	}
-	logGlobal->trace("Completing commander level-up query. Commander of hero %s gains skill %s", hero->getObjectName(), answer.value());
-	gh->levelUpCommander(hero->getCommander(), clu.skills[*answer]);
-}
-
-void CCommanderLevelUpDialogQuery::onExposure(QueryPtr topQuery)
-{
-	if(answer)
-	{
-		owner->popIfTop(*this);
-		return;
-	}
-
-	if(prompted)
-		return;
-
-	for(const auto & color : players)
-	{
-		if(owner->topQuery(color).get() == this)
-		{
-			prompted = true;
-			clu.queryID = queryID;
-			gh->sendAndApply(clu);
-			break;
-		}
-	}
-}
-
-void CCommanderLevelUpDialogQuery::onAdded(PlayerColor color)
-{
-	if(prompted || answer)
-		return;
-
-	if(owner->topQuery(color).get() != this)
-		return;
-
-	prompted = true;
 	clu.queryID = queryID;
-	gh->sendAndApply(clu);
 }
 
-void CCommanderLevelUpDialogQuery::onInterfaceReady(PlayerColor color)
+bool CCommanderLevelUpDialogQuery::canBeRaised(PlayerColor color) const
 {
-	// one that waited for an interface is asked now
-	onExposure(owner->topQuery(color));
+	return true;
+}
+
+void CCommanderLevelUpDialogQuery::raiseLevel(bool ask)
+{
+	CommanderLevelUp pack = clu;
+	if(!ask)
+	{
+		pack.queryID = QueryID::NONE;
+		pack.skills.clear();
+	}
+	gh->sendAndApply(pack);
 }
 
 void CCommanderLevelUpDialogQuery::askAgain(PlayerColor color)
 {
-	// the pack that asks also raises the level, so it cannot be sent twice
+	CommanderLevelUp pack = clu;
+	pack.levelRaisedBefore = true;
+	gh->gameServer().sendPackToPlayer(pack, color);
 }
 
-void CCommanderLevelUpDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
+void CCommanderLevelUpDialogQuery::applyChoice(ui32 choice)
 {
-	visitedObject->heroLevelUpDone(*gh, visitingHero);
+	logGlobal->trace("Completing commander level-up query. Commander of hero %s gains skill %s", hero->getObjectName(), choice);
+	gh->levelUpCommander(hero->getCommander(), clu.skills[choice]);
 }
 
 CHeroMovementQuery::CHeroMovementQuery(CGameHandler * owner, const TryMoveHero & Tmh, const CGHeroInstance * Hero, bool VisitDestAfterVictory):

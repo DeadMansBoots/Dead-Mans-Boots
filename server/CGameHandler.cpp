@@ -688,7 +688,6 @@ void CGameHandler::onPlayerRejoined(PlayerColor player)
 {
 	rejoinedPlayers.insert(player);
 	// its interface is new: the player's open question is asked again when it says it is ready
-	uiReadyForDialogs.erase(player);
 	onSeatInterfaceLost(player);
 }
 

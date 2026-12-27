@@ -84,6 +84,7 @@ enum class ESerializationVersion : int32_t
 /// DMB (S757): what a game calls itself when it joins another (LobbyClientConnected::version). Beta 19.12 took over fixes that change what every player's own
 /// game reckons, and neither a pack nor a save, so saves keep CURRENT and only the joining number moves: 19.11 and 19.12 refuse each other with the sentence
 /// both already have. Add another 1000 when that happens again without a new save format. Done for the version after beta 19.13 (S764M): a new pack, ModFilesOfPlayer
-constexpr auto DMB_JOINING_VERSION = static_cast<ESerializationVersion>(static_cast<int>(ESerializationVersion::CURRENT) + 2000);
+/// Done again for the version after beta 19.14: HeroLevelUp and CommanderLevelUp say whether the level was raised before
+constexpr auto DMB_JOINING_VERSION = static_cast<ESerializationVersion>(static_cast<int>(ESerializationVersion::CURRENT) + 3000);
 
 static_assert(ESerializationVersion::MINIMAL <= ESerializationVersion::CURRENT, "Invalid serialization version definition!");

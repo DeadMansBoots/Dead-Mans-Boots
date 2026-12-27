@@ -49,6 +49,7 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 {
 	std::chrono::steady_clock::time_point gameplayStartTime;
 	std::chrono::steady_clock::time_point lastTimerUpdateTime;
+	bool updateTimerPending = false;
 
 	std::unique_ptr<INetworkHandler> networkHandler;
 	/// Network server instance that receives and processes incoming connections on active socket
@@ -125,6 +126,12 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// S611, S239: the seats that wait for their player and whose battle an AI on the host's connection fights (AiTakeOver::battleOnly). It leaves the seat as
 	/// soon as the battle and what it asks are over; it is never given a turn. Looked at with the timers, and when a player drops or a battle ends
 	std::set<PlayerColor> battleStandIns;
+	/// The game si describes, made ready to start; nullptr when it could not be made (everybody is told why)
+	std::shared_ptr<CGameHandler> makeGame();
+	/// Made by prepareNextGame, and started by startNextGame
+	std::shared_ptr<CGameHandler> nextGame;
+	/// Connections that have not said yet that they left the game a restart or a quick load ended: a request they sent in that game is not one of the new game
+	std::set<GameConnectionID> stillInEndedGame;
 	void updateBattleStandIns(bool justDropped = false);
 	/// S704: an observer's pause, step or speed, or a new bar asking what they are (DmbObserverPause::mayPause and maySetSpeed say who may change them); then every connection is told the state
 	void applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control);
@@ -225,7 +232,11 @@ public:
 	bool prepareToStartGame();
 	/// S323: each computer seat named after its adventure AI ("Nullkiller 2", "OmniAI"), where stock says "Computer"
 	void nameComputerSeats();
-	void prepareToRestart();
+	/// A restart or a quick load: makes the game that is to replace the running one, which stays as it is. False when it could not be made: everybody was told
+	/// why, and the running game goes on
+	bool prepareNextGame(const StartInfo & next);
+	/// Ends the running game and starts the one prepareNextGame has made, in one step: nothing that can fail or be cancelled is left in between
+	void startNextGame();
 	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
 	StartInfo startInfoForRestart(const StartInfo & atStart);
 	/// DMB (S611): asks the host about each seat of the game that just started whose player is gone (a restart after a drop), as after the drop itself

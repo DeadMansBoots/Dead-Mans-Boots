@@ -2169,9 +2169,10 @@ void CPlayerInterface::proposeQuickLoadingGame()
 	if(!checkQuickLoadingGame(true))
 		return;
 
-	auto onYes = [this]() -> void
+	auto onYes = [path = QUICKSAVE_PATH]() -> void
 	{
-		GAME->server().quickLoadGame(QUICKSAVE_PATH);
+		// after the question has closed: a loading screen opens over the game
+		ENGINE->dispatchMainThread([path]() { GAME->server().quickLoadGame(path); });
 	};
 
 	GAME->interface()->showYesNoDialog(LIBRARY->generaltexth->translate("vcmi.adventureMap.confirmQuickLoadGame"), onYes, nullptr);

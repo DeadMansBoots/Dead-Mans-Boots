@@ -296,6 +296,13 @@ public:
 	/// DMB (S254): throws TerminationRequestedException when a game ended after `before` was read, so the caller stops working in a deleted game
 	void leaveIfGameEnded(uint32_t before) const;
 	void restartGameplay();
+	/// A restart or a quick load: the server has the next game ready. This client leaves the old one and says so
+	void leaveForNextGame();
+	/// The old game has ended here and the one that was to replace it does not come (the host's PC is gone, or its older version could not make it): the main
+	/// menu, with the reason
+	void leaveUnstartedGame(const std::string & reason);
+	/// The map window is open, so a loading screen over it waits for a game that was to replace this one: that game is not coming
+	void closeLoadingScreenOverGame() const;
 	void startCampaignScenario(HighScoreParameter param, std::shared_ptr<CampaignState> cs, const StatisticDataSet & statistic);
 	void showServerError(const std::string & txt) const;
 

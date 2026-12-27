@@ -854,6 +854,16 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 		throw std::out_of_range("Unknown connection received in CVCMIServer::findConnection");
 
 	auto pack = c->retrievePack(message);
+	if(dynamic_cast<const LobbyPrepareStartGame *>(pack.get()))
+	{
+		stillInEndedGame.erase(c->connectionID); // the first thing a client sends when it has left the old game (CServerHandler::sendStartGame)
+	}
+	else if(vstd::contains(stillInEndedGame, c->connectionID)
+		&& (dynamic_cast<const CPackForServer *>(pack.get()) || dynamic_cast<const LobbyRestartGame *>(pack.get()) || dynamic_cast<const LobbyQuickLoadGame *>(pack.get())))
+	{
+		logNetwork->info("A request of connection %d was made in the game that has ended: dropped", static_cast<int>(c->connectionID));
+		return;
+	}
 	// DMB hot join: the host's answers
 	if(const auto * answer = dynamic_cast<const JoinRequestAnswer *>(pack.get()))
 	{
@@ -1108,6 +1118,7 @@ void CVCMIServer::run()
 
 void CVCMIServer::onTimer()
 {
+	updateTimerPending = false;
 	purgePendingRejoin();
 
 	// we might receive onTimer call after transitioning from GAMEPLAY to LOBBY state, e.g. on game restart
@@ -1129,6 +1140,7 @@ void CVCMIServer::onTimer()
 	// DMB: a paused watched game holds its timers too (the turn timers of every player), and sends on what the pause held once it ends; the next timer
 	// is set first, so a held request that throws cannot stop the timer (the Reviewer's note)
 	networkHandler->createTimer(*this, serverUpdateInterval);
+	updateTimerPending = true;
 	if (msDelta.count() && !DmbObserverPause::paused && !gameEnded) // DMB (S170): an ended game's turn timers stand still while its clients leave
 		gh->tick(msDelta.count());
 	updateBattleStandIns();
@@ -1228,30 +1240,6 @@ void CVCMIServer::askAboutSeatsWithoutPlayer()
 	}
 }
 
-void CVCMIServer::prepareToRestart()
-{
-	if(getState() != EServerState::GAMEPLAY)
-	{
-		assert(0);
-		return;
-	}
-
-	setState(EServerState::LOBBY);
-	if (si->campState)
-	{
-		assert(si->campState->currentScenario().has_value());
-		campaignMap = si->campState->currentScenario().value_or(CampaignScenarioID(0));
-		campaignBonus = si->campState->getBonusID(campaignMap).value_or(-1);
-	}
-
-	for(auto activeConnection : activeConnections)
-		activeConnection->enterLobbyConnectionMode();
-
-	droppedSeats.clear(); // S611: they waited in the game that ends here
-	battleStandIns.clear();
-	gh = nullptr;
-}
-
 void CVCMIServer::nameComputerSeats()
 {
 	// S323 (K, November 17th: "computers should get their ai-type for their name in game (color will infer the rest), but their ai type would at
@@ -1320,6 +1308,32 @@ static std::string withoutFolders(const std::string & text)
 
 bool CVCMIServer::prepareToStartGame()
 {
+	gh = makeGame();
+	if(!gh)
+		return false;
+
+	if(lobbyProcessor)
+		lobbyProcessor->sendGameStarted();
+
+	return true;
+}
+
+std::shared_ptr<CGameHandler> CVCMIServer::makeGame()
+{
+	// while another game runs, only the host waits at a loading screen for this one: the others are still in that game, and go on in it if this one is not made
+	const bool replacesRunningGame = gh && getState() == EServerState::GAMEPLAY;
+	const auto announceProgress = [this, replacesRunningGame](LobbyLoadProgress & progress)
+	{
+		if(!replacesRunningGame)
+		{
+			announcePack(progress);
+			return;
+		}
+		for(const auto & connection : activeConnections)
+			if(isClientHost(connection->connectionID))
+				connection->sendPack(progress);
+	};
+
 	gameEnded = false; // DMB (S170): a new or restarted game
 	droppedSeats.clear();
 	battleStandIns.clear();
@@ -1327,7 +1341,7 @@ bool CVCMIServer::prepareToStartGame()
 	Load::Progress current(1);
 	progressTracking.include(current);
 
-	auto progressTrackingThread = std::thread([this, &progressTracking]()
+	auto progressTrackingThread = std::thread([&announceProgress, &progressTracking]()
 	{
 		setThreadName("progressTrackingThread");
 		auto currentProgress = std::numeric_limits<Load::Type>::max();
@@ -1345,18 +1359,19 @@ bool CVCMIServer::prepareToStartGame()
 				LobbyLoadProgress loadProgress;
 				loadProgress.progress = currentProgress;
 				loadProgress.phase = currentPhase;
-				announcePack(loadProgress);
+				announceProgress(loadProgress);
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
 		//send final progress
 		LobbyLoadProgress loadProgress;
 		loadProgress.progress = std::numeric_limits<Load::Type>::max();
-		announcePack(loadProgress);
+		announceProgress(loadProgress);
 	});
 
 	auto newGH = std::make_shared<CGameHandler>(*this);
 	bool started = false;
+	std::optional<MetaString> failure; // told after the last progress, which would open a loading screen over it
 	try
 	{
 		switch(si->mode)
@@ -1398,14 +1413,14 @@ bool CVCMIServer::prepareToStartGame()
 	catch(const ModIncompatibility & e)
 	{
 		logGlobal->error("Failed to launch game: %s", e.what());
-		announceMessage(e.getFullErrorMsg());
+		failure = MetaString::createFromRawString(e.getFullErrorMsg());
 	}
 	catch(const MapGenerators::Cancelled & e)
 	{
 		// S699: the host pressed Cancel on the loading screen (or the server is shutting down): not a failure, so no report is sent; every player is
-		// told, and the lobby stays as it was
+		// told, and the lobby (at a restart, the running game) stays as it was
 		logGlobal->info("Game start cancelled: %s", e.what());
-		announceMessage(MetaString::createFromTextID("vcmi.dmb.mapGenerator.cancelled"));
+		failure = MetaString::createFromTextID("vcmi.dmb.mapGenerator.cancelled");
 	}
 	catch(const IdentifierResolutionException & e)
 	{
@@ -1413,7 +1428,7 @@ bool CVCMIServer::prepareToStartGame()
 		MetaString errorMsg;
 		errorMsg.appendTextID("vcmi.server.errors.campOrMapFile.unknownEntity");
 		errorMsg.replaceRawString(e.identifierName);
-		announceMessage(errorMsg);
+		failure = errorMsg;
 	}
 	catch(const std::exception & e)
 	{
@@ -1422,13 +1437,15 @@ bool CVCMIServer::prepareToStartGame()
 		auto str = MetaString::createFromTextID("vcmi.broadcast.failedLoadGame");
 		str.appendRawString(":\n");
 		str.appendRawString(withoutFolders(e.what()));
-		announceMessage(str);
+		failure = str;
 	}
 	current.finish();
 	progressTrackingThread.join();
 
+	if(failure)
+		announceMessage(*failure);
 	if (!started)
-		return false;
+		return nullptr;
 
 	// prevent loading or starting game where human player is not present on map
 	// actual bug might be someplace else, from more likely to less likely:
@@ -1444,7 +1461,7 @@ bool CVCMIServer::prepareToStartGame()
 		{
 			logGlobal->error("Human player %s has no heroes and no towns! Aborting game start!", color.toString());
 			announceMessage(MetaString::createFromTextID("vcmi.broadcast.failedLoadGame"));
-			return false;
+			return nullptr;
 		}
 	}
 
@@ -1460,16 +1477,83 @@ bool CVCMIServer::prepareToStartGame()
 		{
 			logGlobal->error("Every player on the map is in one team; the game is not started");
 			announceMessage("All players are allies, so there is nothing to win. Put a player on another team (or add a computer player on another team), then start again.");
-			return false;
+			return nullptr;
 		}
 	}
 
-	gh = std::move(newGH);
+	return newGH;
+}
+
+bool CVCMIServer::prepareNextGame(const StartInfo & next)
+{
+	// making a game changes these, and they are the running game's until the new one is there
+	const StartInfo siOfRunningGame = *si;
+	const auto droppedSeatsOfRunningGame = droppedSeats;
+	const auto battleStandInsOfRunningGame = battleStandIns;
+	const bool runningGameEnded = gameEnded;
+	const auto campaignMapOfRunningGame = campaignMap;
+	const auto campaignBonusOfRunningGame = campaignBonus;
+
+	*si = next;
+	if (si->campState)
+	{
+		assert(si->campState->currentScenario().has_value());
+		campaignMap = si->campState->currentScenario().value_or(CampaignScenarioID(0));
+		campaignBonus = si->campState->getBonusID(campaignMap).value_or(-1);
+	}
+
+	nextGame.reset();
+	try
+	{
+		verifyStateBeforeStart(true);
+		nextGame = makeGame();
+	}
+	catch(const ModIncompatibility & e)
+	{
+		logGlobal->error("The game that was to replace the running one cannot start: %s", e.what());
+		announceMessage(e.getFullErrorMsg());
+	}
+	catch(const std::exception & e)
+	{
+		logGlobal->error("The game that was to replace the running one cannot start: %s", e.what());
+		MetaString message;
+		message.appendTextID("vcmi.lobby.system.unableStartMap");
+		message.appendRawString("\n");
+		message.appendTextID("vcmi.lobby.system.reason");
+		message.replaceRawString(withoutFolders(e.what()));
+		announceMessage(message);
+	}
+	if(nextGame)
+		return true;
+
+	logGlobal->info("The running game goes on");
+	*si = siOfRunningGame;
+	droppedSeats = droppedSeatsOfRunningGame;
+	battleStandIns = battleStandInsOfRunningGame;
+	gameEnded = runningGameEnded;
+	campaignMap = campaignMapOfRunningGame;
+	campaignBonus = campaignBonusOfRunningGame;
+	lastTimerUpdateTime = std::chrono::steady_clock::now(); // the server was busy with the other game: that was nobody's turn time
+	return false;
+}
+
+void CVCMIServer::startNextGame()
+{
+	for(const auto & activeConnection : activeConnections)
+	{
+		activeConnection->enterLobbyConnectionMode();
+		stillInEndedGame.insert(activeConnection->connectionID);
+	}
+	heldPacks.clear(); // requests of the game that ends here
+	gh = std::move(nextGame);
 
 	if(lobbyProcessor)
 		lobbyProcessor->sendGameStarted();
 
-	return true;
+	LobbyStartGame start;
+	start.initializedStartInfo = std::make_shared<StartInfo>(*gh->gameState().getInitialStartInfo());
+	start.initializedGameState = gh->gs;
+	announcePack(start); // and startGameImmediately
 }
 
 void CVCMIServer::startGameImmediately()
@@ -1491,7 +1575,8 @@ void CVCMIServer::startGameImmediately()
 	gh->start(si->mode == EStartMode::LOAD_GAME);
 	setState(EServerState::GAMEPLAY);
 	lastTimerUpdateTime = gameplayStartTime = std::chrono::steady_clock::now();
-	onTimer();
+	if(!updateTimerPending) // the timer of a game that this one replaces goes on for it
+		onTimer();
 
 	multiplayerWelcomeMessage();
 	askAboutSeatsWithoutPlayer();
@@ -1691,6 +1776,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 	// DMB (K, October 31st): the seats this connection plays, taken before its players are erased below: an AI takes them over from the host's client
 	const auto seatsOfLeaver = getAllClientPlayers(connection->connectionID);
 	seatOffers.erase(connection->connectionID); // S009
+	stillInEndedGame.erase(connection->connectionID);
 	// DMB: the seats this connection had are kept for its client session to come back to (setting server.allowRejoin); the host never comes back (the server ends with it)
 	const auto secretOfConnection = connectionSecrets.find(connection->connectionID);
 	if(secretOfConnection != connectionSecrets.end())

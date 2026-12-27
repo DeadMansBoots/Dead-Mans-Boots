@@ -1181,6 +1181,10 @@ void CServerHandler::quickLoadGame(const std::string & path)
 	if(!aiPluginsAnswered([this, path]() { quickLoadGame(path); }))
 		return;
 
+	// as for a restart (sendRestartGame): the game stays under the loading screen until the server has loaded the save
+	if(ENGINE)
+		ENGINE->windows().createAndPushWindow<CLoadingScreen>();
+
 	LobbyQuickLoadGame pack;
 	pack.saveFilePath = path;
 	sendLobbyPack(pack);
@@ -1193,6 +1197,38 @@ void CServerHandler::restartGameplay()
 	client.reset();
 
 	logicConnection->enterLobbyConnectionMode();
+}
+
+void CServerHandler::leaveForNextGame()
+{
+	restartGameplay();
+	// the server checked the start, and the host answered for its AI plugins, before the old game ended: no question and no refusal may stand between the two games
+	aiAnsweredNow = true;
+	sendStartGame(true, false);
+	aiAnsweredNow = false;
+}
+
+void CServerHandler::leaveUnstartedGame(const std::string & reason)
+{
+	logNetwork->error("The game that was to replace the ended one does not come: %s", reason);
+	comingBack = false;
+	sendClientDisconnecting();
+	if(!ENGINE)
+		return;
+	ENGINE->windows().clear();
+	GAME->mainmenu()->enable();
+	GAME->mainmenu()->playMusic();
+	GAME->mainmenu()->makeActiveInterface();
+	GAME->mainmenu()->menu->switchToTab("main");
+	CInfoWindow::showInfoDialog(reason, {});
+}
+
+void CServerHandler::closeLoadingScreenOverGame() const
+{
+	if(ENGINE->windows().findWindows<AdventureMapInterface>().empty())
+		return; // the game itself is still loading
+	for(const auto & window : ENGINE->windows().findWindows<CLoadingScreen>())
+		ENGINE->windows().removeWindow(window);
 }
 
 void CServerHandler::startCampaignScenario(HighScoreParameter param, std::shared_ptr<CampaignState> cs, const StatisticDataSet & statistic)
@@ -1636,6 +1672,11 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 			GAME->mainmenu()->menu->switchToTab("main");
 			showServerError(LIBRARY->generaltexth->translate("vcmi.server.errors.disconnected"));
 		}
+	}
+	else if(getState() == EClientState::GAMEPLAY) // between the end of a game and the start of the one that was to replace it
+	{
+		leaveUnstartedGame(LIBRARY->generaltexth->translate("vcmi.server.errors.disconnected"));
+		return;
 	}
 	else
 	{

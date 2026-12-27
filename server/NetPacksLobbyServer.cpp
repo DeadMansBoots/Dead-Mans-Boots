@@ -12,6 +12,7 @@
 
 #include "CVCMIServer.h"
 #include "CGameHandler.h"
+#include "processors/PlayerMessageProcessor.h"
 
 #include "../lib/StartInfo.h"
 #include "../lib/DmbRelease.h"
@@ -135,18 +136,22 @@ void ClientPermissionsCheckerNetPackVisitor::visitLobbyChatMessage(LobbyChatMess
 
 void ApplyOnServerNetPackVisitor::visitLobbyQuickLoadGame(LobbyQuickLoadGame & pack)
 {
-	*srv.si = *srv.gh->gs->getStartInfo();
-	srv.prepareToRestart();
+	if(!srv.gh || srv.getState() != EServerState::GAMEPLAY)
+	{
+		result = false;
+		return;
+	}
+	StartInfo next = *srv.gh->gs->getStartInfo();
 	// modify StartInfo to load the quicksave
-	srv.si->mode = EStartMode::LOAD_GAME;
-	srv.si->mapname = pack.saveFilePath;
-	result = true;
+	next.mode = EStartMode::LOAD_GAME;
+	next.mapname = pack.saveFilePath;
+	// the clients hear of it when the save is loaded; until then, and if it cannot be, the running game stays
+	result = srv.prepareNextGame(next);
 }
 
 void ApplyOnServerAfterAnnounceNetPackVisitor::visitLobbyQuickLoadGame(LobbyQuickLoadGame & pack)
 {
-	for(const auto & connection : srv.activeConnections)
-		connection->enterLobbyConnectionMode();
+	srv.startNextGame();
 }
 
 void ApplyOnServerNetPackVisitor::visitLobbySetMap(LobbySetMap & pack)
@@ -212,26 +217,31 @@ void ClientPermissionsCheckerNetPackVisitor::visitLobbyRestartGame(LobbyRestartG
 
 void ApplyOnServerNetPackVisitor::visitLobbyRestartGame(LobbyRestartGame & pack)
 {
-	*srv.si = srv.startInfoForRestart(*srv.gh->gs->getInitialStartInfo());
-	srv.prepareToRestart();
-
-	result = true;
+	if(!srv.gh || srv.getState() != EServerState::GAMEPLAY)
+	{
+		result = false;
+		return;
+	}
+	if(srv.activeConnections.size() > 1)
+		srv.gh->playerMessages->broadcastSystemMessage("The host restarts the game. This game stands still until the new one is ready.");
+	// the clients hear of it when the new game is made, which can take minutes, fail or be cancelled; until then, and if it is not made, the running game stays
+	result = srv.prepareNextGame(srv.startInfoForRestart(*srv.gh->gs->getInitialStartInfo()));
 }
 
 void ApplyOnServerAfterAnnounceNetPackVisitor::visitLobbyRestartGame(LobbyRestartGame & pack)
 {
-	for(const auto & connection : srv.activeConnections)
-		connection->enterLobbyConnectionMode();
+	srv.startNextGame();
 }
 
 void ClientPermissionsCheckerNetPackVisitor::visitLobbyPrepareStartGame(LobbyPrepareStartGame & pack)
 {
-	result = srv.isClientHost(connection->connectionID);
+	// a client also asks for the start of a game that replaces the one it was in: that one has started already (startNextGame)
+	result = srv.isClientHost(connection->connectionID) && srv.getState() == EServerState::LOBBY;
 }
 
 void ClientPermissionsCheckerNetPackVisitor::visitLobbyStartGame(LobbyStartGame & pack)
 {
-	result = srv.isClientHost(connection->connectionID);
+	result = srv.isClientHost(connection->connectionID) && srv.getState() == EServerState::LOBBY;
 }
 
 void ApplyOnServerNetPackVisitor::visitLobbyStartGame(LobbyStartGame & pack)

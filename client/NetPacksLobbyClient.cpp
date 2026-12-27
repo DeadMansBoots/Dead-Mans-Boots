@@ -50,8 +50,7 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyQuickLoadGame(LobbyQuickLoadGa
 {
 	assert(handler.getState() == EClientState::GAMEPLAY);
 
-	handler.restartGameplay();
-	handler.sendStartGame();
+	handler.leaveForNextGame();
 }
 
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientConnected & pack)
@@ -203,8 +202,7 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyRestartGame(LobbyRestartGame &
 {
 	assert(handler.getState() == EClientState::GAMEPLAY);
 
-	handler.restartGameplay();
-	handler.sendStartGame();
+	handler.leaveForNextGame();
 }
 
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyPrepareStartGame(LobbyPrepareStartGame & pack)
@@ -350,8 +348,14 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyShowMessage(LobbyShowMessage & 
 		if(handler.getState() == EClientState::CONNECTING)
 			handler.showServerError(pack.message.toString());
 		// DMB (S009): the host and a watcher are told in the running game too (a seat that cannot be given, a watcher who said no)
+		// and why a restart or a quick load did not happen
+		else if(handler.getState() == EClientState::GAMEPLAY && !handler.client)
+			handler.leaveUnstartedGame(pack.message.toString()); // from a host of an earlier version, which ends the running game first
 		else if(handler.getState() == EClientState::GAMEPLAY && ENGINE)
+		{
+			handler.closeLoadingScreenOverGame();
 			CInfoWindow::showInfoDialog(pack.message.toString(), {});
+		}
 		return;
 	}
 

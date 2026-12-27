@@ -103,8 +103,8 @@ void CBattleDialogQuery::onRemoval(PlayerColor color)
 	if (resultProcessed)
 		return;
 
-	assert(answer);
-	if(*answer == 1)
+	// only an answer asks for a replay; the battle is decided without one
+	if(answer && *answer == 1)
 	{
 		gh->battles->restartBattle(
 			bi->getBattleID(),
@@ -122,10 +122,4 @@ void CBattleDialogQuery::onRemoval(PlayerColor color)
 		gh->battles->endBattleConfirm(bi->getBattleID());
 	}
 	resultProcessed = true;
-}
-
-void CBattleDialogQuery::onExposure(QueryPtr topQuery)
-{
-	if(answer)
-		owner->popIfTop(*this);
 }

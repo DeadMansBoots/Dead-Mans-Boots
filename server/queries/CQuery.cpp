@@ -96,8 +96,7 @@ void CQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, co
 
 void CQuery::onExposure(QueryPtr topQuery)
 {
-	logGlobal->trace("Exposed query with id %d", queryID);
-	owner->popQuery(*this);
+
 }
 
 void CQuery::onAdding(PlayerColor color)
@@ -108,6 +107,11 @@ void CQuery::onAdding(PlayerColor color)
 void CQuery::onAdded(PlayerColor color)
 {
 
+}
+
+bool CQuery::acceptsAnswerWithoutValue() const
+{
+	return false;
 }
 
 void CQuery::setReply(std::optional<int32_t> reply)
@@ -140,6 +144,13 @@ bool CDialogQuery::blocksPack(const CPackForServer * pack) const
 	return blockAllButReply(pack);
 }
 
+void CDialogQuery::onExposure(QueryPtr topQuery)
+{
+	// an answer given while another query lay above this one counts now; without one the question stays open
+	if(answer)
+		owner->popIfTop(*this);
+}
+
 void CDialogQuery::setReply(std::optional<int32_t> reply)
 {
 	if(reply.has_value())
@@ -158,6 +169,11 @@ bool CGenericQuery::blocksPack(const CPackForServer * pack) const
 }
 
 bool CGenericQuery::endsByPlayerAnswer() const
+{
+	return true;
+}
+
+bool CGenericQuery::acceptsAnswerWithoutValue() const
 {
 	return true;
 }

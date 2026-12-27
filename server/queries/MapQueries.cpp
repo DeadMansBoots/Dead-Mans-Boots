@@ -168,7 +168,11 @@ bool CGarrisonDialogQuery::blocksPack(const CPackForServer * pack) const
 
 void CBlockingDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
 {
-	assert(answer);
+	if(!answer)
+	{
+		logGlobal->error("Query %d is removed without an answer: the object is not told", queryID);
+		return;
+	}
 	caller->blockingDialogAnswered(*gh, visitingHero, *answer);
 }
 
@@ -240,6 +244,11 @@ bool OpenWindowQuery::blocksPack(const CPackForServer * pack) const
 
 void CTeleportDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
 {
+	if(!answer)
+	{
+		logGlobal->error("Query %d is removed without an answer: the object is not told", queryID);
+		return;
+	}
 	auto obj = dynamic_cast<const CGTeleport*>(visitedObject);
 	if(obj)
 		obj->teleportDialogAnswered(*gh, visitingHero, *answer, td.exits);
@@ -262,7 +271,11 @@ CHeroLevelUpDialogQuery::CHeroLevelUpDialogQuery(CGameHandler * owner, const Her
 
 void CHeroLevelUpDialogQuery::onRemoval(PlayerColor color)
 {
-	assert(answer);
+	if(!answer)
+	{
+		logGlobal->error("Query %d is removed without an answer: %s gets no skill for the level", queryID, hero->getObjectName());
+		return;
+	}
 	logGlobal->trace("Completing hero level-up query. %s gains skill %d", hero->getObjectName(), answer.value());
 	gh->levelUpHero(hero, hlu.skills[*answer]);
 }
@@ -323,7 +336,11 @@ CCommanderLevelUpDialogQuery::CCommanderLevelUpDialogQuery(CGameHandler * owner,
 
 void CCommanderLevelUpDialogQuery::onRemoval(PlayerColor color)
 {
-	assert(answer);
+	if(!answer)
+	{
+		logGlobal->error("Query %d is removed without an answer: %s gets no skill for the level", queryID, hero->getObjectName());
+		return;
+	}
 	logGlobal->trace("Completing commander level-up query. Commander of hero %s gains skill %s", hero->getObjectName(), answer.value());
 	gh->levelUpCommander(hero->getCommander(), clu.skills[*answer]);
 }

@@ -57,11 +57,14 @@ public:
 	/// called after query is removed from stack
 	virtual void onRemoval(PlayerColor color);
 
-	/// called when query immediately above is removed and this is exposed (becomes top)
+	/// called when query immediately above is removed and this is exposed (becomes top). The query stays unless it removes itself
 	virtual void onExposure(QueryPtr topQuery);
 
 	/// called when this query is being removed and must report its result to currently visited object
 	virtual void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const;
+
+	/// whether an answer without a value is valid: only if the player can cancel, e.g. the choice of a town
+	virtual bool acceptsAnswerWithoutValue() const;
 
 	virtual void setReply(std::optional<int32_t> reply);
 	virtual std::string toString() const;
@@ -77,12 +80,14 @@ protected:
 std::ostream &operator<<(std::ostream &out, const CQuery &query);
 std::ostream &operator<<(std::ostream &out, QueryPtr query);
 
+/// A question that a player sees and answers. It stays open until it is answered.
 class CDialogQuery : public CQuery
 {
 public:
 	explicit CDialogQuery(CGameHandler * owner);
 	bool endsByPlayerAnswer() const override;
 	bool blocksPack(const CPackForServer *pack) const override;
+	void onExposure(QueryPtr topQuery) override;
 	void setReply(std::optional<int32_t> reply) override;
 protected:
 	std::optional<ui32> answer;
@@ -95,6 +100,7 @@ public:
 
 	bool blocksPack(const CPackForServer * pack) const override;
 	bool endsByPlayerAnswer() const override;
+	bool acceptsAnswerWithoutValue() const override;
 	void onExposure(QueryPtr topQuery) override;
 	void setReply(std::optional<int32_t> reply) override;
 	void onRemoval(PlayerColor color) override;

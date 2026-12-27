@@ -727,9 +727,7 @@ void CGameHandler::onAdvInterfaceReady(PlayerColor player)
 	if(!top)
 		return;
 
-	// We only want dialog queries to try prompting here.
-	// They should override onExposure() to "prompt when uiReadyForDialogs is true" (next step),
-	// so triggering exposure is enough.
+	// We only want dialog queries to try prompting here: a level-up that waited for the interface does, any other open question stays as it is.
 	top->onExposure(top);
 }
 
@@ -3584,6 +3582,7 @@ bool CGameHandler::queryReply(QueryID qid, std::optional<int32_t> answer, Player
 		COMPLAIN_RET("This player top query has different ID!"); //topQuery->queryID != qid
 	}
 	COMPLAIN_RET_FALSE_IF(!topQuery->endsByPlayerAnswer(), "This query cannot be ended by player's answer!");
+	COMPLAIN_RET_FALSE_IF(!answer && !topQuery->acceptsAnswerWithoutValue(), "This query cannot be ended without an answer!");
 
 	topQuery->setReply(answer);
 	queries->popQuery(topQuery);

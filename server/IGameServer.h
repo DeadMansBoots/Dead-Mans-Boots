@@ -45,6 +45,8 @@ public:
 	virtual void tellHost(const MetaString & text) {}
 	/// DMB (S751): only inactive seats are left, the game stands still until the host lets somebody play
 	virtual void nobodyIsLeftToPlay() {}
+	/// DMB: a person plays the seat now: neither a computer, nor nobody because the player dropped
+	virtual bool personHasSeat(const PlayerColor & player) const { return true; }
 	virtual bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const = 0;
 	virtual void applyPack(CPackForClient & pack) = 0;
 	virtual void sendPack(CPackForClient & pack, GameConnectionID connectionID) = 0;

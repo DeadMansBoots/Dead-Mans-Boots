@@ -948,6 +948,12 @@ bool CVCMIServer::humanHasSeat(const PlayerColor & seat) const
 	return settings != si->playerInfos.end() && (settings->second.isControlledByHuman() || droppedSeats.count(seat));
 }
 
+bool CVCMIServer::personHasSeat(const PlayerColor & player) const
+{
+	const auto settings = si->playerInfos.find(player);
+	return settings != si->playerInfos.end() && settings->second.isControlledByHuman();
+}
+
 bool CVCMIServer::anyHumanSeated() const
 {
 	for(const auto & [color, settings] : si->playerInfos)

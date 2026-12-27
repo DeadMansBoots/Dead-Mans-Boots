@@ -220,6 +220,16 @@ target_include_directories(vcmitest
 gtest_discover_tests(vcmitest
 	WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/")
 
+# DMB: tests of the server's rules that put their game together themselves. They need neither the original game's data nor a user folder, so they run anywhere
+if(TARGET vcmiservercommon)
+	file(GLOB vcmiservertest_SRCS CONFIGURE_DEPENDS server/*.cpp server/*.h)
+	add_executable(vcmiservertest StdInc.cpp StdInc.h ${vcmiservertest_SRCS})
+	target_link_libraries(vcmiservertest PRIVATE gtest_main gmock vcmiservercommon vcmi minizip::minizip ${SYSTEM_LIBS})
+	target_include_directories(vcmiservertest BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	gtest_discover_tests(vcmiservertest WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/")
+	vcmi_set_output_dir(vcmiservertest "")
+endif()
+
 
 vcmi_set_output_dir(vcmitest "")
 

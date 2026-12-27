@@ -397,6 +397,18 @@ void BattleResultProcessor::endBattleConfirm(const CBattleInfoCallback & battle)
 	//--> continuation (battleFinalize) occurs after level-up gameHandler->queries are handled or on removing query
 }
 
+void BattleResultProcessor::tellResultAgain(const CBattleInfoCallback & battle, PlayerColor player)
+{
+	const auto battleID = battle.getBattle()->getBattleID();
+	if(!finishingBattles.count(battleID))
+		return;
+
+	BattleResult result = *battleResults.at(battleID);
+	if(!gameHandler->queries->getQuery(result.queryID))
+		result.queryID = QueryID::NONE; // confirmed already: a level gained in the battle is still being chosen
+	gameHandler->gameServer().sendPackToPlayer(result, player);
+}
+
 void BattleResultProcessor::battleFinalize(const BattleID & battleID, const BattleResult & result)
 {
 	LOG_TRACE(logGlobal);

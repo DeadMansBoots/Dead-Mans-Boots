@@ -80,5 +80,6 @@ public:
 	void setBattleResult(const CBattleInfoCallback & battle, EBattleResult resultType, BattleSide victoriusSide);
 	void endBattle(const CBattleInfoCallback & battle); //ends battle
 	void endBattleConfirm(const CBattleInfoCallback & battle);
+	void tellResultAgain(const CBattleInfoCallback & battle, PlayerColor player);
 	void battleFinalize(const BattleID & battleID, const BattleResult & result);
 };

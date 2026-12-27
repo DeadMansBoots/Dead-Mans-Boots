@@ -483,7 +483,10 @@ void CClient::takeOverByAI(PlayerColor color, bool battleOnly)
 			battleCallbacks[color]->onBattleStarted(battle);
 		if(battleints.count(color))
 			battleints[color]->battleStart(battleID, leftSide.getArmy(), rightSide.getArmy(), battle->tile, leftSide.getHero(), rightSide.getHero(), side, battle->replayAllowed);
-		if(battle->tacticDistance && battle->getSide(battle->tacticsSide).color == color && battleints.count(color))
+		// the player left after the last blow: the server tells the result next, and nobody has a move to make
+		if(decidedBattles.count(battleID))
+			logNetwork->info("Player %s: the battle is decided, only what follows it is left to the stand-in", color.toString());
+		else if(battle->tacticDistance && battle->getSide(battle->tacticsSide).color == color && battleints.count(color))
 			battleints[color]->yourTacticPhase(battleID, battle->tacticDistance);
 		else if(const CStack * active = battle->battleGetStackByID(battle->activeStack, false))
 		{
@@ -797,6 +800,7 @@ void CClient::requestAnswered(int requestID)
 void CClient::battleStarted(const BattleID & battleID)
 {
 	const BattleInfo * info = gameState().getBattle(battleID);
+	decidedBattles.erase(battleID);
 
 	std::shared_ptr<CPlayerInterface> att;
 	std::shared_ptr<CPlayerInterface> def;
@@ -885,10 +889,13 @@ void CClient::battleStarted(const BattleID & battleID)
 
 void CClient::battleFinished(const BattleID & battleID)
 {
+	decidedBattles.insert(battleID);
+
 	for(auto side : { BattleSide::ATTACKER, BattleSide::DEFENDER })
 	{
-		if(battleCallbacks.count(gameState().getBattle(battleID)->getSide(side).color))
-			battleCallbacks[gameState().getBattle(battleID)->getSide(side).color]->onBattleEnded(battleID);
+		const PlayerColor color = gameState().getBattle(battleID)->getSide(side).color;
+		if(battleCallbacks.count(color) && interfaceFights(color, battleID))
+			battleCallbacks[color]->onBattleEnded(battleID);
 	}
 
 	if(spectatedBattles.erase(battleID))
@@ -901,6 +908,12 @@ void CClient::battleFinished(const BattleID & battleID)
 		if(spectatorInt && spectatorInt->cb && spectatorInt->cb->getActiveBattles().count(battleID))
 			spectatorInt->cb->onBattleEnded(battleID);
 	}
+}
+
+bool CClient::interfaceFights(PlayerColor color, const BattleID & battleID) const
+{
+	const auto callback = battleCallbacks.find(color);
+	return callback == battleCallbacks.end() || callback->second->getActiveBattles().count(battleID) != 0;
 }
 
 void CClient::startPlayerBattleAction(const BattleID & battleID, PlayerColor color)

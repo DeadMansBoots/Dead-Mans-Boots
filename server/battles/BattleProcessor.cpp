@@ -301,6 +301,12 @@ void BattleProcessor::endBattleConfirm(const BattleID & battleID)
 	resultProcessor->endBattleConfirm(*battle);
 }
 
+void BattleProcessor::tellResultAgain(PlayerColor player)
+{
+	if(const auto * battle = gameHandler->gameState().getBattle(player))
+		resultProcessor->tellResultAgain(*battle, player);
+}
+
 void BattleProcessor::battleFinalize(const BattleID & battleID, const BattleResult &result)
 {
 	resultProcessor->battleFinalize(battleID, result);

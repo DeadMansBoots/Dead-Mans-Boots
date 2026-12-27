@@ -156,6 +156,8 @@ public:
 	/// DMB: the battles a watching client shows, decided when each one begins: the observer bar's Battles switch may change between battles, and a battle that began
 	/// unseen must end unseen (its end would otherwise reach a spectator that was never told it began)
 	std::set<BattleID> spectatedBattles;
+	/// battles whose result this client has been told; they stay in the game state until everything they led to is settled
+	std::set<BattleID> decidedBattles;
 	bool spectatesBattle(const BattleID & battleID) const { return spectatedBattles.count(battleID) != 0; }
 
 	std::unique_ptr<BattleAction> currentBattleAction;
@@ -245,6 +247,8 @@ public:
 
 	void battleStarted(const BattleID & battle);
 	void battleFinished(const BattleID & battleID);
+	/// the interface has been told of the battle and not yet of its result
+	bool interfaceFights(PlayerColor color, const BattleID & battleID) const;
 	void startPlayerBattleAction(const BattleID & battleID, PlayerColor color);
 
 	friend class CCallback; //handling players actions

@@ -69,6 +69,8 @@ public:
 
 	/// Applies results of a battle once player agrees to them
 	void endBattleConfirm(const BattleID & battleID);
+	/// Tells the player's new interface the result of its battle, if that is known already: the interface before it was told, and the battle is not closed yet
+	void tellResultAgain(PlayerColor player);
 	/// Applies results of a battle after potential levelup
 	void battleFinalize(const BattleID & battleID, const BattleResult & result);
 

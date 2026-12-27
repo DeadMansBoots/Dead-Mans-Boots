@@ -739,6 +739,9 @@ void CGameHandler::onAdvInterfaceReady(PlayerColor player)
 
 	logGlobal->trace("AdvInterfaceReady received for player %s", player);
 
+	if(newInSeat)
+		battles->tellResultAgain(player);
+
 	// a question that waited for an interface is asked now
 	if(const auto top = queries->topQuery(player))
 		top->onInterfaceReady(player);

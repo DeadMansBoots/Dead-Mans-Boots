@@ -1087,7 +1087,21 @@ void ApplyFirstClientNetPackVisitor::visitBattleUpdateGateState(BattleUpdateGate
 
 void ApplyFirstClientNetPackVisitor::visitBattleResult(BattleResult & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleEnd, pack.battleID, &pack, pack.queryID);
+	// the server tells the result again to a stand-in that took the seat after the battle was decided: the others have ended the battle already
+	const auto * battle = cl.gameState().getBattle(pack.battleID);
+	if(!battle)
+	{
+		logGlobal->error("Attempt to call battle interface without ongoing battle!");
+		return;
+	}
+	for(const auto side : {BattleSide::ATTACKER, BattleSide::DEFENDER})
+	{
+		const PlayerColor color = battle->getSide(side).color;
+		if(cl.interfaceFights(color, pack.battleID))
+			callOnlyThatBattleInterface(cl, color, &IBattleEventsReceiver::battleEnd, pack.battleID, &pack, pack.queryID);
+	}
+	if(cl.spectatesBattle(pack.battleID) && GAME->interface()->battleInt)
+		callOnlyThatBattleInterface(cl, PlayerColor::SPECTATOR, &IBattleEventsReceiver::battleEnd, pack.battleID, &pack, pack.queryID);
 	cl.battleFinished(pack.battleID);
 }
 

@@ -126,5 +126,5 @@ void CBattleDialogQuery::onRemoval(PlayerColor color)
 
 void CBattleDialogQuery::askAgain(PlayerColor color)
 {
-	// the question is the result of a battle, and the new interface has not been told of the battle's end
+	// the question is the battle's result, which a new interface is told in any case, also when nothing is left to confirm (BattleProcessor::tellResultAgain)
 }

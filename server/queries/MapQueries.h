@@ -31,6 +31,12 @@ public:
 	void onAdding(PlayerColor color) override;
 	void onRemoval(PlayerColor color) override;
 	bool endsByPlayerAnswer() const override;
+	void onInterfaceLost(PlayerColor color) override;
+
+	/// the player's interface has been given the turn with the id of this query, or is given it as soon as it exists
+	void setTurnGiven();
+private:
+	bool turnGiven = true;
 };
 
 //Created when hero attempts move and something happens
@@ -55,11 +61,16 @@ public:
 	std::array<const CArmedInstance *,2> exchangingArmies;
 	/// DMB: the second player of an allied trade, who has the window open too (an invalid colour when only one player has it)
 	PlayerColor sharedWith = PlayerColor::CANNOT_DETERMINE;
+	/// copy of the pack, with the id of this query: the trade of two heroes, or else the garrison
+	std::optional<ExchangeDialog> trade;
+	std::optional<GarrisonDialog> garrison;
 
 	CGarrisonDialogQuery(CGameHandler * owner, const CArmedInstance *up, const CArmedInstance *down);
 	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
 	bool blocksPack(const CPackForServer *pack) const override;
 	void onRemoval(PlayerColor color) override;
+protected:
+	void askAgain(PlayerColor color) override;
 };
 
 //yes/no and component selection dialogs
@@ -67,31 +78,36 @@ class CBlockingDialogQuery : public CDialogQuery
 {
 public:
 	const IObjectInterface * caller;
-	BlockingDialog bd; //copy of pack... debug purposes
+	BlockingDialog bd; //copy of the pack, with the id of this query
 
 	CBlockingDialogQuery(CGameHandler * owner, const IObjectInterface * caller, const BlockingDialog &bd);
 
 	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
+protected:
+	void askAgain(PlayerColor color) override;
 };
 
 class OpenWindowQuery : public CDialogQuery
 {
-	EOpenWindowMode mode;
+	OpenWindow window; //copy of the pack, with the id of this query
 public:
-	OpenWindowQuery(CGameHandler * owner, const CGHeroInstance *hero, EOpenWindowMode mode);
+	OpenWindowQuery(CGameHandler * owner, const CGHeroInstance *hero, const OpenWindow & window);
 
 	bool blocksPack(const CPackForServer *pack) const override;
-	void onExposure(QueryPtr topQuery) override;
+protected:
+	void askAgain(PlayerColor color) override;
 };
 
 class CTeleportDialogQuery : public CDialogQuery
 {
 public:
-	TeleportDialog td; //copy of pack... debug purposes
+	TeleportDialog td; //copy of the pack, with the id of this query
 
 	CTeleportDialogQuery(CGameHandler * owner, const TeleportDialog &td);
 
 	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
+protected:
+	void askAgain(PlayerColor color) override;
 };
 
 class CHeroLevelUpDialogQuery : public CDialogQuery
@@ -102,11 +118,14 @@ public:
 	void onRemoval(PlayerColor color) override;
 	void onAdded(PlayerColor color) override;
 	void onExposure(QueryPtr topQuery) override;
+	void onInterfaceReady(PlayerColor color) override;
 	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
 
 	HeroLevelUp hlu;
 	const CGHeroInstance * hero;
 	bool prompted = false;
+protected:
+	void askAgain(PlayerColor color) override;
 };
 
 class CCommanderLevelUpDialogQuery : public CDialogQuery
@@ -116,10 +135,13 @@ public:
 
 	void onRemoval(PlayerColor color) override;
 	void onExposure(QueryPtr topQuery) override;
+	void onInterfaceReady(PlayerColor color) override;
 	void onAdded(PlayerColor color) override;
 	void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const override;
 
 	CommanderLevelUp clu;
 	const CGHeroInstance * hero;
 	bool prompted = false;
+protected:
+	void askAgain(PlayerColor color) override;
 };

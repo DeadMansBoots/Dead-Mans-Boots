@@ -11,6 +11,7 @@
 #include "ServerNetPackVisitors.h"
 
 #include "CGameHandler.h"
+#include "IGameServer.h"
 #include "battles/BattleProcessor.h"
 #include "processors/HeroPoolProcessor.h"
 #include "processors/PlayerMessageProcessor.h"
@@ -426,8 +427,13 @@ void ApplyGhNetPackVisitor::visitAdvInterfaceReady(AdvInterfaceReady &pack)
 {
 	gh.throwIfWrongPlayer(connection, &pack);
 
+	// a turn that begins closes the windows a person has open, so the open question comes after it; a computer has to know of the question before it moves
+	const bool turnFirst = gh.gameServer().personHasSeat(pack.player);
+	if(turnFirst)
+		gh.resendTurnToRejoined(connection, pack.player);
 	gh.onAdvInterfaceReady(pack.player);
-	gh.resendTurnToRejoined(connection, pack.player);
+	if(!turnFirst)
+		gh.resendTurnToRejoined(connection, pack.player);
 
 	result = true;
 }

@@ -12,6 +12,7 @@
 
 #include "QueriesProcessor.h"
 #include "../CGameHandler.h"
+#include "../IGameServer.h"
 #include "../TurnTimerHandler.h"
 #include "../../lib/callback/IGameInfoCallback.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
@@ -40,10 +41,31 @@ void TimerPauseQuery::onExposure(QueryPtr topQuery)
 {
 	// do nothing - don't self-pop (base onExposure)
 	// is removed explicitly when the pause ends (timer/handler triggers popQuery)
+
+	// an interface that took the seat while another query lay above the pause has not been told what to answer
+	const PlayerColor player = players.front();
+	if(turnGiven || !gh->seatHasInterface(player))
+		return;
+	turnGiven = true;
+	PlayerStartsTurn pst;
+	pst.player = player;
+	pst.queryID = queryID;
+	gh->gameServer().sendPackToPlayer(pst, player);
+}
+
+void TimerPauseQuery::onInterfaceLost(PlayerColor color)
+{
+	turnGiven = false;
+}
+
+void TimerPauseQuery::setTurnGiven()
+{
+	turnGiven = true;
 }
 
 void TimerPauseQuery::onAdding(PlayerColor color)
 {
+	turnGiven = gh->seatHasInterface(color);
 	gh->turnTimerHandler->setTimerEnabled(color, false);
 }
 
@@ -100,6 +122,20 @@ void CGarrisonDialogQuery::onRemoval(PlayerColor color)
 		close.hero2 = ObjectInstanceID::NONE;
 		gh->sendAndApply(close);
 	}
+}
+
+void CGarrisonDialogQuery::askAgain(PlayerColor color)
+{
+	if(trade && (color == trade->player || color == sharedWith))
+	{
+		ExchangeDialog again = *trade;
+		again.player = color;
+		gh->gameServer().sendPackToPlayer(again, color);
+	}
+
+	// the owner of a garrison that an ally's hero visits is only blocked by the visit, and has no window
+	if(garrison && color == exchangingArmies[1]->getOwner())
+		gh->gameServer().sendPackToPlayer(*garrison, color);
 }
 
 bool CGarrisonDialogQuery::blocksPack(const CPackForServer * pack) const
@@ -181,21 +217,32 @@ CBlockingDialogQuery::CBlockingDialogQuery(CGameHandler * owner, const IObjectIn
 	caller(caller)
 {
 	this->bd = bd;
+	this->bd.queryID = queryID;
 	addPlayer(bd.player);
 }
 
-OpenWindowQuery::OpenWindowQuery(CGameHandler * owner, const CGHeroInstance * hero, EOpenWindowMode mode) : CDialogQuery(owner), mode(mode)
+void CBlockingDialogQuery::askAgain(PlayerColor color)
 {
+	gh->gameServer().sendPackToPlayer(bd, color);
+}
+
+OpenWindowQuery::OpenWindowQuery(CGameHandler * owner, const CGHeroInstance * hero, const OpenWindow & window)
+	: CDialogQuery(owner)
+	, window(window)
+{
+	this->window.queryID = queryID;
 	addPlayer(hero->getOwner());
 }
 
-void OpenWindowQuery::onExposure(QueryPtr topQuery)
+void OpenWindowQuery::askAgain(PlayerColor color)
 {
-	//do nothing - wait for reply
+	gh->gameServer().sendPackToPlayer(window, color);
 }
 
 bool OpenWindowQuery::blocksPack(const CPackForServer * pack) const
 {
+	const EOpenWindowMode mode = window.window;
+
 	if (mode == EOpenWindowMode::RECRUITMENT_FIRST || mode == EOpenWindowMode::RECRUITMENT_ALL)
 	{
 		if(dynamic_cast<const RecruitCreatures*>(pack) != nullptr)
@@ -259,7 +306,13 @@ void CTeleportDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * vis
 CTeleportDialogQuery::CTeleportDialogQuery(CGameHandler * owner, const TeleportDialog & td) : CDialogQuery(owner)
 {
 	this->td = td;
+	this->td.queryID = queryID;
 	addPlayer(gh->gameInfo().getHero(td.hero)->getOwner());
+}
+
+void CTeleportDialogQuery::askAgain(PlayerColor color)
+{
+	gh->gameServer().sendPackToPlayer(td, color);
 }
 
 CHeroLevelUpDialogQuery::CHeroLevelUpDialogQuery(CGameHandler * owner, const HeroLevelUp & Hlu, const CGHeroInstance * Hero):
@@ -322,6 +375,17 @@ void CHeroLevelUpDialogQuery::onExposure(QueryPtr topQuery)
 	}
 }
 
+void CHeroLevelUpDialogQuery::onInterfaceReady(PlayerColor color)
+{
+	// one that waited for an interface is asked now
+	onExposure(owner->topQuery(color));
+}
+
+void CHeroLevelUpDialogQuery::askAgain(PlayerColor color)
+{
+	// the pack that asks also raises the level, so it cannot be sent twice
+}
+
 void CHeroLevelUpDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const
 {
 	visitedObject->heroLevelUpDone(*gh, visitingHero);
@@ -379,6 +443,17 @@ void CCommanderLevelUpDialogQuery::onAdded(PlayerColor color)
 	prompted = true;
 	clu.queryID = queryID;
 	gh->sendAndApply(clu);
+}
+
+void CCommanderLevelUpDialogQuery::onInterfaceReady(PlayerColor color)
+{
+	// one that waited for an interface is asked now
+	onExposure(owner->topQuery(color));
+}
+
+void CCommanderLevelUpDialogQuery::askAgain(PlayerColor color)
+{
+	// the pack that asks also raises the level, so it cannot be sent twice
 }
 
 void CCommanderLevelUpDialogQuery::notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const

@@ -13,6 +13,7 @@
 #include "QueriesProcessor.h"
 
 #include "../CGameHandler.h"
+#include "../IGameServer.h"
 
 #include "../../lib/networkPacks/PacksForServer.h"
 
@@ -109,6 +110,16 @@ void CQuery::onAdded(PlayerColor color)
 
 }
 
+void CQuery::onInterfaceLost(PlayerColor color)
+{
+
+}
+
+void CQuery::onInterfaceReady(PlayerColor color)
+{
+
+}
+
 bool CQuery::acceptsAnswerWithoutValue() const
 {
 	return false;
@@ -144,11 +155,33 @@ bool CDialogQuery::blocksPack(const CPackForServer * pack) const
 	return blockAllButReply(pack);
 }
 
+void CDialogQuery::onAdded(PlayerColor color)
+{
+	if(!gh->seatHasInterface(color))
+		unseenBy.insert(color);
+}
+
 void CDialogQuery::onExposure(QueryPtr topQuery)
 {
-	// an answer given while another query lay above this one counts now; without one the question stays open
-	if(answer)
+	// an answer given while another query lay above this one counts now
+	if(isAnswered())
+	{
 		owner->popIfTop(*this);
+		return;
+	}
+
+	for(const auto & color : players)
+		askIfUnseen(color);
+}
+
+void CDialogQuery::onInterfaceLost(PlayerColor color)
+{
+	unseenBy.insert(color);
+}
+
+void CDialogQuery::onInterfaceReady(PlayerColor color)
+{
+	askIfUnseen(color);
 }
 
 void CDialogQuery::setReply(std::optional<int32_t> reply)
@@ -157,20 +190,30 @@ void CDialogQuery::setReply(std::optional<int32_t> reply)
 		answer = *reply;
 }
 
+bool CDialogQuery::isAnswered() const
+{
+	return answer.has_value();
+}
+
+void CDialogQuery::askIfUnseen(PlayerColor color)
+{
+	if(!unseenBy.count(color) || !gh->seatHasInterface(color) || owner->topQuery(color).get() != this)
+		return;
+
+	setSeen(color);
+	logGlobal->info("Player %s is asked again: %s", color.toString(), toString());
+	askAgain(color);
+}
+
+void CDialogQuery::setSeen(PlayerColor color)
+{
+	unseenBy.erase(color);
+}
+
 CGenericQuery::CGenericQuery(CGameHandler * gh, PlayerColor color, const std::function<void(std::optional<int32_t>)> & callback):
-	CQuery(gh), callback(callback)
+	CDialogQuery(gh), callback(callback)
 {
 	addPlayer(color);
-}
-
-bool CGenericQuery::blocksPack(const CPackForServer * pack) const
-{
-	return blockAllButReply(pack);
-}
-
-bool CGenericQuery::endsByPlayerAnswer() const
-{
-	return true;
 }
 
 bool CGenericQuery::acceptsAnswerWithoutValue() const
@@ -178,14 +221,23 @@ bool CGenericQuery::acceptsAnswerWithoutValue() const
 	return true;
 }
 
-void CGenericQuery::onExposure(QueryPtr topQuery)
+bool CGenericQuery::isAnswered() const
 {
-	//do nothing
+	return replied;
+}
+
+void CGenericQuery::askAgain(PlayerColor color)
+{
+	if(selection)
+		gh->gameServer().sendPackToPlayer(*selection, color);
+	else
+		logGlobal->error("Player %s cannot be asked again, the question was not kept: %s", color.toString(), toString());
 }
 
 void CGenericQuery::setReply(std::optional<int32_t> receivedReply)
 {
 	reply = receivedReply;
+	replied = true;
 }
 
 void CGenericQuery::onRemoval(PlayerColor color)

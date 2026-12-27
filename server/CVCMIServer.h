@@ -185,9 +185,11 @@ public:
 	/// DMB (S236): the seats whose stand-in AI on the host's connection let go to their returning player (AiTakeOver take=false), until a stand-in takes them again
 	std::set<PlayerColor> seatsHandedBack;
 	bool seatHandedBackFrom(const PlayerColor & player, GameConnectionID connectionID) const override;
+	bool personHasSeat(const PlayerColor & player) const override;
 	bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const override;
 	void applyPack(CPackForClient & pack) override;
 	void sendPack(CPackForClient & pack, GameConnectionID connectionID) override;
+	void sendPackToPlayer(CPackForClient & pack, const PlayerColor & player) override;
 	/// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): when the game is over the server keeps
 	/// its connections until the clients leave (the host leaving still ends it, clientDisconnected); stock stops the network at once, and a guest still reading
 	/// the game's last packs lost them (it saw the connection drop instead of its own defeat or victory)

@@ -948,6 +948,12 @@ bool CVCMIServer::humanHasSeat(const PlayerColor & seat) const
 	return settings != si->playerInfos.end() && (settings->second.isControlledByHuman() || droppedSeats.count(seat));
 }
 
+bool CVCMIServer::personHasSeat(const PlayerColor & player) const
+{
+	const auto settings = si->playerInfos.find(player);
+	return settings != si->playerInfos.end() && settings->second.isControlledByHuman();
+}
+
 bool CVCMIServer::anyHumanSeated() const
 {
 	for(const auto & [color, settings] : si->playerInfos)
@@ -1764,6 +1770,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 		{
 			if(!seat.isValidPlayer())
 				continue;
+			gh->onSeatInterfaceLost(seat);
 			const auto * state = gh->gameInfo().getPlayerState(seat, false);
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
@@ -1818,6 +1825,7 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 		{
 			logNetwork->info("S611: the battle of seat %s is over: the stand-in leaves it, the seat waits for '%s' again", seat.toString(), name);
 			battleStandIns.erase(seat);
+			gh->onSeatInterfaceLost(seat);
 			seatsHandedBack.insert(seat); // a request it sent before it heard of this is refused without a message (S236)
 			AiTakeOver leave;
 			leave.player = seat;
@@ -1880,6 +1888,7 @@ void CVCMIServer::makeSeatInactive(const std::shared_ptr<GameConnection> & host,
 		else
 		{
 			letGo.take = false;
+			gh->onSeatInterfaceLost(seat);
 			seatsHandedBack.insert(seat);
 		}
 		sendPack(letGo, hostClientId);
@@ -1946,12 +1955,16 @@ void CVCMIServer::nobodyIsLeftToPlay()
 
 void CVCMIServer::computerTakesSeat(const PlayerColor & seat)
 {
-	battleStandIns.erase(seat); // the same AI plays on (CClient::takeOverByAI)
+	const bool standInPlaysOn = battleStandIns.erase(seat) != 0; // the same AI plays on (CClient::takeOverByAI)
 	AiTakeOver takeOver;
 	takeOver.player = seat;
 	takeOver.take = true;
 	logNetwork->info("Seat %s has no player: the host's AI takes it over", seat.toString());
-	gh->onPlayerRejoined(seat); // its interface will say it is ready, and be given the turn if it is the seat's
+	// its interface will say it is ready, and be given the turn if it is the seat's; an interface that is new is asked the seat's open question too
+	if(standInPlaysOn)
+		gh->rejoinedPlayers.insert(seat);
+	else
+		gh->onPlayerRejoined(seat);
 	seatsHandedBack.erase(seat);
 	sendPack(takeOver, hostClientId);
 	// S009, S323: the lists name who plays the seat now, the computer's kind, and no longer the player who dropped
@@ -3056,5 +3069,12 @@ void CVCMIServer::sendPack(CPackForClient & pack, GameConnectionID connectionID)
 {
 	for (const auto & c : activeConnections)
 		if (c->connectionID == connectionID)
+			c->sendPack(pack);
+}
+
+void CVCMIServer::sendPackToPlayer(CPackForClient & pack, const PlayerColor & player)
+{
+	for(const auto & c : activeConnections)
+		if(hasPlayerAt(player, c->connectionID))
 			c->sendPack(pack);
 }

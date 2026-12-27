@@ -123,3 +123,8 @@ void CBattleDialogQuery::onRemoval(PlayerColor color)
 	}
 	resultProcessed = true;
 }
+
+void CBattleDialogQuery::askAgain(PlayerColor color)
+{
+	// the question is the result of a battle, and the new interface has not been told of the battle's end
+}

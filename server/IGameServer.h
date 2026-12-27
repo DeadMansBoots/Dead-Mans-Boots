@@ -45,9 +45,13 @@ public:
 	virtual void tellHost(const MetaString & text) {}
 	/// DMB (S751): only inactive seats are left, the game stands still until the host lets somebody play
 	virtual void nobodyIsLeftToPlay() {}
+	/// DMB: a person plays the seat now: neither a computer, nor nobody because the player dropped
+	virtual bool personHasSeat(const PlayerColor & player) const { return true; }
 	virtual bool hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor right) const = 0;
 	virtual void applyPack(CPackForClient & pack) = 0;
 	virtual void sendPack(CPackForClient & pack, GameConnectionID connectionID) = 0;
+	/// DMB: to the client that plays the seat now, and to nobody else (the host's client plays a seat without a player)
+	virtual void sendPackToPlayer(CPackForClient & pack, const PlayerColor & player) {}
 	/// DMB (S170): the game is over (everyone lost, or a human won); stock shuts the server down here at once
 	virtual void endGameWhenClientsLeave() { setState(EServerState::SHUTDOWN); }
 	virtual bool gameHasEnded() const { return getState() == EServerState::SHUTDOWN; }

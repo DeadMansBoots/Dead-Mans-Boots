@@ -91,6 +91,8 @@ public:
 	std::set<PlayerColor> uiReadyForDialogs;
 	/// DMB: players whose client came back and has not yet said its interface is ready
 	std::set<PlayerColor> rejoinedPlayers;
+	/// DMB: a question to this player can be seen now. While nobody plays the seat, and until its new interface says it is ready, a question waits (CDialogQuery)
+	bool seatHasInterface(PlayerColor player) const;
 
 	const Services * services() const override;
 	const BattleCb * battle(const BattleID & battleID) const override;
@@ -261,6 +263,8 @@ public:
 	void onPlayerTurnStarted(PlayerColor which);
 	void onPlayerTurnEnded(PlayerColor which);
 	void onAdvInterfaceReady(PlayerColor player);
+	/// DMB: the interface that played the seat is gone. What it was asked and has not answered stays open for the next one
+	void onSeatInterfaceLost(PlayerColor player);
 	/// DMB: hot join step 1. The player's seat has a client again: its interface will say it is ready (AdvInterfaceReady) and be given the turn again if it is theirs
 	void onPlayerRejoined(PlayerColor player);
 	void resendTurnToRejoined(GameConnectionID connection, PlayerColor player);
@@ -337,6 +341,7 @@ public:
 
 	friend class CVCMIServer;
 private:
+	std::set<PlayerColor> seatsWithoutInterface;
 	std::unique_ptr<events::EventBus> serverEventBus;
 #if SCRIPTING_ENABLED
 	std::shared_ptr<scripting::PoolImpl> serverScripts;

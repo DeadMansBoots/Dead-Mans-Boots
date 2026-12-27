@@ -108,6 +108,11 @@ void ServerSpellCastEnvironment::genericQuery(Query * request, PlayerColor color
 {
 	auto query = std::make_shared<CGenericQuery>(gh, color, callback);
 	request->queryID = query->queryID;
+	// the pack belongs to the caller: the query keeps a copy of it, to ask again. The selection of an object is the only question asked this way
+	const auto * selection = dynamic_cast<const MapObjectSelectDialog *>(request);
+	if(selection)
+		query->selection = *selection;
 	gh->queries->addQuery(query);
-	gh->sendAndApply(*request);
+	if(!selection || gh->seatHasInterface(color))
+		gh->sendAndApply(*request);
 }

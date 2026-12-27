@@ -10,6 +10,7 @@
 #pragma once
 
 #include "../../lib/constants/EntityIdentifiers.h"
+#include "../../lib/networkPacks/PacksForClient.h"
 
 VCMI_LIB_NAMESPACE_BEGIN
 
@@ -63,6 +64,12 @@ public:
 	/// called when this query is being removed and must report its result to currently visited object
 	virtual void notifyObjectAboutRemoval(const CGObjectInstance * visitedObject, const CGHeroInstance * visitingHero) const;
 
+	/// called when the interface of a player of this query is gone: the player dropped, or the seat changes hands
+	virtual void onInterfaceLost(PlayerColor color);
+
+	/// called when the player's seat has a new interface that can show questions, and this is the player's top query
+	virtual void onInterfaceReady(PlayerColor color);
+
 	/// whether an answer without a value is valid: only if the player can cancel, e.g. the choice of a town
 	virtual bool acceptsAnswerWithoutValue() const;
 
@@ -80,31 +87,49 @@ protected:
 std::ostream &operator<<(std::ostream &out, const CQuery &query);
 std::ostream &operator<<(std::ostream &out, QueryPtr query);
 
-/// A question that a player sees and answers. It stays open until it is answered.
+/// A question that a player sees and answers. It stays open until it is answered: another query that ends above it leaves it as it is,
+/// and an interface that takes the player's seat meanwhile is asked the same question, under the same id.
 class CDialogQuery : public CQuery
 {
 public:
 	explicit CDialogQuery(CGameHandler * owner);
 	bool endsByPlayerAnswer() const override;
 	bool blocksPack(const CPackForServer *pack) const override;
+	void onAdded(PlayerColor color) override;
 	void onExposure(QueryPtr topQuery) override;
+	void onInterfaceLost(PlayerColor color) override;
+	void onInterfaceReady(PlayerColor color) override;
 	void setReply(std::optional<int32_t> reply) override;
 protected:
 	std::optional<ui32> answer;
+
+	virtual bool isAnswered() const;
+
+	/// sends the question to the player's interface, which has not seen it
+	virtual void askAgain(PlayerColor color) = 0;
+
+	/// asks if the player's interface has not seen the question, and can see it now
+	void askIfUnseen(PlayerColor color);
+	void setSeen(PlayerColor color);
+private:
+	std::set<PlayerColor> unseenBy;
 };
 
-class CGenericQuery : public CQuery
+class CGenericQuery : public CDialogQuery
 {
 public:
 	CGenericQuery(CGameHandler * gh, PlayerColor color, const std::function<void(std::optional<int32_t>)> & callback);
 
-	bool blocksPack(const CPackForServer * pack) const override;
-	bool endsByPlayerAnswer() const override;
+	std::optional<MapObjectSelectDialog> selection; //copy of the pack, with the id of this query
+
 	bool acceptsAnswerWithoutValue() const override;
-	void onExposure(QueryPtr topQuery) override;
 	void setReply(std::optional<int32_t> reply) override;
 	void onRemoval(PlayerColor color) override;
+protected:
+	bool isAnswered() const override;
+	void askAgain(PlayerColor color) override;
 private:
 	std::function<void(std::optional<int32_t>)> callback;
 	std::optional<int32_t> reply;
+	bool replied = false; // a reply without a value is an answer too: the player chose nothing
 };

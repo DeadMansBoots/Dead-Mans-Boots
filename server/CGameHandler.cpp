@@ -687,8 +687,22 @@ void CGameHandler::onPlayerTurnEnded(PlayerColor which)
 void CGameHandler::onPlayerRejoined(PlayerColor player)
 {
 	rejoinedPlayers.insert(player);
-	// its interface is new: the dialog queries of the player prompt again when it says it is ready
+	// its interface is new: the player's open question is asked again when it says it is ready
 	uiReadyForDialogs.erase(player);
+	onSeatInterfaceLost(player);
+}
+
+void CGameHandler::onSeatInterfaceLost(PlayerColor player)
+{
+	seatsWithoutInterface.insert(player);
+	for(const auto & query : queries->allQueries())
+		if(vstd::contains(query->players, player))
+			query->onInterfaceLost(player);
+}
+
+bool CGameHandler::seatHasInterface(PlayerColor player) const
+{
+	return !seatsWithoutInterface.count(player);
 }
 
 bool CGameHandler::owesAnswer(PlayerColor player) const
@@ -709,26 +723,25 @@ void CGameHandler::resendTurnToRejoined(GameConnectionID connection, PlayerColor
 	PlayerStartsTurn pst;
 	pst.player = player;
 	if(const auto pause = std::dynamic_pointer_cast<TimerPauseQuery>(queries->topQuery(player)))
+	{
 		pst.queryID = pause->queryID;
+		pause->setTurnGiven();
+	}
 	gameServer().sendPack(pst, connection);
 }
 
 void CGameHandler::onAdvInterfaceReady(PlayerColor player)
 {
-	if(uiReadyForDialogs.count(player))
+	const bool newInSeat = seatsWithoutInterface.erase(player) != 0;
+	const bool firstOfGame = uiReadyForDialogs.insert(player).second;
+	if(!newInSeat && !firstOfGame)
 		return;
-
-	uiReadyForDialogs.insert(player);
 
 	logGlobal->trace("AdvInterfaceReady received for player %s", player);
 
-	// Kick top query for this player: if it's a dialog query waiting for UI, it should prompt now.
-	auto top = queries->topQuery(player);
-	if(!top)
-		return;
-
-	// We only want dialog queries to try prompting here: a level-up that waited for the interface does, any other open question stays as it is.
-	top->onExposure(top);
+	// a question that waited for an interface is asked now
+	if(const auto top = queries->topQuery(player))
+		top->onInterfaceReady(player);
 }
 
 void CGameHandler::addStatistics(StatisticDataSet &stat) const
@@ -1248,7 +1261,8 @@ void CGameHandler::showBlockingDialog(const IObjectInterface * caller, BlockingD
 	auto dialogQuery = std::make_shared<CBlockingDialogQuery>(this, caller, *iw);
 	queries->addQuery(dialogQuery);
 	iw->queryID = dialogQuery->queryID;
-	sendAndApply(*iw);
+	if(seatHasInterface(iw->player))
+		sendAndApply(*iw);
 }
 
 void CGameHandler::showTeleportDialog(TeleportDialog *iw)
@@ -1256,7 +1270,8 @@ void CGameHandler::showTeleportDialog(TeleportDialog *iw)
 	auto dialogQuery = std::make_shared<CTeleportDialogQuery>(this, *iw);
 	queries->addQuery(dialogQuery);
 	iw->queryID = dialogQuery->queryID;
-	sendAndApply(*iw);
+	if(seatHasInterface(gameInfo().getHero(iw->hero)->getOwner()))
+		sendAndApply(*iw);
 }
 
 void CGameHandler::giveResource(PlayerColor player, GameResID which, int val)
@@ -1642,12 +1657,15 @@ void CGameHandler::heroExchange(ObjectInstanceID hero1, ObjectInstanceID hero2)
 		hex.player = h1->getOwner();
 		hex.hero1 = hero1;
 		hex.hero2 = hero2;
-		sendAndApply(hex);
+		exchange->trade = hex;
+		if(seatHasInterface(hex.player))
+			sendAndApply(hex);
 		if(shared)
 		{
 			exchange->sharedWith = ally;
 			hex.player = ally;
-			sendAndApply(hex);
+			if(seatHasInterface(ally))
+				sendAndApply(hex);
 		}
 
 		useScholarSkill(hero1,hero2);
@@ -3619,7 +3637,9 @@ void CGameHandler::showGarrisonDialog(ObjectInstanceID upobj, ObjectInstanceID h
 	gd.removableUnits = removableUnits;
 	gd.customTitle = customTitle;
 	gd.queryID = garrisonQuery->queryID;
-	sendAndApply(gd);
+	garrisonQuery->garrison = gd;
+	if(seatHasInterface(lowerArmy->getOwner()))
+		sendAndApply(gd);
 }
 
 void CGameHandler::showObjectWindow(const CGObjectInstance * object, EOpenWindowMode window, const CGHeroInstance * visitor, bool addQuery)
@@ -3631,11 +3651,12 @@ void CGameHandler::showObjectWindow(const CGObjectInstance * object, EOpenWindow
 
 	if (addQuery)
 	{
-		auto windowQuery = std::make_shared<OpenWindowQuery>(this, visitor, window);
+		auto windowQuery = std::make_shared<OpenWindowQuery>(this, visitor, pack);
 		pack.queryID = windowQuery->queryID;
 		queries->addQuery(windowQuery);
 	}
-	sendAndApply(pack);
+	if(!addQuery || seatHasInterface(visitor->getOwner()))
+		sendAndApply(pack);
 }
 
 bool CGameHandler::isAllowedExchange(ObjectInstanceID id1, ObjectInstanceID id2)
@@ -4450,8 +4471,8 @@ bool CGameHandler::isBlockedByQueries(const CPackForServer *pack, PlayerColor pl
 	if (dynamic_cast<const SaveLocalState *>(pack) != nullptr)
 		return false;
 
-	// DMB: a returning player's interface says it is ready while the query it left (a trade, a dialog) is still the top one; the answer is what prompts that
-	// query again (onAdvInterfaceReady), so no query may refuse it (found by the open-trade drop test: "Player blue is in a trade; dropped AdvInterfaceReady")
+	// DMB: a returning player's interface says it is ready while the query it left (a trade, a dialog) is still the top one; that is what the query waits
+	// for to be asked again (onAdvInterfaceReady), so no query may refuse it (found by the open-trade drop test: "Player blue is in a trade; dropped AdvInterfaceReady")
 	if (dynamic_cast<const AdvInterfaceReady *>(pack) != nullptr)
 		return false;
 

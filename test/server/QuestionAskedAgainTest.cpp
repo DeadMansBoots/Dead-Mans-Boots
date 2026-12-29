@@ -83,6 +83,26 @@ TEST_F(QuestionAskedAgain, windowOfAMapObjectIsOpenedAgain)
 	}
 }
 
+TEST_F(QuestionAskedAgain, pauseBelowATradeGivesTheTurnOnlyToAPlayerWhoHasIt)
+{
+	for(const bool hasTurn : {false, true})
+	{
+		if(hasTurn)
+			(gh->turnOrder.get()->*memberOf(ActingPlayers())).insert(BLUE);
+		auto pause = std::make_shared<TimerPauseQuery>(gh.get(), BLUE);
+		gh->queries->addQuery(pause);
+		auto trade = std::make_shared<CGarrisonDialogQuery>(gh.get(), allyHero.get(), hero.get());
+		gh->queries->addQuery(trade);
+		newInterfaceInSeat(BLUE);
+
+		EXPECT_TRUE(gh->queryReply(trade->queryID, 0, RED));
+
+		EXPECT_TRUE(isOnTop(BLUE, pause->queryID));
+		EXPECT_EQ(server.timesShown<PlayerStartsTurn>(pause->queryID), hasTurn ? 1 : 0);
+		gh->queries->popQuery(pause);
+	}
+}
+
 TEST_F(QuestionAskedAgain, garrisonWindowIsOpenedAgain)
 {
 	gh->showGarrisonDialog(allyHero->id, hero->id, true, MetaString());

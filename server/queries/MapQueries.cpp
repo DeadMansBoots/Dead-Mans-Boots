@@ -14,6 +14,7 @@
 #include "../CGameHandler.h"
 #include "../IGameServer.h"
 #include "../TurnTimerHandler.h"
+#include "../processors/TurnOrderProcessor.h"
 #include "../../lib/callback/IGameInfoCallback.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
 #include "../../lib/mapObjects/MiscObjects.h"
@@ -42,9 +43,10 @@ void TimerPauseQuery::onExposure(QueryPtr topQuery)
 	// do nothing - don't self-pop (base onExposure)
 	// is removed explicitly when the pause ends (timer/handler triggers popQuery)
 
-	// an interface that took the seat while another query lay above the pause has not been told what to answer
+	// an interface that took the seat while another query lay above the pause has not been told what to answer. A game can be paused outside the player's
+	// own turn too, and then there is no turn to give
 	const PlayerColor player = players.front();
-	if(turnGiven || !gh->seatHasInterface(player))
+	if(turnGiven || !gh->seatHasInterface(player) || !gh->turnOrder->isPlayerMakingTurn(player))
 		return;
 	turnGiven = true;
 	PlayerStartsTurn pst;

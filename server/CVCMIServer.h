@@ -131,7 +131,8 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// Made by prepareNextGame, and started by startNextGame
 	std::shared_ptr<CGameHandler> nextGame;
 	/// Connections that have not said yet that they left the game a restart or a quick load ended: a request they sent in that game is not one of the new game
-	std::set<GameConnectionID> stillInEndedGame;
+	/// (once for each game that was replaced: a slow PC can be two games behind)
+	std::multiset<GameConnectionID> stillInEndedGame;
 	void updateBattleStandIns(bool justDropped = false);
 	/// S704: an observer's pause, step or speed, or a new bar asking what they are (DmbObserverPause::mayPause and maySetSpeed say who may change them); then every connection is told the state
 	void applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control);

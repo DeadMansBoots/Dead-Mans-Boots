@@ -1186,7 +1186,8 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 
 	addUsedEvents(TIME);
 
-	ENGINE->music().stopMusic(5000);
+	if(!GAME->server().client) // over a running game (a restart, a quick load) its music plays on: the game may stay, and it stops its music itself when it ends
+		ENGINE->music().stopMusic(5000);
 
 	const auto& conf = CMainMenuConfig::get().getConfig()["loading"];
 

@@ -856,7 +856,9 @@ void CVCMIServer::onPacketReceived(const std::shared_ptr<INetworkConnection> & c
 	auto pack = c->retrievePack(message);
 	if(dynamic_cast<const LobbyPrepareStartGame *>(pack.get()))
 	{
-		stillInEndedGame.erase(c->connectionID); // the first thing a client sends when it has left the old game (CServerHandler::sendStartGame)
+		// the first thing a client sends when it has left the old game (CServerHandler::sendStartGame)
+		if(const auto ended = stillInEndedGame.find(c->connectionID); ended != stillInEndedGame.end())
+			stillInEndedGame.erase(ended);
 	}
 	else if(vstd::contains(stillInEndedGame, c->connectionID)
 		&& (dynamic_cast<const CPackForServer *>(pack.get()) || dynamic_cast<const LobbyRestartGame *>(pack.get()) || dynamic_cast<const LobbyQuickLoadGame *>(pack.get())))

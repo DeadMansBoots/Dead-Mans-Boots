@@ -60,6 +60,7 @@
 #include "../lib/mapObjects/MiscObjects.h"
 #include "../lib/modding/AIPlugins.h"
 #include "../lib/callback/CDynLibHandler.h"
+#include "../lib/modding/MapGenerators.h"
 #include "../lib/modding/ModIncompatibility.h"
 #include "../lib/modding/CModHandler.h"
 #include "../lib/modding/ModDescription.h"
@@ -572,6 +573,8 @@ void CServerHandler::sendClientDisconnecting()
 		if(isServerLocal())
 		{
 			lcd.shutdownServer = true;
+			// a game that is restarted runs until its next map is made, and the server reads this goodbye only after that: a map generator is not waited for
+			MapGenerators::cancel();
 			logNetwork->info("Sent closing signal to the server");
 		}
 		else
@@ -908,6 +911,9 @@ bool CServerHandler::aiPluginsAnswered(const std::function<void()> & then) const
 
 void CServerHandler::sendRestartGame() const
 {
+	if(!isHost())
+		return; // the server refuses it without a word, and the loading screen would stay
+
 	// DMB: asked before the game ends, so the cross leaves the game being played; the restart's own start then finds the answer (sendStartGame)
 	if(!aiPluginsAnswered([this]() { sendRestartGame(); }))
 		return;
@@ -1177,6 +1183,9 @@ std::optional<std::string> CServerHandler::canQuickLoadGame(const std::string & 
 
 void CServerHandler::quickLoadGame(const std::string & path)
 {
+	if(!isHost())
+		return; // as for a restart
+
 	// DMB: asked before the game ends, as for a restart (sendRestartGame), so the cross leaves the game being played
 	if(!aiPluginsAnswered([this, path]() { quickLoadGame(path); }))
 		return;

@@ -1092,7 +1092,7 @@
 	"vcmi.dmb.mapGenerator.generate.cancelling" : "Cancelling the map...",
 	"vcmi.dmb.mapGenerator.generate.cancelled" : "Map generation cancelled.",
 	"vcmi.dmb.mapGenerator.loading.cancel" : "Cancel",
-	"vcmi.dmb.mapGenerator.loading.cancelHelp" : "Stop making the map and go back to the lobby. The generator is ended.",
+	"vcmi.dmb.mapGenerator.loading.cancelHelp" : "Stop making the map and go back to the lobby, or to the game you were in. The generator is ended.",
 	"vcmi.dmb.mapGenerator.cancelled" : "The map was not made: map generation was cancelled.",
 	"vcmi.dmb.mapGenerator.generate.failed" : "The map generator failed. See extmapgen_log.txt in the logs folder.",
 	"vcmi.dmb.mapGenerator.generate.refused" : "%s cannot run: %s.",

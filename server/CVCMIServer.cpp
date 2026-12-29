@@ -1147,8 +1147,40 @@ void CVCMIServer::endGameWhenClientsLeave()
 		setState(EServerState::SHUTDOWN);
 }
 
+StartInfo CVCMIServer::startInfoForQuickLoad()
+{
+	// the running game's start info still has the old number of a person who is gone, and the computer's name once it took the seat over. si says who has each seat
+	StartInfo result = *gh->gameState().getStartInfo();
+	quickLoadSeats.emplace();
+	for(auto & [color, seat] : result.playerInfos)
+	{
+		const auto now = si->playerInfos.find(color);
+		if(now == si->playerInfos.end())
+			continue;
+		if(!now->second.connectedPlayerIDs.empty())
+		{
+			seat.connectedPlayerIDs = now->second.connectedPlayerIDs;
+			seat.name = now->second.name;
+			continue;
+		}
+		if(seat.connectedPlayerIDs.empty())
+			continue; // a computer's from the start
+		// the seat stays a person's in the game's rules, under a number nobody has
+		seat.inactive = now->second.inactive;
+		if(!seat.inactive && !droppedSeats.count(color))
+			quickLoadSeats->insert(color);
+		if(vstd::contains_if(seat.connectedPlayerIDs, [this](PlayerConnectionID id) { return id >= currentPlayerId || vstd::contains(playerNames, id); }))
+		{
+			seat.connectedPlayerIDs = {currentPlayerId};
+			currentPlayerId = vstd::next(currentPlayerId, 1);
+		}
+	}
+	return result;
+}
+
 StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart)
 {
+	quickLoadSeats.reset();
 	// S611: a player who came back has a new player number, and the game's start still names the old one. Restarted with it, the player saw their hero and their
 	// turn, every request was refused as another player's, and the game stood still. si has the seats as they are now
 	StartInfo result = atStart;
@@ -1211,21 +1243,36 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart)
 void CVCMIServer::askAboutSeatsWithoutPlayer()
 {
 	// S611 (K, November 28th: "The host needs to be prompted"): stock restarts with the number of a player who is gone, and the game stands still at a seat nobody plays
+	bool cleared = false; // of a number nobody has: the clients are told (computerTakesSeat tells them for its seat)
 	for(auto & [color, seat] : si->playerInfos)
 	{
 		if(seat.connectedPlayerIDs.empty() || vstd::contains_if(seat.connectedPlayerIDs, [this](PlayerConnectionID id) { return vstd::contains(playerNames, id); }))
 			continue;
+		if(seat.inactive) // a quick load: nobody plays it, and nobody is asked about it
+		{
+			seat.connectedPlayerIDs.clear();
+			cleared = true;
+			continue;
+		}
 		const auto * state = gh->gameInfo().getPlayerState(color, false);
 		if(!state || state->status != EPlayerStatus::INGAME)
 			continue;
 		seat.connectedPlayerIDs.clear(); // as for a player who drops (clientDisconnected)
+		if(quickLoadSeats && quickLoadSeats->count(color))
+		{
+			computerTakesSeat(color);
+			continue;
+		}
 		droppedSeats[color] = seat.name;
+		cleared = true;
 		logNetwork->info("S611: seat %s ('%s') starts without its player: the host is asked whether it waits or the computer plays it", color.toString(), seat.name);
 		SeatDropped ask;
 		ask.player = color;
 		ask.name = seat.name;
 		sendPack(ask, hostClientId);
 	}
+	if(cleared)
+		updateAndPropagateLobbyState();
 }
 
 void CVCMIServer::prepareToRestart()
@@ -1382,7 +1429,7 @@ bool CVCMIServer::prepareToStartGame()
 		case EStartMode::LOAD_GAME:
 			logNetwork->info("Preparing to start loaded game");
 			for(auto & seat : si->playerInfos)
-				if(seat.second.isControlledByHuman())
+				if(vstd::contains_if(seat.second.connectedPlayerIDs, [this](PlayerConnectionID id) { return vstd::contains(playerNames, id); }))
 					seat.second.inactive = false; // S751: somebody took it in the lobby
 			if(!si->campState)
 				nameComputerSeats(); // the lobby named them all "Computer" again (updateStartInfoOnMapChange), and the AIs here may not be the save's
@@ -1495,7 +1542,10 @@ void CVCMIServer::startGameImmediately()
 
 	multiplayerWelcomeMessage();
 	askAboutSeatsWithoutPlayer();
-	forgetSeatsOfOtherGames();
+	// a quick load goes on with the same game: every seat kept for somebody stays kept, whatever name is on it now
+	if(!quickLoadSeats)
+		forgetSeatsOfOtherGames();
+	quickLoadSeats.reset();
 }
 
 void CVCMIServer::forgetSeatsOfOtherGames()
@@ -2105,6 +2155,7 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 			++namesIt;
 	};
 	si->playerInfos.clear();
+	quickLoadSeats.reset();
 	if(mi->scenarioOptionsOfSave)
 	{
 		si = CMemorySerializer::deepCopy(*mi->scenarioOptionsOfSave);

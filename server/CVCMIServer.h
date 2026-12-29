@@ -226,6 +226,11 @@ public:
 	/// S323: each computer seat named after its adventure AI ("Nullkiller 2", "OmniAI"), where stock says "Computer"
 	void nameComputerSeats();
 	void prepareToRestart();
+	/// A quick load: the settings of the running game, each seat with the person who has it now. A seat whose person is gone stays as it is: it waits, the
+	/// computer plays it (quickLoadSeats), or it is inactive
+	StartInfo startInfoForQuickLoad();
+	/// set while a quick load starts: the seats the computer played for a person and goes on playing
+	std::optional<std::set<PlayerColor>> quickLoadSeats;
 	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
 	StartInfo startInfoForRestart(const StartInfo & atStart);
 	/// DMB (S611): asks the host about each seat of the game that just started whose player is gone (a restart after a drop), as after the drop itself

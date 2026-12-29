@@ -38,10 +38,10 @@ TEST_F(UnansweredQuestion, objectIsNotToldOfAQuestionRemovedWithoutAnswer)
 TEST_F(UnansweredQuestion, tradeThatEndsAboveAQuestionLeavesItOpen)
 {
 	const QueryID question = askAboutObject();
-	auto trade = std::make_shared<CGarrisonDialogQuery>(gh.get(), allyHero.get(), hero.get());
-	gh->queries->addQuery(trade);
+	gh->heroExchange(allyHero->id, hero->id);
+	const QueryID trade = gh->queries->topQuery(RED)->queryID;
 
-	EXPECT_TRUE(gh->queryReply(trade->queryID, 0, RED));
+	EXPECT_TRUE(gh->queryReply(trade, 0, RED));
 
 	EXPECT_EQ(object->answers, std::vector<int>{}) << "nobody has answered";
 	EXPECT_TRUE(isOnTop(BLUE, question));
@@ -54,12 +54,12 @@ TEST_F(UnansweredQuestion, tradeThatEndsAboveAQuestionLeavesItOpen)
 TEST_F(UnansweredQuestion, answerGivenBelowATradeCountsWhenTheTradeEnds)
 {
 	const QueryID question = askAboutObject();
-	auto trade = std::make_shared<CGarrisonDialogQuery>(gh.get(), allyHero.get(), hero.get());
-	gh->queries->addQuery(trade);
+	gh->heroExchange(allyHero->id, hero->id);
+	const QueryID trade = gh->queries->topQuery(RED)->queryID;
 
 	gh->queryReply(question, 1, BLUE);
 	EXPECT_EQ(object->answers, std::vector<int>{});
-	EXPECT_TRUE(gh->queryReply(trade->queryID, 0, RED));
+	EXPECT_TRUE(gh->queryReply(trade, 0, RED));
 	EXPECT_EQ(object->answers, std::vector<int>{1});
 }
 
@@ -72,7 +72,7 @@ TEST_F(UnansweredQuestion, replyWithoutAnswerLeavesTheQuestionOpen)
 	EXPECT_EQ(object->answers, std::vector<int>{});
 }
 
-TEST_F(UnansweredQuestion, sameInterfaceIsNotAskedTwice)
+TEST_F(UnansweredQuestion, interfaceThatWasAskedIsNotAskedAgain)
 {
 	const QueryID question = askAboutObject();
 	gh->onAdvInterfaceReady(BLUE);
@@ -82,7 +82,7 @@ TEST_F(UnansweredQuestion, sameInterfaceIsNotAskedTwice)
 	EXPECT_EQ(server.timesShown<BlockingDialog>(question), 1);
 }
 
-TEST_F(UnansweredQuestion, inactiveSeatIsAnsweredWithTheFirstChoice)
+TEST_F(UnansweredQuestion, questionCanBeAnsweredForASeatWithoutInterface)
 {
 	const QueryID question = askAboutObject();
 	gh->onPlayerRejoined(BLUE);

@@ -34,6 +34,28 @@ TEST_F(LevelUpAgain, levelUpIsAskedAgainAndRaisesTheLevelOnce)
 	EXPECT_EQ(heroOfClient->level, 2);
 }
 
+TEST_F(LevelUpAgain, commanderLevelUpIsAskedAgainAndRaisesTheLevelOnce)
+{
+	const auto & commander = giveCommander(*hero);
+	const auto & commanderOfClient = giveCommander(*heroOfClient);
+	CommanderLevelUp levelUp;
+	levelUp.player = BLUE;
+	levelUp.heroId = hero->id;
+	levelUp.skills = {ECommander::ATTACK, ECommander::DEFENSE};
+	auto query = std::make_shared<CCommanderLevelUpDialogQuery>(gh.get(), levelUp, hero.get());
+	gh->queries->addQuery(query);
+	ASSERT_EQ(server.timesShown<CommanderLevelUp>(query->queryID), 1);
+	ASSERT_EQ(commander.level, 2);
+	ASSERT_EQ(commanderOfClient.level, 2);
+
+	newInterfaceInSeat(BLUE);
+
+	EXPECT_TRUE(isOnTop(BLUE, query->queryID));
+	EXPECT_EQ(server.timesShown<CommanderLevelUp>(query->queryID), 2);
+	EXPECT_EQ(commander.level, 2);
+	EXPECT_EQ(commanderOfClient.level, 2);
+}
+
 TEST_F(LevelUpAgain, levelGainedInAnEmptySeatIsRaisedAtOnceAndAskedLater)
 {
 	gh->onAdvInterfaceReady(BLUE);

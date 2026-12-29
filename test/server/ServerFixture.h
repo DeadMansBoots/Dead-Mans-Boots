@@ -23,6 +23,7 @@
 #include "../../lib/mapping/CMap.h"
 #include "../../lib/networkPacks/PacksForClient.h"
 #include "../../lib/networkPacks/PacksForClientBattle.h"
+#include "../../lib/serializer/CMemorySerializer.h"
 #include "../../lib/spells/CSpellHandler.h"
 #include "../../lib/spells/SpellSchoolHandler.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
@@ -51,6 +52,7 @@ struct PrivateMember
 	template struct PrivateMember<NAME, &CLASS>
 
 DMB_TEST_PRIVATE_MEMBER(FileLoaders, CResourceHandler::knownLoaders, std::map<std::string, ISimpleResourceLoader *> *);
+DMB_TEST_PRIVATE_MEMBER(HeroCommander, CGHeroInstance::commander, std::unique_ptr<CCommanderInstance> CGHeroInstance::*);
 DMB_TEST_PRIVATE_MEMBER(StateMap, CGameState::map, std::unique_ptr<CMap> CGameState::*);
 DMB_TEST_PRIVATE_MEMBER(StateStartInfo, CGameState::scenarioOps, std::shared_ptr<StartInfo> CGameState::*);
 DMB_TEST_PRIVATE_MEMBER(StartEvents, CGameHandler::reinitScripting, void (CGameHandler::*)());
@@ -108,8 +110,7 @@ public:
 	{
 		note(pack);
 		// the other packs need the game's own data
-		if(dynamic_cast<HeroLevelUp *>(&pack))
-			state->apply(pack);
+		applyLevelUp(*state, pack);
 	}
 
 	void sendPack(CPackForClient & pack, GameConnectionID connectionID) { note(pack); }
@@ -123,8 +124,39 @@ private:
 			const auto * trade = dynamic_cast<const ExchangeDialog *>(&pack);
 			shown.push_back({typeid(pack), query->queryID, trade ? trade->player : PlayerColor::CANNOT_DETERMINE, trade && trade->hero1.hasValue()});
 		}
-		if(dynamic_cast<HeroLevelUp *>(&pack))
-			stateOfClient->apply(pack);
+		applyLevelUp(*stateOfClient, pack);
+	}
+
+	static void applyLevelUp(CGameState & game, CPackForClient & pack)
+	{
+		if(const auto * levelUp = dynamic_cast<const HeroLevelUp *>(&pack))
+		{
+			auto sent = *levelUp;
+			sent.skills.clear(); // sent by name, and the names are the game's own data
+			auto received = overTheWire(sent);
+			game.apply(received);
+		}
+		if(const auto * levelUp = dynamic_cast<const CommanderLevelUp *>(&pack))
+		{
+			auto received = overTheWire(*levelUp);
+			// what a commander gains with a level is the game's own data, so the level itself is raised here; the pack that must not raise it is applied
+			if(received.levelRaisedBefore)
+				game.apply(received);
+			else
+				game.getHero(received.heroId)->getCommander()->level++;
+		}
+	}
+
+	/// what a client reads of the pack: a member that is not serialized is lost
+	template<typename Pack>
+	static Pack overTheWire(const Pack & pack)
+	{
+		CMemorySerializer wire;
+		Pack sent = pack;
+		wire.oser & sent;
+		Pack received;
+		wire.iser & received;
+		return received;
 	}
 };
 
@@ -199,6 +231,14 @@ protected:
 	{
 		gh->onPlayerRejoined(player);
 		gh->onAdvInterfaceReady(player);
+	}
+
+	static CCommanderInstance & giveCommander(CGHeroInstance & owner)
+	{
+		auto & commander = owner.*memberOf(HeroCommander());
+		commander = std::make_unique<CCommanderInstance>(owner.cb);
+		commander->level = 1;
+		return *commander;
 	}
 
 	std::vector<QueryPtr> & stack(PlayerColor player)

@@ -1629,10 +1629,9 @@ void CGameHandler::heroExchange(ObjectInstanceID hero1, ObjectInstanceID hero2)
 		// either makes reach both, as every change of an army does, and either player's OK ends it for both (CGarrisonDialogQuery::onRemoval).
 		// The ally's window would open over a battle of his and hold the battle up, so the trade waits for the battle's end. An ally who is not
 		// acting (turns one player at a time) could not make a move in it (every one is refused as not his turn), so he is left as stock leaves him,
-		// without the window. So is a computer that plays a person's seat: the window is for two persons, and the player state still says "human" there.
+		// without the window.
 		const PlayerColor ally = h2->getOwner();
-		const bool shared = ally != h1->getOwner() && gameInfo().getPlayerState(ally)->isHuman() && gameServer().personHasSeat(ally)
-			&& vstd::contains(gameState().actingPlayers, ally);
+		const bool shared = ally != h1->getOwner() && gameInfo().getPlayerState(ally)->isHuman() && vstd::contains(gameState().actingPlayers, ally);
 		if(shared && gameState().getBattle(ally))
 		{
 			tellTrader(h1->getOwner(), h2, " cannot trade now: its owner is in a battle.");
@@ -1648,9 +1647,12 @@ void CGameHandler::heroExchange(ObjectInstanceID hero1, ObjectInstanceID hero2)
 		sendAndApply(hex);
 		if(shared)
 		{
+			// The trade binds and ends for both, but the window is for two persons. While a computer plays one of the seats, or nobody does, only the player
+			// who opened the trade is sent it (the player state still says "human" there): a computer answers at once, which closes the other's window
 			exchange->sharedWith = ally;
 			hex.player = ally;
-			sendAndApply(hex);
+			if(gameServer().personHasSeat(h1->getOwner()) && gameServer().personHasSeat(ally))
+				sendAndApply(hex);
 		}
 
 		useScholarSkill(hero1,hero2);

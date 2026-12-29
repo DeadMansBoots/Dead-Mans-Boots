@@ -64,7 +64,7 @@ TEST_F(SharedTrade, answerOfAComputerClosesThePersonsWindow)
 	EXPECT_FALSE(gh->queries->topQuery(RED));
 }
 
-TEST_F(SharedTrade, isNotSharedWithAComputerInAPersonsSeat)
+TEST_F(SharedTrade, windowIsNotSentToAComputerInAPersonsSeat)
 {
 	server.persons = {RED};
 	const QueryID open = trade();
@@ -74,5 +74,38 @@ TEST_F(SharedTrade, isNotSharedWithAComputerInAPersonsSeat)
 	EXPECT_TRUE(gh->queryReply(open, 0, RED));
 
 	EXPECT_EQ(timesSent(BLUE, false), 0);
+	EXPECT_FALSE(gh->queries->topQuery(BLUE));
+}
+
+TEST_F(SharedTrade, openedWhileTheAllyIsAwayClosesTheWindowWhenItEnds)
+{
+	for(const bool person : {true, false})
+	{
+		server.persons = {RED};
+		server.shown.clear();
+		const QueryID open = trade();
+		if(person)
+			server.persons = {RED, BLUE};
+
+		newInterfaceInSeat(BLUE);
+		EXPECT_EQ(timesSent(RED, false), isOnTop(RED, open) ? 0 : 1) << "a window stays open exactly as long as its trade";
+
+		EXPECT_TRUE(gh->queryReply(open, 0, RED));
+		EXPECT_EQ(timesSent(RED, false), 1);
+		EXPECT_FALSE(gh->queries->topQuery(RED));
+		EXPECT_FALSE(gh->queries->topQuery(BLUE));
+	}
+}
+
+TEST_F(SharedTrade, openedByAComputerShowsThePersonNoWindow)
+{
+	server.persons = {BLUE};
+	const QueryID open = trade();
+	EXPECT_EQ(timesSent(RED, true), 1);
+	EXPECT_EQ(timesSent(BLUE, true), 0);
+
+	EXPECT_TRUE(gh->queryReply(open, 0, RED));
+
+	EXPECT_EQ(timesSent(RED, false), 0) << "a computer reads the names of the heroes in it";
 	EXPECT_FALSE(gh->queries->topQuery(BLUE));
 }

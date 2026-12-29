@@ -109,7 +109,8 @@ void CGarrisonDialogQuery::onRemoval(PlayerColor color)
 	}
 
 	// DMB: a shared trade window closes on both screens: an exchange dialog without heroes closes the window of this query (a player who pressed OK
-	// has closed his already, and the message finds nothing to close)
+	// has closed his already, and the message finds nothing to close). A computer has no window: it would take the message for a trade, and there are no
+	// heroes in it. It plays one side if the player dropped during the trade.
 	if(sharedWith.isValidPlayer())
 	{
 		// the trade ends for both: the other player may have a dialog above it, where popQuery would leave it
@@ -117,6 +118,8 @@ void CGarrisonDialogQuery::onRemoval(PlayerColor color)
 		if(auto self = gh->queries->getQuery(queryID))
 			gh->queries->removeQuery(other, self);
 		gh->closedSharedTrades.insert(queryID);
+		if(!gh->gameServer().personHasSeat(color))
+			return;
 		ExchangeDialog close;
 		close.queryID = queryID;
 		close.player = color;

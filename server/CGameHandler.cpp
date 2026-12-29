@@ -1664,9 +1664,11 @@ void CGameHandler::heroExchange(ObjectInstanceID hero1, ObjectInstanceID hero2)
 			sendAndApply(hex);
 		if(shared)
 		{
+			// The trade binds and ends for both, but the window is for two persons. While a computer plays one of the seats, or nobody does, only the player
+			// who opened the trade is sent it (the player state still says "human" there): a computer answers at once, which closes the other's window
 			exchange->sharedWith = ally;
 			hex.player = ally;
-			if(seatHasInterface(ally))
+			if(seatHasInterface(ally) && gameServer().personHasSeat(h1->getOwner()) && gameServer().personHasSeat(ally))
 				sendAndApply(hex);
 		}
 

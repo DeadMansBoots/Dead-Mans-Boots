@@ -18,6 +18,7 @@
 VCMI_LIB_NAMESPACE_BEGIN
 
 class CMapInfo;
+class CGameState;
 
 struct CPack;
 struct CPackForLobby;
@@ -155,6 +156,10 @@ private:
 	void tellOne(const std::shared_ptr<GameConnection> & connection, const MetaString & text);
 	std::map<GameConnectionID, std::string> connectionSecrets;
 	std::map<std::string, std::vector<PlayerColor>> rejoinSeats;
+	/// who was given another seat at a loaded game, said once the game is there
+	std::vector<std::string> movedAtLoad;
+	/// a person on a seat that is out of the loaded game is told so, as a player back in a running game is (endOfGameFor)
+	void tellSeatsThatAreOut();
 	/// DMB (Q1225B): whom each kept seat waits for, by the name on it
 	std::map<std::string, std::map<PlayerColor, std::string>> rejoinSeatNames;
 	/// DMB (Q1225B): a new game begins: a seat stays kept only when it waits in this game for the same player
@@ -226,6 +231,9 @@ public:
 	/// S323: each computer seat named after its adventure AI ("Nullkiller 2", "OmniAI"), where stock says "Computer"
 	void nameComputerSeats();
 	void prepareToRestart();
+	/// A loaded game may have seats that are out of it, with a person on them (the lobby cannot know): then each person gets the seat with their name in the
+	/// save. False, and everybody is told, when that cannot be told surely or nobody here has a seat that is still in the game
+	bool seatPeopleOfLoadedGame(CGameState & loaded);
 	/// DMB (S611): the settings a restart begins with: those of the game's start, each seat with the person who has it now
 	StartInfo startInfoForRestart(const StartInfo & atStart);
 	/// DMB (S611): asks the host about each seat of the game that just started whose player is gone (a restart after a drop), as after the drop itself

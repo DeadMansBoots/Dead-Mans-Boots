@@ -1435,12 +1435,15 @@ bool CVCMIServer::prepareToStartGame()
 	// a) RMG bug that fails to place player on map
 	// b) this is saved game and player picked already eliminated player
 	// c) corrupted map with invalid player
+	movedAtLoad.clear();
+	if(si->mode == EStartMode::LOAD_GAME && !seatPeopleOfLoadedGame(*newGH->gs))
+		return false;
 	for (const auto & [color, info] : si->playerInfos)
 	{
 		if (!info.isControlledByHuman())
 			continue;
 		const auto * ps = newGH->gameInfo().getPlayerState(color, false);
-		if (!ps || ps->checkVanquished())
+		if (!ps || (ps->checkVanquished() && si->mode != EStartMode::LOAD_GAME))
 		{
 			logGlobal->error("Human player %s has no heroes and no towns! Aborting game start!", color.toString());
 			announceMessage(MetaString::createFromTextID("vcmi.broadcast.failedLoadGame"));
@@ -1472,6 +1475,148 @@ bool CVCMIServer::prepareToStartGame()
 	return true;
 }
 
+bool CVCMIServer::seatPeopleOfLoadedGame(CGameState & loaded)
+{
+	// the server's own people only: a seat can have the number of somebody who is gone (a quick load)
+	const auto person = [this](const PlayerSettings & seat)
+	{
+		for(const auto & id : seat.connectedPlayerIDs)
+			if(playerNames.count(id))
+				return id;
+		return PlayerConnectionID::PLAYER_AI;
+	};
+	const auto isOut = [&loaded](const PlayerColor & seat)
+	{
+		const auto found = loaded.players.find(seat);
+		return found != loaded.players.end() && found->second.checkVanquished();
+	};
+
+	std::map<PlayerConnectionID, PlayerColor> sitting;
+	std::optional<PlayerColor> beaten;
+	for(const auto & [color, seat] : si->playerInfos)
+	{
+		const PlayerConnectionID id = person(seat);
+		if(id == PlayerConnectionID::PLAYER_AI)
+			continue;
+		sitting.emplace(id, color);
+		if(isOut(color))
+			beaten = color;
+	}
+	if(!beaten)
+		return true; // the seats stay as the lobby has them
+
+	// after a quick load everybody sits where they sat; the file picked in the lobby can be another and older one
+	const auto * save = mi && mi->fileURI == si->mapname ? mi->scenarioOptionsOfSave.get() : nullptr;
+	if(save)
+	{
+		const auto nameInSave = [save](const PlayerColor & seat)
+		{
+			const auto found = save->playerInfos.find(seat);
+			return found == save->playerInfos.end() || found->second.connectedPlayerIDs.empty() ? std::string() : found->second.name;
+		};
+		const auto nameOf = [this](PlayerConnectionID id) { return playerNames.at(id).name; };
+
+		// The lobby seats people by the order of the colours, so anybody can be on somebody else's seat: each gets the seat that has their name in the save.
+		// Whoever is on it already stays; a seat still in the game comes before a beaten one
+		std::map<PlayerColor, PlayerConnectionID> seated;
+		std::set<PlayerConnectionID> placed;
+		const auto place = [&seated, &placed](PlayerConnectionID id, const PlayerColor & seat)
+		{
+			seated.emplace(seat, id);
+			placed.insert(id);
+		};
+		for(const auto & [id, color] : sitting)
+			if(nameInSave(color) == nameOf(id))
+				place(id, color);
+		for(const bool out : {false, true})
+			for(const auto & [id, color] : sitting)
+				for(const auto & [seat, info] : si->playerInfos)
+					if(!placed.count(id) && !seated.count(seat) && !info.inactive && isOut(seat) == out && nameInSave(seat) == nameOf(id))
+						place(id, seat);
+		// somebody whose name is on no seat stays; somebody whose seat was another's takes one that is left
+		for(const auto & [id, color] : sitting)
+			if(!placed.count(id) && !seated.count(color))
+				place(id, color);
+		for(const auto & [id, color] : sitting)
+		{
+			for(const auto & [seat, info] : si->playerInfos)
+				if(!placed.count(id) && !seated.count(seat) && !info.inactive && !nameInSave(seat).empty() && !isOut(seat))
+					place(id, seat);
+			for(const auto & [other, seat] : sitting)
+				if(!placed.count(id) && !seated.count(seat))
+					place(id, seat);
+		}
+
+		// Nobody is told they are beaten on a guess: with a seat still in the game that its own player does not have, somebody on a beaten seat has to be
+		// surely its player, by a name that is not also that seat's
+		for(const auto & [seat, id] : seated)
+		{
+			if(!isOut(seat))
+				continue;
+			for(const auto & [open, info] : si->playerInfos)
+			{
+				const std::string owner = nameInSave(open);
+				const auto holder = seated.find(open);
+				if(owner.empty() || isOut(open) || info.inactive || (holder != seated.end() && nameOf(holder->second) == owner))
+					continue;
+				if(nameInSave(seat) == nameOf(id) && owner != nameOf(id))
+					continue;
+				logGlobal->error("It is not clear who plays which seat of the loaded game; it is not started");
+				announceMessage(DmbSeatColours::name(seat) + " is out of the game, and it is not clear which seat is whose. Click the seats in the list until each player has their own, then press Begin.");
+				return false;
+			}
+		}
+
+		bool moved = false;
+		for(const auto & [seat, id] : seated)
+			moved = moved || sitting.at(id) != seat;
+		if(moved)
+		{
+			for(const auto & [id, color] : sitting)
+			{
+				auto & left = si->playerInfos.at(color);
+				left.connectedPlayerIDs.clear();
+				left.name = nameInSave(color);
+			}
+			for(const auto & [seat, id] : seated)
+			{
+				setPlayerConnectedId(si->playerInfos.at(seat), id);
+				if(sitting.at(id) != seat)
+				{
+					logGlobal->info("'%s' is given their seat %s", nameOf(id), seat.toString());
+					movedAtLoad.push_back(nameOf(id) + " plays " + DmbSeatColours::name(seat) + ".");
+				}
+			}
+			loaded.updateOnLoad(*si);
+		}
+	}
+
+	for(const auto & [color, seat] : si->playerInfos)
+		if(person(seat) != PlayerConnectionID::PLAYER_AI && !isOut(color))
+			return true; // somebody plays: whoever sits on a beaten seat hears so, and the host watches
+	logGlobal->error("Nobody here has a seat that is still in the loaded game; it is not started");
+	announceMessage(DmbSeatColours::name(*beaten) + " is out of the game, and nobody here has a seat that is still in it. Click a seat in the list to give it to a player, then press Begin.");
+	return false;
+}
+
+void CVCMIServer::tellSeatsThatAreOut()
+{
+	for(const auto & [color, seat] : si->playerInfos)
+		for(const auto & id : seat.connectedPlayerIDs)
+		{
+			const auto here = playerNames.find(id);
+			if(here == playerNames.end())
+				continue;
+			for(const auto & pack : gh->endOfGameFor(color))
+				for(const auto & connection : activeConnections)
+					if(connection->connectionID == here->second.connection)
+						connection->sendPack(*pack);
+		}
+	for(const auto & line : movedAtLoad)
+		gh->playerMessages->broadcastSystemMessage(MetaString::createFromRawString(line));
+	movedAtLoad.clear();
+}
+
 void CVCMIServer::startGameImmediately()
 {
 	for(auto activeConnection : activeConnections)
@@ -1496,6 +1641,8 @@ void CVCMIServer::startGameImmediately()
 	multiplayerWelcomeMessage();
 	askAboutSeatsWithoutPlayer();
 	forgetSeatsOfOtherGames();
+	if(si->mode == EStartMode::LOAD_GAME)
+		tellSeatsThatAreOut();
 }
 
 void CVCMIServer::forgetSeatsOfOtherGames()

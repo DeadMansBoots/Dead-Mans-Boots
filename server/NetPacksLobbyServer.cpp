@@ -253,6 +253,9 @@ void ApplyOnServerNetPackVisitor::visitLobbyStartGame(LobbyStartGame & pack)
 		return;
 	}
 	
+	// a loaded game: the clients keep their own seat list, and after a quick load it is the one of the game that ended
+	if(srv.si->mode == EStartMode::LOAD_GAME)
+		srv.updateAndPropagateLobbyState();
 	pack.initializedStartInfo = std::make_shared<StartInfo>(*srv.gh->gameState().getInitialStartInfo());
 	pack.initializedGameState = srv.gh->gs;
 	result = true;

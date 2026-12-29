@@ -126,6 +126,12 @@ if(ENABLE_LUA)
 	)
 endif()
 
+if(ENABLE_CLIENT OR ENABLE_SERVER)
+	list(APPEND test_SRCS
+		server/BeatenSeatLoadTest.cpp
+	)
+endif()
+
 if(ENABLE_ERM)
 	list(APPEND test_SRCS
 		erm/ERM_BM.cpp
@@ -200,6 +206,9 @@ add_subdirectory_with_folder("3rdparty" googletest EXCLUDE_FROM_ALL)
 
 add_executable(vcmitest ${test_SRCS} ${test_HEADERS} ${mock_HEADERS})
 target_link_libraries(vcmitest PRIVATE gtest gmock vcmi ${SYSTEM_LIBS})
+if(ENABLE_CLIENT OR ENABLE_SERVER)
+	target_link_libraries(vcmitest PRIVATE vcmiservercommon)
+endif()
 if(ENABLE_LUA)
 	target_link_libraries(vcmitest PRIVATE vcmiLua)
 endif()

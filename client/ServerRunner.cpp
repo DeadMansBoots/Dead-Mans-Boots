@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 
 #include "ServerRunner.h"
 
@@ -98,7 +99,7 @@ void ServerThreadRunner::connect(INetworkHandler & network, INetworkClientListen
 	{
 		std::string host = settings["server"]["localHostname"].String();
 		uint16_t port = settings["server"]["localPort"].Integer();
-		logNetwork->info("Establishing connection to %s:%d...", host, port);
+		logNetwork->info("Establishing connection to %s:%d...", DmbPrivacy::host(host), port);
 
 		network.connectToRemote(listener, host, port);
 	}
@@ -151,7 +152,7 @@ void ServerProcessRunner::connect(INetworkHandler & network, INetworkClientListe
 {
 	std::string host = settings["server"]["localHostname"].String();
 	uint16_t port = settings["server"]["localPort"].Integer();
-	logNetwork->info("Establishing connection to %s:%d...", host, port);
+	logNetwork->info("Establishing connection to %s:%d...", DmbPrivacy::host(host), port);
 
 	network.connectToRemote(listener, host, port);
 }

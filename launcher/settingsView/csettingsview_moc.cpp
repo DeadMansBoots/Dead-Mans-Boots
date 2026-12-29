@@ -776,12 +776,18 @@ void CSettingsView::buildCategoryPages()
 			updateCheckbuttonText(infoButton);
 		});
 
-		// K, October 10th: crash reports are sent by the launcher by itself in the early beta (logs, settings, the Mods listing and the crash file, with the
-		// Windows user name and computer name removed); this is the one switch that turns it off
-		auto * crashLabel = new QLabel(tr("Send crash reports to the developers automatically"), this);
+		// K, October 10th: reports are sent by the launcher by itself in the early beta (logs, settings, the Mods listing and, for a crash, the crash file;
+		// what is taken out of them: reportprivacy.h); this is the one switch that turns it off
+		auto * crashLabel = new QLabel(tr("Send problem reports to the developers by itself"), this);
 		crashLabel->setWordWrap(true);
+		const QString reportHelp = tr("After a crash, or when something goes wrong in a game (such as a lost connection, a save that fails, a game that won't start "
+			"or very slow drawing), a report goes to the developers: the game's log files, its settings, the list of files in your Mods folder and details of "
+			"the problem. Chat, player names, host names, save names, your Windows user name and your computer name are taken out. A crash also sends a crash "
+			"file, a snapshot of part of the game's memory, where names and chat can be left.");
+		crashLabel->setToolTip(reportHelp);
 		auto * crashButton = new QToolButton(this);
 		crashButton->setObjectName("buttonSendCrashReports");
+		crashButton->setToolTip(reportHelp);
 		crashButton->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 		crashButton->setCheckable(true);
 		// shows what the game will do: a stored "true" the player never answered (an earlier beta's default) reads Off until the question is answered
@@ -794,6 +800,8 @@ void CSettingsView::buildCategoryPages()
 			node->Bool() = value;
 			Settings asked = settings.write["launcher"]["crashReportsAsked"]; // pressing the switch is an answer: the launcher's question is not asked after it
 			asked->Bool() = true;
+			Settings askedProblems = settings.write["launcher"]["problemReportsAsked"];
+			askedProblems->Bool() = true;
 			updateCheckbuttonText(crashButton);
 		});
 

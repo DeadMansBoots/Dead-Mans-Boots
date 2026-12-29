@@ -23,6 +23,7 @@
 #include "../updatedialog_moc.h"
 #include "../helper.h"
 #include "../bugreport.h"
+#include "../reportprivacy.h"
 
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/GameConstants.h"
@@ -194,9 +195,6 @@ void AboutProjectView::on_pushButtonExportLogs_clicked()
 		outPath += ".zip";
 #endif
 
-	QFileInfoList files = tempDir.entryInfoList({ "*.txt" }, QDir::Files, QDir::Name);
-	files.append(QDir(ui->lineEditConfigDir->text()).entryInfoList({ "*.json", "*.ini" }, QDir::Files, QDir::Name));
-
 	// build data dir file/folder listing and add as a virtual text file
 	const QString dataDirPath = ui->lineEditUserDataDir->text();
 	QString listing;
@@ -225,68 +223,28 @@ void AboutProjectView::on_pushButtonExportLogs_clicked()
 		boost::filesystem::path archivePath(outPath.toStdString());
 		CZipSaver saver(api, archivePath);
 
-		for (const QFileInfo & fi : files)
+		// the same cleaning as a report's (reportprivacy.h): chat, names and save names are taken out. No save file goes in, as one holds the
+		// game's chat and names, and neither does persistentStorage.json (lobby sign-ins) or the proof of a seat (dmbSeat.json)
+		ReportTexts::Sources sources;
+		sources.logs = ui->lineEditTempDir->text();
+		sources.config = ui->lineEditConfigDir->text();
+		sources.data = ui->lineEditUserDataDir->text();
+		sources.userName = qEnvironmentVariable("USERNAME");
+		sources.homeName = QDir::home().dirName();
+		sources.computerName = qEnvironmentVariable("COMPUTERNAME");
+		for(const QFileInfo & fi : QDir(sources.config).entryInfoList({ "*.json", "*.ini" }, QDir::Files, QDir::Name))
 		{
-			// Skip persistent storage to avoid logging private data (e.g. lobby login tokens)
-			if (fi.fileName().compare(QStringLiteral("persistentStorage.json"), Qt::CaseInsensitive) == 0)
-				continue;
-			// DMB (Q1225B): the proof of a seat in a running game, with the host's address
-			if (fi.fileName().compare(QStringLiteral("dmbSeat.json"), Qt::CaseInsensitive) == 0)
-				continue;
-
+			const QStringList leftOut = {"settings.json", "modSettings.json", "persistentStorage.json", "dmbSeat.json"};
 			QFile f(fi.absoluteFilePath());
-			if (!f.open(QIODevice::ReadOnly))
-				continue;
-
-			QByteArray data = f.readAll();
-			auto stream = saver.addFile(fi.fileName().toStdString());
-			stream->write(reinterpret_cast<const ui8 *>(data.constData()), data.size());
+			if(!leftOut.contains(fi.fileName(), Qt::CaseInsensitive) && f.open(QIODevice::ReadOnly))
+				sources.extra.append({"config/" + fi.fileName(), QString::fromUtf8(f.readAll())});
 		}
-
-		// try to include the last save reported in settings.json
+		sources.extra.append({"data-directory-structure.txt", listing});
+		sources.extra.append({"device-info.txt", gatherDeviceInfo()});
+		for(const auto & part : ReportTexts::collect(sources).parts)
 		{
-			auto json = JsonUtils::assembleFromFiles("config/settings.json");
-			if(!json["general"].isNull() && !json["general"]["lastSave"].isNull())
-			{
-				try
-				{
-					auto lastSavePath = json["general"]["lastSave"].String();
-					const auto rsave = ResourcePath(lastSavePath, EResType::SAVEGAME);
-					const auto * rhandler = CResourceHandler::get();
-					if(!rhandler->existsResource(rsave))
-						return;
-
-					size_t pos = lastSavePath.find_last_of("/\\");
-					std::string name = (pos == std::string::npos)? lastSavePath : lastSavePath.substr(pos + 1);
-
-					const auto & [data, length] = rhandler->load(rsave)->readAll();
-					auto stream = saver.addFile(name + ".VSGM1");
-					stream->write(data.get(), length);
-				}
-				catch(const std::exception& e)
-				{
-					// ignore errors here
-				}
-			}
-		}
-
-		// add generated listing as game-directory-structure.txt
-		if (!listing.isEmpty())
-		{
-			QByteArray data = listing.toUtf8();
-			auto stream = saver.addFile(std::string("data-directory-structure.txt"));
-			stream->write(reinterpret_cast<const ui8 *>(data.constData()), data.size());
-		}
-
-		// add device information as device-info.txt
-		{
-			const QString deviceInfo = gatherDeviceInfo();
-			if (!deviceInfo.isEmpty())
-			{
-				QByteArray dataDev = deviceInfo.toUtf8();
-				auto streamDev = saver.addFile(std::string("device-info.txt"));
-				streamDev->write(reinterpret_cast<const ui8 *>(dataDev.constData()), dataDev.size());
-			}
+			auto stream = saver.addFile(part.first.toStdString());
+			stream->write(reinterpret_cast<const ui8 *>(part.second.constData()), part.second.size());
 		}
 	}
 	catch (const std::exception & e)

@@ -11,6 +11,7 @@
 #include "CVCMIServer.h"
 #include "../lib/DmbIssueReport.h"
 #include "../lib/DmbObserverPause.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "../lib/DmbRelease.h"
 
 #include "CGameHandler.h"
@@ -263,7 +264,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 			constexpr int MAX_JOINERS = 4;
 			if(host && std::count_if(pendingRejoin.begin(), pendingRejoin.end(), [](const auto & each) { return each.joiner; }) >= MAX_JOINERS)
 			{
-				logNetwork->info("A new player '%s' is turned away: %d others wait for the host's answer", joinRequest->names.front(), MAX_JOINERS);
+				logNetwork->info("A new player '%s' is turned away: %d others wait for the host's answer", DmbPrivacy::name(joinRequest->names.front()), MAX_JOINERS);
 				LobbyShowMessage full;
 				full.message.appendTextID("vcmi.dmb.join.full");
 				candidate->sendPack(full);
@@ -280,7 +281,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 				JoinRequestNotice notice;
 				notice.requestId = waiting->requestId;
 				notice.name = joinRequest->names.front();
-				logNetwork->info("A new player '%s' asks to join the running game (request %d); the host is asked", notice.name, notice.requestId);
+				logNetwork->info("A new player '%s' asks to join the running game (request %d); the host is asked", DmbPrivacy::name(notice.name), notice.requestId);
 				host->sendPack(notice);
 				LobbyShowMessage wait;
 				wait.message.appendRawString("Waiting for the host to let you in.");
@@ -1167,7 +1168,7 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart)
 		if(!now->second.connectedPlayerIDs.empty())
 		{
 			if(seat.connectedPlayerIDs != now->second.connectedPlayerIDs)
-				logNetwork->info("S611: the restart gives seat %s to '%s', who has it now", color.toString(), now->second.name);
+				logNetwork->info("S611: the restart gives seat %s to '%s', who has it now", color.toString(), DmbPrivacy::name(now->second.name));
 			seat.connectedPlayerIDs = now->second.connectedPlayerIDs;
 			seat.name = now->second.name;
 			continue;
@@ -1191,7 +1192,7 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart)
 		const bool kept = vstd::contains_if(rejoinSeats, [seatColor = color](const auto & each) { return vstd::contains(each.second, seatColor); });
 		if(withoutSeat.size() == 1)
 		{
-			logNetwork->info("S611: the restart gives seat %s back to '%s', who is here without a seat", color.toString(), seat.name);
+			logNetwork->info("S611: the restart gives seat %s back to '%s', who is here without a seat", color.toString(), DmbPrivacy::name(seat.name));
 			setPlayerConnectedId(seat, withoutSeat.front());
 		}
 		else if(playsAnotherSeat && !kept)
@@ -1220,7 +1221,7 @@ void CVCMIServer::askAboutSeatsWithoutPlayer()
 			continue;
 		seat.connectedPlayerIDs.clear(); // as for a player who drops (clientDisconnected)
 		droppedSeats[color] = seat.name;
-		logNetwork->info("S611: seat %s ('%s') starts without its player: the host is asked whether it waits or the computer plays it", color.toString(), seat.name);
+		logNetwork->info("S611: seat %s ('%s') starts without its player: the host is asked whether it waits or the computer plays it", color.toString(), DmbPrivacy::name(seat.name));
 		SeatDropped ask;
 		ask.player = color;
 		ask.name = seat.name;
@@ -1595,7 +1596,7 @@ void CVCMIServer::announcePack(CPackForLobby & pack)
 
 void CVCMIServer::announceMessage(const MetaString & txt)
 {
-	logNetwork->info("Show message: %s", txt.toString());
+	logNetwork->info("Show message: %s", txt.toLogString());
 	LobbyShowMessage cm;
 	cm.message = txt;
 	announcePack(cm);
@@ -1610,7 +1611,7 @@ void CVCMIServer::announceMessage(const std::string & txt)
 
 void CVCMIServer::announceTxt(const MetaString & txt, const std::string & playerName)
 {
-	logNetwork->info("%s says: %s", playerName, txt.toString());
+	logNetwork->info("%s says: %s", playerName == "System" ? playerName : DmbPrivacy::name(playerName), txt.toLogString());
 	LobbyChatMessage cm;
 	cm.playerName = playerName;
 	cm.message = txt;
@@ -1658,7 +1659,7 @@ void CVCMIServer::clientConnected(std::shared_ptr<GameConnection> c, std::vector
 
 	for(auto & name : names)
 	{
-		logNetwork->info("Client %d player: %s", static_cast<int>(c->connectionID), name);
+		logNetwork->info("Client %d player: %s", static_cast<int>(c->connectionID), DmbPrivacy::name(name));
 		PlayerConnectionID id = currentPlayerId;
 		currentPlayerId = vstd::next(currentPlayerId, 1);
 
@@ -1666,7 +1667,7 @@ void CVCMIServer::clientConnected(std::shared_ptr<GameConnection> c, std::vector
 		cp.connection = c->connectionID;
 		cp.name = name;
 		playerNames.try_emplace(id, cp);
-		logNetwork->info("Player joined lobby: name='%s', playerId=%d, connectionId=%d", name, static_cast<int>(id), static_cast<int>(c->connectionID));
+		logNetwork->info("Player joined lobby: name='%s', playerId=%d, connectionId=%d", DmbPrivacy::name(name), static_cast<int>(id), static_cast<int>(c->connectionID));
 		MetaString joinMessage;
 		joinMessage.appendTextID("vcmi.lobby.system.playerJoined");
 		joinMessage.replaceRawString(name);
@@ -1722,7 +1723,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 		disconnectedPlayerIds.push_back(playerEntry.first);
 		if(leaverName.empty())
 			leaverName = playerEntry.second.name;
-		logNetwork->info("Player disconnected from lobby: name='%s', connectionId=%d", playerEntry.second.name, static_cast<int>(connection->connectionID));
+		logNetwork->info("Player disconnected from lobby: name='%s', connectionId=%d", DmbPrivacy::name(playerEntry.second.name), static_cast<int>(connection->connectionID));
 		MetaString disconnectMessage;
 		disconnectMessage.appendTextID("vcmi.lobby.system.playerDisconnected");
 		disconnectMessage.replaceRawString(playerEntry.second.name);
@@ -1775,7 +1776,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 			ask.player = seat;
 			ask.name = leaverName;
 			ask.inBattle = gh->gameState().getBattle(seat) != nullptr;
-			logNetwork->info("S611: seat %s ('%s') has no player: the host is asked whether it waits or the computer plays it", seat.toString(), leaverName);
+			logNetwork->info("S611: seat %s ('%s') has no player: the host is asked whether it waits or the computer plays it", seat.toString(), DmbPrivacy::name(leaverName));
 			sendPack(ask, hostClientId);
 			asked = true;
 		}
@@ -1804,7 +1805,7 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 		const auto * state = gh->gameInfo().getPlayerState(seat, false);
 		if(fights && !battleStandIns.count(seat))
 		{
-			logNetwork->info("S611: seat %s ('%s') waits for its player and is in a battle: the host's stand-in fights it", seat.toString(), name);
+			logNetwork->info("S611: seat %s ('%s') waits for its player and is in a battle: the host's stand-in fights it", seat.toString(), DmbPrivacy::name(name));
 			battleStandIns.insert(seat);
 			seatsHandedBack.erase(seat);
 			AiTakeOver fight;
@@ -1816,7 +1817,7 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 		}
 		else if(!fights && battleStandIns.count(seat) && (!gh->owesAnswer(seat) || !state || state->status != EPlayerStatus::INGAME))
 		{
-			logNetwork->info("S611: the battle of seat %s is over: the stand-in leaves it, the seat waits for '%s' again", seat.toString(), name);
+			logNetwork->info("S611: the battle of seat %s is over: the stand-in leaves it, the seat waits for '%s' again", seat.toString(), DmbPrivacy::name(name));
 			battleStandIns.erase(seat);
 			seatsHandedBack.insert(seat); // a request it sent before it heard of this is refused without a message (S236)
 			AiTakeOver leave;
@@ -1884,7 +1885,7 @@ void CVCMIServer::makeSeatInactive(const std::shared_ptr<GameConnection> & host,
 		}
 		sendPack(letGo, hostClientId);
 	}
-	logNetwork->info("S751: seat %s ('%s') is inactive from now on", seat.toString(), info->second.name);
+	logNetwork->info("S751: seat %s ('%s') is inactive from now on", seat.toString(), DmbPrivacy::name(info->second.name));
 	MetaString told;
 	told.appendTextID("vcmi.dmb.inactiveSeat.now");
 	told.replaceRawString(DmbSeatColours::name(seat));
@@ -1991,7 +1992,7 @@ void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host
 	}
 	if(!answer.computerPlays)
 	{
-		logNetwork->info("S611: the host chose to wait for seat %s ('%s')", answer.player.toString(), waiting->second);
+		logNetwork->info("S611: the host chose to wait for seat %s ('%s')", answer.player.toString(), DmbPrivacy::name(waiting->second));
 		return;
 	}
 	droppedSeats.erase(waiting);

@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "ClientNetPackVisitors.h"
 #include "../lib/DmbObserverPause.h"
 #include "../lib/DmbSeatColours.h"
@@ -901,7 +902,7 @@ void ApplyClientNetPackVisitor::visitSeatDropped(SeatDropped & pack)
 	if(pack.back)
 		return;
 	cl.seatQuestions[pack.player] = {pack.name, pack.inBattle};
-	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), pack.name);
+	logNetwork->info("S611: the host is asked about seat %s ('%s')", pack.player.toString(), DmbPrivacy::name(pack.name));
 	showSeatDroppedWindow(pack.player, pack.name, pack.inBattle);
 }
 
@@ -1210,7 +1211,7 @@ void ApplyClientNetPackVisitor::visitPackageApplied(PackageApplied & pack)
 void ApplyClientNetPackVisitor::visitSystemMessage(SystemMessage & pack)
 {
 	// usually used to receive error messages from server
-	logNetwork->error("System message: %s", pack.text.toString());
+	logNetwork->error("System message: %s", pack.text.toLogString());
 
 	GAME->server().getGameChat().onNewSystemMessageReceived(pack.text.toString());
 }
@@ -1249,7 +1250,7 @@ void ApplyClientNetPackVisitor::visitTurnTimeUpdate(TurnTimeUpdate & pack)
 
 void ApplyClientNetPackVisitor::visitPlayerMessageClient(PlayerMessageClient & pack)
 {
-	logNetwork->debug("pack.player %s sends a message: %s", pack.player.toString(), pack.text);
+	logNetwork->debug("pack.player %s sends a message: %s", pack.player.toString(), DmbPrivacy::chat(pack.text));
 
 	GAME->server().getGameChat().onNewGameMessageReceived(pack.player, pack.text, pack.channel);
 }

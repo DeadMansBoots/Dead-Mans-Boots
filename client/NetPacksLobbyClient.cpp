@@ -289,6 +289,7 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState &
 	pack.hostChanged = pack.state.hostClientId != handler.hostClientId;
 	const LobbyState before = handler;
 	static_cast<LobbyState &>(handler) = pack.state;
+	handler.logNamesHere();
 	if(!handler.client) // in a game a seat is left for other reasons
 		handler.noteWatching(before); // DMB (Q1225A)
 	DmbSeatColours::update(handler.si.get()); // DMB (S424): the lobby's rows, flags and seat windows in each seat's picked colour

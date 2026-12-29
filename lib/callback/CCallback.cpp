@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../DmbPrivacyMarks.h"
 #include "CCallback.h"
 
 #include "../gameState/CGameState.h"
@@ -319,6 +320,8 @@ void CCallback::saveLocalState(const JsonNode & data)
 
 void CCallback::save( const std::string &fname, bool notifySuccess )
 {
+	// the name the player gave, marked for the reports: the game shows it again in messages
+	logGlobal->debug("Asking for a save: %s", DmbPrivacy::save(fname));
 	SaveGame save_game(fname, notifySuccess);
 	sendRequest(save_game);
 }

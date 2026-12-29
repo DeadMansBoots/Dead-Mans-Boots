@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../DmbPrivacyMarks.h"
 #include "GameStatePackVisitor.h"
 
 #include "CGameState.h"
@@ -133,6 +134,7 @@ void GameStatePackVisitor::visitChangeTactics(ChangeTactics & pack)
 
 void GameStatePackVisitor::visitChangeTownName(ChangeTownName & pack)
 {
+	logGlobal->debug("A town is renamed: %s", DmbPrivacy::typed(pack.name));
 	gs.getTown(pack.tid)->setCustomName(pack.name);
 }
 
@@ -1595,7 +1597,8 @@ void GameStatePackVisitor::visitSeatPlayerChanged(SeatPlayerChanged & pack)
 	gs.getStartInfo()->playerInfos[seat] = pack.settings;
 	if(gs.players.count(seat))
 		gs.players.at(seat).human = pack.settings.isControlledByHuman();
-	logGlobal->info("S009: seat %s is played by %s ('%s') from now on", seat.toString(), pack.settings.isControlledByHuman() ? "a person" : "a computer", pack.settings.name);
+	logGlobal->info("S009: seat %s is played by %s ('%s') from now on", seat.toString(), pack.settings.isControlledByHuman() ? "a person" : "a computer",
+		pack.settings.isControlledByHuman() ? DmbPrivacy::name(pack.settings.name) : pack.settings.name);
 }
 
 void GameStatePackVisitor::visitPlayerStartsTurn(PlayerStartsTurn & pack)

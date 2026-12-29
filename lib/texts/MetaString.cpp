@@ -10,6 +10,7 @@
 #include "StdInc.h"
 #include "../DmbSeatColours.h"
 #include "MetaString.h"
+#include "../DmbPrivacyMarks.h"
 
 #include "CCreatureHandler.h"
 #include "entities/artifact/CArtifact.h"
@@ -143,6 +144,24 @@ std::string MetaString::getLocalString(const std::pair<EMetaText, ui32> & txt) c
 			logGlobal->error("Failed string substitution because type is %d", static_cast<int>(type));
 			return "#@#";
 	}
+}
+
+DLL_LINKAGE std::string MetaString::toLogString() const
+{
+	// a message of plain text only is the game's own sentence (an error text); one built from a template is filled with values
+	const bool fromTemplate = vstd::contains(message, EMessage::APPEND_TEXTID_STRING) || vstd::contains(message, EMessage::APPEND_LOCAL_STRING);
+	if(!fromTemplate)
+		return toString();
+
+	MetaString marked = *this;
+	for(auto & text : marked.exactStrings)
+	{
+		// separators (" ", ": ") and numbers stay
+		const bool words = std::any_of(text.begin(), text.end(), [](unsigned char c) { return std::isalpha(c) || c >= 0x80; });
+		if(words)
+			text = DmbPrivacy::param(text);
+	}
+	return marked.toString();
 }
 
 DLL_LINKAGE std::string MetaString::toString() const

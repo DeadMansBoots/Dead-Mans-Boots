@@ -153,17 +153,20 @@ MainWindow::MainWindow(QWidget * parent)
 	if(settings["launcher"]["updateOnStartup"].Bool())
 		UpdateDialog::showUpdateDialog(false);
 
-	// DMB (K, October 17th): automatic crash reports are off until the player says yes; this asks once (a first install, or a start that finds no stored answer)
-	if(!settings["launcher"]["crashReportsAsked"].Bool())
+	// DMB (K, October 17th): automatic reports are off until the player says yes; this asks once. A yes to the earlier question spoke of
+	// crashes only, so everybody is asked once more (problemReportsAsked)
+	if(!settings["launcher"]["problemReportsAsked"].Bool())
 	{
 		QTimer::singleShot(0, this, [this]()
 		{
-			QMessageBox box(QMessageBox::Question, tr("Send crash reports?"),
-				tr("If Dead Man's Boots crashes, it can send the developers a report so the crash can be fixed.\n\n"
-				   "The report holds the game's log files and details about the crash. Your Windows user name and your computer name are removed from it. "
-				   "Nothing is sent unless you answer Yes.\n\n"
-				   "You can change this at any time in Settings, General.\n\n"
-				   "Send crash reports automatically?"),
+			QMessageBox box(QMessageBox::Question, tr("Send problem reports?"),
+				tr("If Dead Man's Boots crashes, or something goes wrong in a game (such as a lost connection, a save that fails, a game that "
+				   "won't start or very slow drawing), it can send the developers a report by itself.\n\n"
+				   "A report holds the game's log files, its settings, the list of files in your Mods folder and details of the problem. Chat, "
+				   "player names, host names, save names, your Windows user name and your computer name are taken out.\n\n"
+				   "A crash also sends a crash file, a snapshot of part of the game's memory. Names and chat can be left in that.\n\n"
+				   "Nothing is sent unless you answer Yes. You can change this at any time in Settings, General.\n\n"
+				   "Send problem reports?"),
 				QMessageBox::Yes | QMessageBox::No, this);
 			box.setDefaultButton(QMessageBox::No);
 			const bool yes = box.exec() == QMessageBox::Yes;
@@ -171,6 +174,8 @@ MainWindow::MainWindow(QWidget * parent)
 			answer->Bool() = yes;
 			Settings asked = settings.write["launcher"]["crashReportsAsked"];
 			asked->Bool() = true;
+			Settings askedProblems = settings.write["launcher"]["problemReportsAsked"];
+			askedProblems->Bool() = true;
 			// the Settings page was built before the answer: its switch shows it
 			if(auto * crashButton = ui->settingsView->findChild<QToolButton *>("buttonSendCrashReports"))
 				crashButton->setChecked(yes);

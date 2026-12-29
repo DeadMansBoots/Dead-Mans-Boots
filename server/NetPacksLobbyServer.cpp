@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "LobbyNetPackVisitors.h"
 
 #include "CVCMIServer.h"
@@ -545,7 +546,7 @@ void ApplyOnServerNetPackVisitor::visitLobbyRename(LobbyRename & pack)
 	newName.erase(std::remove_if(newName.begin(), newName.end(), [](unsigned char c) { return c < 32; }), newName.end());
 	if(newName.empty() || newName.size() > 80)
 	{
-		logGlobal->error("Not renaming '%s': the new name is empty or longer than 80 characters", pack.name);
+		logGlobal->error("Not renaming '%s': the new name is empty or longer than 80 characters", DmbPrivacy::typed(pack.name));
 		return;
 	}
 	const auto res = ResourcePath(pack.name, EResType::MAP);
@@ -569,7 +570,7 @@ void ApplyOnServerNetPackVisitor::visitLobbyRename(LobbyRename & pack)
 	if(!problem.empty())
 		logGlobal->error("Failed to rename '%s': %s", file.string(), problem);
 	else
-		logGlobal->info("Map %s renamed to '%s'", file.string(), newName);
+		logGlobal->info("Map %s renamed to '%s'", file.string(), DmbPrivacy::typed(newName));
 
 	LobbyUpdateState lus;
 	lus.state = srv;

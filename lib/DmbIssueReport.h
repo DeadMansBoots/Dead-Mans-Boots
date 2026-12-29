@@ -9,8 +9,9 @@ VCMI_LIB_NAMESPACE_BEGIN
 
 /// An anomaly the game can detect (a lost connection, a request the server refused) sent to the developers through the crash report path (K, October 19th:
 /// "we just need VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY"). The game starts "VCMI_launcher.exe --report-event KIND REASON" with no window; the launcher
-/// builds the same report as for a crash (logs, settings, mod list, the Windows user and computer name removed) and sends it, under the same consent keys:
-/// launcher.sendCrashReports and launcher.crashReportsAsked (off until the player has said yes). Nothing is sent from a headless or --testmap client.
+/// builds the same report as for a crash (logs, settings, mod list; chat, names and saves taken out, launcher/reportprivacy.h) and sends it, when
+/// launcher.sendCrashReports, launcher.crashReportsAsked and launcher.problemReportsAsked are all set (the player said yes to problem reports). Nothing is
+/// sent from a headless or --testmap client. Do not put a name or typed text in REASON without a mark (DmbPrivacyMarks.h).
 /// Rate limit (DmbIssueReportLimit): per kind, 10 minutes apart and three in an hour; twenty an hour over all kinds, from one process. Never blocks and never throws.
 namespace DmbIssueReport
 {

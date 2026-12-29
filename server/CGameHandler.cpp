@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "CGameHandler.h"
 #include "../lib/DmbIssueReport.h"
 
@@ -1764,7 +1765,7 @@ bool CGameHandler::responseStatistic(PlayerColor player)
 
 void CGameHandler::save(const std::string & filename, PlayerColor playerToNotifyOnSuccess)
 {
-	logGlobal->info("Saving to %s", filename);
+	logGlobal->info("Saving to %s", DmbPrivacy::save(filename));
 	ResourcePath savePath(filename, EResType::SAVEGAME);
 	const auto savefname = savePath.getOriginalName() + ".vsgm1";
 	CResourceHandler::get("local")->createResource(savefname);
@@ -1809,7 +1810,7 @@ void CGameHandler::save(const std::string & filename, PlayerColor playerToNotify
 
 void CGameHandler::load(const StartInfo &info)
 {
-	logGlobal->info("Loading from %s", info.mapname);
+	logGlobal->info("Loading from %s", DmbPrivacy::save(info.mapname));
 
 	reinitScripting();
 

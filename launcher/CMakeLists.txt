@@ -34,6 +34,7 @@ set(launcher_SRCS
 		languages.cpp
 		updatedialog_moc.cpp
 		bugreport.cpp
+		reportprivacy.cpp
 		prepare.cpp
 )
 if(IOS)
@@ -78,6 +79,7 @@ set(launcher_HEADERS
 		languages.h
 		updatedialog_moc.h
 		bugreport.h
+		reportprivacy.h
 		main.h
 		helper.h
 		innoextract.h

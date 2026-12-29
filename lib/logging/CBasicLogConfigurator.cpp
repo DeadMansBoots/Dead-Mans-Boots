@@ -13,6 +13,7 @@
 
 #include "../CConfigHandler.h"
 #include "../CConsoleHandler.h"
+#include "../DmbPrivacyMarks.h"
 
 VCMI_LIB_NAMESPACE_BEGIN
 
@@ -24,6 +25,8 @@ void CBasicLogConfigurator::configureDefault()
 	CLogger::getGlobalLogger()->addTarget(std::make_unique<CLogConsoleTarget>(console));
 	CLogger::getGlobalLogger()->addTarget(std::make_unique<CLogFileTarget>(filePath, appendToLogFile));
 	appendToLogFile = true;
+	// DMB: a log that does not start with this line is from before private text was marked, and no report takes it
+	logGlobal->info(DmbPrivacy::LOG_HEADER);
 }
 
 void CBasicLogConfigurator::configure()

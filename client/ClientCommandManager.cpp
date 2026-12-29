@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "GameChatHandler.h"
 #include "ClientCommandManager.h"
 
@@ -184,7 +185,7 @@ void ClientCommandManager::handleSetBattleAICommand(std::istringstream& singleWo
 	}
 	catch(std::exception &e)
 	{
-		printCommandMessage("Failed opening " + aiName + ": " + e.what(), ELogLevel::WARN);
+		printCommandMessage("Failed opening " + DmbPrivacy::param(aiName) + ": " + e.what(), ELogLevel::WARN);
 		printCommandMessage("Setting not changed, AI not found or invalid!", ELogLevel::WARN);
 	}
 }

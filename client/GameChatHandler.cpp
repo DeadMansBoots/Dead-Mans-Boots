@@ -23,6 +23,7 @@
 #include "../lib/networkPacks/PacksForLobby.h"
 #include "../lib/mapObjects/army/CArmedInstance.h"
 #include "../lib/CConfigHandler.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "../lib/GameLibrary.h"
 #include "../lib/VCMIDirs.h"
 #include "../lib/texts/CGeneralTextHandler.h"
@@ -63,7 +64,7 @@ JsonNode GameChatHandler::toJson(bool allChannels) const
 		result.Vector().push_back(line);
 	}
 	if(!allChannels)
-		logGlobal->info("Chat saved with the game: %d line(s), the last one \"%s\"", result.Vector().size(), result.Vector().empty() ? std::string() : result.Vector().back()["t"].String());
+		logGlobal->info("Chat saved with the game: %d line(s), the last one \"%s\"", result.Vector().size(), result.Vector().empty() ? std::string() : DmbPrivacy::chat(result.Vector().back()["t"].String()));
 	return result;
 }
 
@@ -92,11 +93,11 @@ void GameChatHandler::writeSidecar(const std::string & saveName) const
 		const std::string text = toJson(true).toString();
 		std::ofstream file(path.string(), std::ios::binary | std::ios::trunc);
 		file << text;
-		logGlobal->info("Chat file written: %s (%d byte(s))", path.string(), text.size());
+		logGlobal->info("Chat file written: %s (%d byte(s))", DmbPrivacy::save(path.string()), text.size());
 	}
 	catch(const std::exception & e)
 	{
-		logGlobal->warn("Chat file not written for %s: %s", saveName, e.what());
+		logGlobal->warn("Chat file not written for %s: %s", DmbPrivacy::save(saveName), e.what());
 	}
 }
 
@@ -107,7 +108,7 @@ bool GameChatHandler::readSidecar()
 	try
 	{
 		const auto path = chatSidecarPath(GAME->server().si->mapname);
-		logGlobal->info("Chat file looked for: %s", path.string());
+		logGlobal->info("Chat file looked for: %s", DmbPrivacy::save(path.string()));
 		if(!boost::filesystem::exists(path))
 			return false;
 		std::ifstream file(path.string(), std::ios::binary);
@@ -138,7 +139,7 @@ void GameChatHandler::fromJson(const JsonNode & node)
 			message.sender = PlayerColor(static_cast<int>(line["p"].Integer()));
 		chatHistory.push_back(std::move(message));
 	}
-	logGlobal->info("Chat restored from the save: %d line(s), the last one \"%s\"", chatHistory.size(), chatHistory.empty() ? std::string() : chatHistory.back().messageText);
+	logGlobal->info("Chat restored from the save: %d line(s), the last one \"%s\"", chatHistory.size(), chatHistory.empty() ? std::string() : DmbPrivacy::chat(chatHistory.back().messageText));
 }
 
 void GameChatHandler::sendMessageGameplay(const std::string & messageText, EChatChannel channel)

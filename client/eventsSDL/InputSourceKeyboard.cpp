@@ -9,6 +9,7 @@
 */
 
 #include "StdInc.h"
+#include "../../lib/DmbPrivacyMarks.h"
 #include "InputSourceKeyboard.h"
 
 #include "../../lib/CConfigHandler.h"
@@ -83,7 +84,8 @@ static void startBugReport()
 void InputSourceKeyboard::handleEventKeyDown(const SDL_KeyboardEvent & key)
 {
 	std::string keyName = getKeyNameWithModifiers(SDL_GetScancodeName(key.keysym.scancode), false);
-	logGlobal->trace("keyboard: key '%s' pressed", keyName);
+	// while a player types, the keys are the line itself
+	logGlobal->trace("keyboard: key '%s' pressed", SDL_IsTextInputActive() == SDL_TRUE ? DmbPrivacy::key(keyName) : keyName);
 	assert(key.state == SDL_PRESSED);
 
 	if (SDL_IsTextInputActive() == SDL_TRUE)
@@ -167,7 +169,7 @@ void InputSourceKeyboard::handleEventKeyUp(const SDL_KeyboardEvent & key)
 	}
 
 	std::string keyName = getKeyNameWithModifiers(SDL_GetScancodeName(key.keysym.scancode), true);
-	logGlobal->trace("keyboard: key '%s' released", keyName);
+	logGlobal->trace("keyboard: key '%s' released", SDL_IsTextInputActive() == SDL_TRUE ? DmbPrivacy::key(keyName) : keyName);
 
 	if (SDL_IsTextInputActive() == SDL_TRUE)
 	{

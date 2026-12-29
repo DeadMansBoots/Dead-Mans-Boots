@@ -114,7 +114,7 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	// see crashes you should")
 	if(vcmilauncher.arguments().contains("--report-crash"))
 	{
-		// Settings, General, "Send crash reports to the developers automatically" (launcher.sendCrashReports, off until the player says yes)
+		// Settings, General, "Send problem reports" (launcher.sendCrashReports, off until the player says yes)
 		if(!BugReport::crashReportsEnabled())
 			return 0;
 		const BugReport::Report report = BugReport::build("the game crashed (sent by itself)");
@@ -125,11 +125,11 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	}
 
 	// "VCMI_launcher.exe --report-event KIND REASON" is started by the game (lib/DmbIssueReport.h) when it detects an anomaly that is no crash: a lost connection, a
-	// request the server refused. The same report as for a crash (without a dump), under the same consent (K, October 19th: "VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY")
+	// request the server refused. The same report as for a crash (without a dump), once the player has said yes to problem reports (K, October 19th: "VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY")
 	const int eventAt = vcmilauncher.arguments().indexOf("--report-event");
 	if(eventAt >= 0 && eventAt + 2 < vcmilauncher.arguments().size())
 	{
-		if(!BugReport::crashReportsEnabled())
+		if(!BugReport::problemReportsEnabled())
 			return 0;
 		const BugReport::Report report = BugReport::build("event: " + vcmilauncher.arguments().at(eventAt + 1), vcmilauncher.arguments().at(eventAt + 2), false);
 		QString problem;

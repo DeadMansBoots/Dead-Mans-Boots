@@ -240,3 +240,12 @@ foreach(resource ${testdata})
 	set(output "${CMAKE_BINARY_DIR}/bin/test/testdata/${output}/${filename}")
 	configure_file(${resource} ${output} COPYONLY)
 endforeach()
+
+# DMB: what a report may hold. A program of its own: it needs QtCore, which the engine's tests do not.
+if(ENABLE_LAUNCHER)
+	add_executable(dmbreporttest dmb/ReportPrivacyTest.cpp modding/DmbIssueReportLimitTest.cpp ../launcher/reportprivacy.cpp)
+	target_link_libraries(dmbreporttest PRIVATE gtest gtest_main gmock vcmi Qt${QT_VERSION_MAJOR}::Core ${SYSTEM_LIBS})
+	target_include_directories(dmbreporttest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${GTestSrc} ${GTestSrc}/include ${GMockSrc} ${GMockSrc}/include)
+	gtest_discover_tests(dmbreporttest WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/" DISCOVERY_MODE PRE_TEST)
+	vcmi_set_output_dir(dmbreporttest "")
+endif()

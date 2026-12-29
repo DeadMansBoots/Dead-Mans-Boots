@@ -8,6 +8,10 @@
  *
  */
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
+#include "../lib/gameState/CGameState.h"
+#include "../lib/mapObjects/CGTownInstance.h"
+#include "../lib/mapping/CMap.h"
 #include "CServerHandler.h"
 #include "../lib/DmbIssueReport.h"
 
@@ -768,6 +772,22 @@ void CServerHandler::setExtraOptionsInfo(const ExtraOptionsInfo & info) const
 	sendLobbyPack(lseo);
 }
 
+void CServerHandler::logNamesHere()
+{
+	// marked, so that a report knows every name it has to replace, also where a line holds one unmarked
+	std::string names;
+	for(const auto & entry : playerNames)
+		names += " " + DmbPrivacy::name(entry.second.name);
+	if(si)
+		for(const auto & [color, player] : si->playerInfos)
+			if(player.isControlledByHuman())
+				names += " " + DmbPrivacy::name(player.name);
+	if(names == lastNamesLogged)
+		return;
+	lastNamesLogged = names;
+	logGlobal->info("Names here:%s", names);
+}
+
 void CServerHandler::sendMessage(const std::string & txt) const
 {
 	std::istringstream readed;
@@ -999,6 +1019,12 @@ void CServerHandler::enableLagCompensation(bool on)
 
 void CServerHandler::startGameplay(std::shared_ptr<CGameState> gameState)
 {
+	logNamesHere();
+	// towns a player renamed before this game was saved
+	for(const auto * town : gameState->getMap().getObjects<CGTownInstance>())
+		if(const std::string name = town->getNameTranslated(); name != LIBRARY->generaltexth->translate(town->getNameTextID()))
+			logGlobal->debug("A town with its own name: %s", DmbPrivacy::typed(name));
+
 	if(GAME->mainmenu())
 		GAME->mainmenu()->disable();
 
@@ -1614,7 +1640,7 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 			const auto * startInfo = client->gameState().getStartInfo();
 			context += " Players:";
 			for(const auto & [color, player] : startInfo->playerInfos)
-				context += " " + color.toString() + "=" + (player.isControlledByHuman() ? "human " + player.name : "AI");
+				context += " " + color.toString() + "=" + (player.isControlledByHuman() ? "human" : "AI");
 			context += "; simultaneous turns " + std::to_string(startInfo->simturnsInfo.requiredTurns) + " required, " + std::to_string(startInfo->simturnsInfo.optionalTurns) + " optional; timers (ms) turn "
 				+ std::to_string(startInfo->turnTimerInfo.turnTimer) + ", base " + std::to_string(startInfo->turnTimerInfo.baseTimer) + ", battle " + std::to_string(startInfo->turnTimerInfo.battleTimer) + ".";
 		}
@@ -1692,7 +1718,7 @@ void CServerHandler::offerKeptSeat()
 void CServerHandler::beginAutoRejoin(const std::string & addr, ui16 port)
 {
 	// the connecting window of a join by hand (with its Cancel button) does the connecting, and closes itself when the server answers; the lobby state is made new as the main menu does
-	logNetwork->info("Reconnect: the connection to %s:%d was lost, trying to come back for up to 3 minutes", addr, port);
+	logNetwork->info("Reconnect: the connection to %s:%d was lost, trying to come back for up to 3 minutes", DmbPrivacy::host(addr), port);
 	autoRejoin = true;
 	autoRejoinDeadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
 	DmbRejoin::autoAnswerUntil() = autoRejoinDeadline + std::chrono::seconds(30);

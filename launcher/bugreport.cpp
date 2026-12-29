@@ -7,6 +7,7 @@
 #include "bugreport.h"
 
 #include "helper.h"
+#include "reportprivacy.h"
 
 #include "../lib/DmbRelease.h"
 #include "../lib/VCMIDirs.h"
@@ -61,9 +62,6 @@ protected:
 	void closeEvent(QCloseEvent * event) override { event->ignore(); }
 };
 
-constexpr qint64 LOG_TAIL_BYTES = 4 * 1024 * 1024;
-constexpr qint64 PLAY_LOG_TAIL_BYTES = 6 * 1024 * 1024;
-
 /// DMB: through the wide path on Windows; path::string() there is the ANSI code page, which QString read as UTF-8, so a user
 /// folder with letters outside it (Jürgen, a Cyrillic or CJK name) named a folder that does not exist
 QString userFolder(const boost::filesystem::path & path)
@@ -71,131 +69,14 @@ QString userFolder(const boost::filesystem::path & path)
 	return pathToQString(path);
 }
 
-/// the last `limit` bytes of a file (a log can run to many megabytes; its end is what matters)
-QByteArray tailOf(const QString & path, qint64 limit)
+/// this PC's own names, which every report replaces
+ReportTexts::Sources thisPc()
 {
-	QFile file(path);
-	if(!file.open(QIODevice::ReadOnly))
-		return {};
-	if(file.size() > limit)
-		file.seek(file.size() - limit);
-	return file.readAll();
-}
-
-/// the Windows user name and the computer name replaced, whatever the path style or case; a name of one or two letters is replaced only as a folder of
-/// a user path (a folder named so under the Users folder), since anywhere else it is an ordinary word
-QByteArray redacted(const QByteArray & data)
-{
-	QString text = QString::fromUtf8(data);
-	const auto replaceName = [&text](const QString & name, const QString & with)
-	{
-		if(name.size() >= 3)
-			text.replace(name, with, Qt::CaseInsensitive);
-		else if(!name.isEmpty())
-			text.replace(QRegularExpression("(Users[\\\\/])" + QRegularExpression::escape(name) + "(?=[\\\\/\"\\s]|$)", QRegularExpression::CaseInsensitiveOption), "\\1" + with);
-	};
-	replaceName(qEnvironmentVariable("USERNAME"), "<user>");
-	replaceName(QDir::home().dirName(), "<user>");
-	replaceName(qEnvironmentVariable("COMPUTERNAME"), "<computer>");
-	// a folder named after an employer or a person that OneDrive adds ("OneDrive - Contoso"), and addresses of other computers (not this one's loopback)
-	text.replace(QRegularExpression("OneDrive - [^\\\\/\"\r\n]+"), "OneDrive - <name>");
-	text.replace(QRegularExpression("\\b(?!127\\.|0\\.0\\.0\\.0)(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b(?![\\w.])"), "<ip>");
-	// IPv6 addresses (written in full or with ::)
-	text.replace(QRegularExpression("\\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\\b|\\b(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?(?![\\w:])"), "<ip>");
-	return text.toUtf8();
-}
-
-/// settings.json for a report: the host name or address of a game joined (server.remoteHostname), the player's name and the names of the other players on
-/// the same PC are blanked, then the usual redaction
-QByteArray scrubbedSettings(const QByteArray & data)
-{
-	QString text = QString::fromUtf8(data);
-	// DMB: a JSON string to its real end, past escaped quotes; "[^"]*" stopped at \" and left the rest of a name, and [^\]]* stopped at
-	// a "]" inside a name and left the names after it
-	const QString string = "\"(?:[^\"\\\\]|\\\\.)*\"";
-	text.replace(QRegularExpression("(\"remoteHostname\"\\s*:\\s*)" + string), "\\1\"<removed>\"");
-	text.replace(QRegularExpression("(\"playerName\"\\s*:\\s*)" + string), "\\1\"<removed>\"");
-	text.replace(QRegularExpression("(\"multiPlayerNames\"\\s*:\\s*)\\[\\s*(?:" + string + "\\s*,?\\s*)*\\]"), "\\1[]");
-	// other text a player types or pastes: the autosave/save prefix, the host the game's own server binds to, an extra mod repository address (it can carry a key)
-	for(const char * key : {"savePrefix", "localHostname", "extraRepositoryURL"})
-		text.replace(QRegularExpression(QString("(\"%1\"\\s*:\\s*)").arg(key) + string), "\\1\"<removed>\"");
-	return redacted(text.toUtf8());
-}
-
-/// The crash dump with the Windows user name and computer name overwritten by filler of the same length (a dump lists the full path of every module,
-/// and a per-user install sits under C:\Users\<name>), in the plain and in the wide spelling, as written, lower and upper case. Same length, so the
-/// dump stays a valid dump
-void scrubDump(QByteArray & dump)
-{
-	const auto overwrite = [&dump](const QString & name)
-	{
-		if(name.isEmpty())
-			return;
-		if(name.size() < 3)
-		{
-			// a short name is overwritten only where it is a user path's folder ("Users\Al\"), in the plain and the wide spelling, as written, lower and upper case
-			// DMB: the Users folder in each case too, as a dump holds the Users folder in more than one case
-			for(const QString & variant : {name, name.toLower(), name.toUpper()})
-				for(const QString & users : {QString("Users"), QString("users"), QString("USERS")})
-				for(const QString & separator : {QString("\\"), QString("/")})
-				{
-					const QString whole = users + separator + variant + separator;
-					const int nameAt = 6; // after "Users" and the separator
-					const QByteArray narrow = whole.toUtf8();
-					QByteArray filler = narrow;
-					filler.replace(nameAt, variant.toUtf8().size(), QByteArray(variant.toUtf8().size(), 'x'));
-					for(int at = dump.indexOf(narrow); at >= 0; at = dump.indexOf(narrow, at + narrow.size()))
-						dump.replace(at, narrow.size(), filler);
-					const QByteArray wide(reinterpret_cast<const char *>(whole.utf16()), whole.size() * 2);
-					QByteArray wideFiller = wide;
-					for(int i = 0; i < variant.size(); ++i)
-					{
-						wideFiller[(nameAt + i) * 2] = 'x';
-						wideFiller[(nameAt + i) * 2 + 1] = '\0';
-					}
-					for(int at = dump.indexOf(wide); at >= 0; at = dump.indexOf(wide, at + wide.size()))
-						dump.replace(at, wide.size(), wideFiller);
-				}
-			return;
-		}
-		for(const QString & variant : {name, name.toLower(), name.toUpper()})
-		{
-			// as written in UTF-8 and in the PC's local code page (for a name with letters outside ASCII the two differ)
-			for(const QByteArray & narrow : {variant.toUtf8(), variant.toLocal8Bit()})
-			{
-				if(narrow.isEmpty())
-					continue;
-				const QByteArray filler(narrow.size(), 'x');
-				for(int at = dump.indexOf(narrow); at >= 0; at = dump.indexOf(narrow, at + narrow.size()))
-					dump.replace(at, narrow.size(), filler);
-			}
-			QByteArray wide(reinterpret_cast<const char *>(variant.utf16()), variant.size() * 2);
-			QByteArray wideFiller;
-			for(int i = 0; i < variant.size(); ++i)
-				wideFiller.append('x').append('\0');
-			for(int at = dump.indexOf(wide); at >= 0; at = dump.indexOf(wide, at + wide.size()))
-				dump.replace(at, wide.size(), wideFiller);
-		}
-	};
-	overwrite(qEnvironmentVariable("USERNAME"));
-	overwrite(QDir::home().dirName());
-	overwrite(qEnvironmentVariable("COMPUTERNAME"));
-}
-
-/// the last crash in the client's log: from "Disaster happened" on, at most 60 lines
-QString crashSummary(const QString & clientLog)
-{
-	const QStringList lines = clientLog.split('\n');
-	int start = -1;
-	for(int i = lines.size() - 1; i >= 0; --i)
-		if(lines[i].contains("Disaster happened"))
-		{
-			start = i;
-			break;
-		}
-	if(start < 0)
-		return {};
-	return lines.mid(start, 60).join('\n');
+	ReportTexts::Sources sources;
+	sources.userName = qEnvironmentVariable("USERNAME");
+	sources.homeName = QDir::home().dirName();
+	sources.computerName = qEnvironmentVariable("COMPUTERNAME");
+	return sources;
 }
 
 QString systemInfo(const QString & why)
@@ -291,43 +172,15 @@ Report build(const QString & why, const QString & description, bool includeDump,
 			report.parts.append({QString::fromStdString(fileName), bytes});
 		};
 
-		QString clientLog;
-		for(const QFileInfo & file : QDir(logs).entryInfoList({"*.txt"}, QDir::Files, QDir::Name))
-		{
-			QByteArray text = tailOf(file.absoluteFilePath(), LOG_TAIL_BYTES);
-			if(file.fileName() == "VCMI_Client_log.txt")
-				clientLog = QString::fromUtf8(text);
-			add("logs/" + file.fileName().toStdString(), redacted(text));
-		}
-		for(const QString & jsonName : {"settings.json", "modSettings.json"})
-		{
-			const QByteArray text = tailOf(config + "/" + jsonName, 2 * 1024 * 1024);
-			if(!text.isEmpty())
-				add("config/" + jsonName.toStdString(), scrubbedSettings(text));
-		}
-		// the newest play log (what was clicked and what the game answered), its end
-		QFileInfoList playLogs = QDir(data + "/PlayLogs").entryInfoList({"*.jsonl"}, QDir::Files, QDir::Time);
-		if(!playLogs.isEmpty())
-			add("playlog/" + playLogs.first().fileName().toStdString(), redacted(tailOf(playLogs.first().absoluteFilePath(), PLAY_LOG_TAIL_BYTES)));
-
-		if(!description.trimmed().isEmpty())
-			add("description.txt", redacted(description.toUtf8()));
-		// every file of the user's Mods folder with its size (K, October 10th, on a crash that only one player had): a mod that is incomplete or different
-		// on one PC shows up against another player's listing; paths are relative to the user folder, so no Windows user name is in them
-		{
-			QString listing;
-			QTextStream out(&listing);
-			int count = 0;
-			QDirIterator files(data + "/Mods", QDir::Files, QDirIterator::Subdirectories);
-			while(files.hasNext() && count < 400000)
-			{
-				files.next();
-				out << files.filePath().mid(data.size() + 1) << '\t' << files.fileInfo().size() << '\n';
-				++count;
-			}
-			if(count > 0)
-				add("mods-listing.txt", redacted(listing.toUtf8()));
-		}
+		// every text is made and cleaned in reportprivacy.cpp: chat, names, saves, hosts, this PC's names
+		ReportTexts::Sources sources = thisPc();
+		sources.logs = logs;
+		sources.config = config;
+		sources.data = data;
+		sources.description = description;
+		const ReportTexts::Result texts = ReportTexts::collect(sources);
+		for(const auto & part : texts.parts)
+			add(part.first.toStdString(), part.second);
 		// the newest crash dump of the game, when it is from the last day (a dump holds memory: the reports go to a private repository); when the whole
 		// report comes out over 40 MB the report is made again without it (the upload takes it as one piece)
 		if(includeDump)
@@ -341,23 +194,20 @@ Report build(const QString & why, const QString & description, bool includeDump,
 				if(dumps.first().size() <= 120 * 1024 * 1024 && dump.open(QIODevice::ReadOnly))
 					{
 						QByteArray bytes = dump.readAll();
-						scrubDump(bytes);
+						ReportTexts::overwriteInDump(bytes, QStringList{sources.userName, sources.homeName, sources.computerName} + texts.secrets);
 						addToZip(saver, "crash/" + dumps.first().fileName().toStdString(), bytes);
 						report.dump = bytes;
 						report.dumpName = dumps.first().fileName();
 					}
 			}
 		}
-		const QString crash = crashSummary(clientLog);
-		if(!crash.isEmpty())
-			add("crash-summary.txt", redacted(crash.toUtf8()));
 		const QString info = systemInfo(why);
-		add("report-info.txt", redacted(info.toUtf8()));
+		add("report-info.txt", ReportTexts::redacted(info.toUtf8(), sources));
 
 		report.summary = info;
-		// DMB: the text goes out as the report's summary too, so it is redacted like the files (an event report names players and a reason line)
-		report.description = QString::fromUtf8(redacted(description.toUtf8()));
-		report.crash = QString::fromUtf8(redacted(crash.toUtf8()));
+		// DMB: the text goes out as the report's summary too, so it is the cleaned one (an event report has a reason line)
+		report.description = texts.description;
+		report.crash = texts.crash;
 	}
 	catch(const std::exception & e)
 	{
@@ -520,6 +370,12 @@ bool send(const Report & report, QString & message)
 	return done;
 }
 
+bool problemReportsEnabled()
+{
+	// DMB: the earlier question spoke of crashes only, so a yes to it covers crashes only until the new question has been answered
+	return crashReportsEnabled() && launcherSettings()["problemReportsAsked"].toBool(false);
+}
+
 bool crashReportsEnabled()
 {
 	// a stored "true" counts only once the player has answered the launcher's question (crashReportsAsked): a file written by an earlier beta, whose default was on, stays off until then (K, October 18th)
@@ -531,7 +387,7 @@ void run(QWidget * parent, const QString & why)
 	// the player's own words are the most useful part of a report (K, October 10th: "we want to be able to solve bugs quick"); empty is allowed, Cancel stops
 	bool asked = false;
 	const QString description = QInputDialog::getMultiLineText(parent, QObject::tr("Report a bug"),
-		QObject::tr("What went wrong? A sentence or two helps a lot (what you were doing, what you expected). You can leave this empty.\n\nThe report also holds the game's logs and settings, with your Windows user name and computer name removed."),
+		QObject::tr("What went wrong? A sentence or two helps a lot (what you were doing, what you expected). You can leave this empty; what you write here is sent as you write it.\n\nThe report also holds the game's logs, settings and list of mods. Chat, player names, host names, save names, your Windows user name and your computer name are taken out of them. If the game crashed in the last day, the crash file goes too: a snapshot of part of the game's memory, where names and chat can be left."),
 		QString(), &asked);
 	if(!asked)
 		return;
@@ -595,7 +451,7 @@ void runCrashWindow(const QString & dumpPath)
 	auto * layout = new QVBoxLayout(&dialog);
 	auto * what = new QLabel(QObject::tr("<b>Dead Man's Boots has crashed.</b> Sorry about that."));
 	auto * detail = new QLabel;
-	auto * sends = new QLabel(QObject::tr("The report holds the crash file (a small snapshot of what the game was doing), the game's logs and its settings. Your Windows user name and computer name are removed first, and nothing else leaves your computer."));
+	auto * sends = new QLabel(QObject::tr("The report holds the game's logs, settings and list of mods, and the crash file. Chat, player names, host names, save names, your Windows user name and your computer name are taken out of the logs and settings. The crash file is a snapshot of part of the game's memory: names and chat can be left in it."));
 	auto * stays = new QLabel(QObject::tr("The crash file stays on your computer: %1").arg(QDir::toNativeSeparators(dumpPath)));
 	for(QLabel * label : {detail, sends, stays})
 		label->setWordWrap(true);

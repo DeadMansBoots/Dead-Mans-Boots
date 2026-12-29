@@ -985,6 +985,7 @@
 				"keepRunning",
 				"sendCrashReports",
 				"crashReportsAsked",
+				"problemReportsAsked",
 				"updateConfigUrl",
 				"trackClipboardState",
 				"dmbHomepage",
@@ -1065,6 +1066,11 @@
 				},
 				"crashReportsAsked" : {
 					// DMB (K, October 17th): the launcher asks once whether to send crash reports by itself; this is set when that question has been answered
+					"type" : "boolean",
+					"default" : false
+				},
+				"problemReportsAsked" : {
+					// DMB: the question that also names problems other than a crash has been answered; a yes given before it covers crashes only
 					"type" : "boolean",
 					"default" : false
 				},

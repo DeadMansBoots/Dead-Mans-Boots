@@ -8,6 +8,7 @@
  *
  */
 #include "StdInc.h"
+#include "../../lib/DmbPrivacyMarks.h"
 #include "CTrueTypeFont.h"
 
 #include "CBitmapFont.h"
@@ -153,7 +154,7 @@ void CTrueTypeFont::renderTextImpl(SDL_Surface * surface, const std::string & te
 		SDL_FreeSurface(rendered);
 	}
 	else
-		logGlobal->error("Failed to render text '%s'. Reason: '%s'", text, TTF_GetError());
+		logGlobal->error("Failed to render text '%s'. Reason: '%s'", DmbPrivacy::param(text), TTF_GetError());
 
 }
 

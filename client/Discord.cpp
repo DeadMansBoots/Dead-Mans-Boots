@@ -9,6 +9,7 @@
  */
 
 #include "StdInc.h"
+#include "../lib/DmbPrivacyMarks.h"
 #include "Discord.h"
 
 #ifdef ENABLE_DISCORD
@@ -34,7 +35,7 @@ Discord::Discord() :
 	discord::RPCManager::get()
 		.setClientID(APPLICATION_ID)
 		.onReady([](discord::User const& user) {
-			logGlobal->info("Discord: connected to user %s#%s - %s", user.username, user.discriminator, user.id);
+			logGlobal->info("Discord: connected to user %s", DmbPrivacy::name(std::string(user.username) + "#" + user.discriminator + " - " + user.id));
 		})
 		.onDisconnected([](int errcode, std::string_view message) {
 			logGlobal->warn("Discord: disconnected with error code %s - %s", errcode, message);

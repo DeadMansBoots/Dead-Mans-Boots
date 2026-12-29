@@ -816,6 +816,7 @@ set(lib_MAIN_HEADERS
 	DmbChatRouting.h
 	DmbHarvest.h
 	DmbIssueReportLimit.h
+	DmbPrivacyMarks.h
 	GameButtonLettering.h
 	CPlayerState.h
 	CRandomGenerator.h

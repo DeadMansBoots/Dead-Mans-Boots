@@ -27,10 +27,11 @@ void send(const std::string & kind, const std::string & reason) noexcept
 	try
 	{
 #ifdef VCMI_WINDOWS
-		// a headless or --testmap client has nobody to ask and nothing worth sending; the consent is the crash report's own
+		// a headless or --testmap client has nobody to ask and nothing worth sending; nothing is sent without the player's yes
 		if(settings["session"]["headless"].Bool() || !settings["session"]["testmap"].isNull())
 			return;
-		if(!(settings["launcher"]["sendCrashReports"].Bool() && settings["launcher"]["crashReportsAsked"].Bool()))
+		// a yes to the earlier question covered crashes only: these reports wait for the answer to the one that names them (problemReportsAsked)
+		if(!(settings["launcher"]["sendCrashReports"].Bool() && settings["launcher"]["crashReportsAsked"].Bool() && settings["launcher"]["problemReportsAsked"].Bool()))
 			return;
 
 		static std::mutex limitMutex;

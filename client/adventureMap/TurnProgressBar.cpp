@@ -6,6 +6,7 @@
  *
  */
 #include "StdInc.h"
+#include "../../lib/DmbPrivacyMarks.h"
 #include "TurnProgressBar.h"
 
 #include "../CPlayerInterface.h"
@@ -386,7 +387,7 @@ void TurnProgressBar::tick(uint32_t msPassed)
 	if(percent != loggedPercent)
 	{
 		loggedPercent = percent;
-		logGlobal->info("BARPERCENT player=%s name=%s day=%d percent=%d", player.toString(), playerName, GAME->interface()->cb->getDate(Date::DAY), percent);
+		logGlobal->info("BARPERCENT player=%s name=%s day=%d percent=%d", player.toString(), DmbPrivacy::name(playerName), GAME->interface()->cb->getDate(Date::DAY), percent);
 	}
 }
 

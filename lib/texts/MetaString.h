@@ -122,6 +122,8 @@ public:
 
 	/// Convert all stored values into a single, user-readable string
 	std::string toString() const;
+	/// toString() for a log: what a game message was filled with (a name, a save, a typed word) is marked (DmbPrivacyMarks.h)
+	std::string toLogString() const;
 
 	/// Returns true if current string is empty
 	bool empty() const;

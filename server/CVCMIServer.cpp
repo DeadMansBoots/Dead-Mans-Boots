@@ -1782,7 +1782,11 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 		}
 		// a watcher or a beaten player left: there is no question, and the line above goes to the lobby's chat, which a running game does not show
 		if(!asked && !gameEnded && !leaverName.empty())
-			tellHost(MetaString::createFromRawString(leaverName + " left the game."));
+		{
+			MetaString left = MetaString::createFromRawString("%s left the game.");
+			left.replaceRawString(leaverName); // filled in, so that the log marks the name (MetaString::toLogString)
+			tellHost(left);
+		}
 		updateBattleStandIns(true); // the host's question says it
 	}
 }
@@ -1813,7 +1817,11 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 			fight.battleOnly = true;
 			sendPack(fight, hostClientId);
 			if(!justDropped && droppedSeats.count(seat))
-				tellHost(MetaString::createFromRawString(name + " is attacked while away. The computer fights that battle for them."));
+			{
+				MetaString attacked = MetaString::createFromRawString("%s is attacked while away. The computer fights that battle for them.");
+				attacked.replaceRawString(name);
+				tellHost(attacked);
+			}
 		}
 		else if(!fights && battleStandIns.count(seat) && (!gh->owesAnswer(seat) || !state || state->status != EPlayerStatus::INGAME))
 		{

@@ -781,8 +781,8 @@ void CSettingsView::buildCategoryPages()
 		auto * crashLabel = new QLabel(tr("Send problem reports to the developers by itself"), this);
 		crashLabel->setWordWrap(true);
 		const QString reportHelp = tr("After a crash, or when something goes wrong in a game (such as a lost connection, a save that fails, a game that won't start "
-			"or very slow drawing), a report goes to the developers: the game's log files, its settings, the list of files in your Mods folder and details of "
-			"the problem. Chat, player names, host names, save names, your Windows user name and your computer name are taken out. A crash also sends a crash "
+			"or very slow drawing), a report goes to the developers: the game's log files, its settings, the list of files in your Mods folder, details of "
+			"the problem, the date, and your Windows version and processor type. Chat, player names, host names, save names, your Windows user name and your computer name are taken out. A crash also sends a crash "
 			"file, a snapshot of part of the game's memory, where names and chat can be left.");
 		crashLabel->setToolTip(reportHelp);
 		auto * crashButton = new QToolButton(this);

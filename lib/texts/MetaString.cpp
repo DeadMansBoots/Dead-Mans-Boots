@@ -148,17 +148,20 @@ std::string MetaString::getLocalString(const std::pair<EMetaText, ui32> & txt) c
 
 DLL_LINKAGE std::string MetaString::toLogString() const
 {
-	// a message of plain text only is the game's own sentence (an error text); one built from a template is filled with values
+	// text put into a "%s" is a value wherever it stands. Text appended whole is one too in a message built from a template; in a message of
+	// plain text only it is the game's own sentence (an error text)
 	const bool fromTemplate = vstd::contains(message, EMessage::APPEND_TEXTID_STRING) || vstd::contains(message, EMessage::APPEND_LOCAL_STRING);
-	if(!fromTemplate)
-		return toString();
 
 	MetaString marked = *this;
-	for(auto & text : marked.exactStrings)
+	size_t raw = 0;
+	for(const auto & elem : message)
 	{
+		if(elem != EMessage::APPEND_RAW_STRING && elem != EMessage::REPLACE_RAW_STRING)
+			continue;
+		auto & text = marked.exactStrings.at(raw++);
 		// separators (" ", ": ") and numbers stay
 		const bool words = std::any_of(text.begin(), text.end(), [](unsigned char c) { return std::isalpha(c) || c >= 0x80; });
-		if(words)
+		if(words && (fromTemplate || elem == EMessage::REPLACE_RAW_STRING))
 			text = DmbPrivacy::param(text);
 	}
 	return marked.toString();

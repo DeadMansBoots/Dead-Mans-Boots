@@ -387,7 +387,7 @@ void run(QWidget * parent, const QString & why)
 	// the player's own words are the most useful part of a report (K, October 10th: "we want to be able to solve bugs quick"); empty is allowed, Cancel stops
 	bool asked = false;
 	const QString description = QInputDialog::getMultiLineText(parent, QObject::tr("Report a bug"),
-		QObject::tr("What went wrong? A sentence or two helps a lot (what you were doing, what you expected). You can leave this empty; what you write here is sent as you write it.\n\nThe report also holds the game's logs, settings and list of mods. Chat, player names, host names, save names, your Windows user name and your computer name are taken out of them. If the game crashed in the last day, the crash file goes too: a snapshot of part of the game's memory, where names and chat can be left."),
+		QObject::tr("What went wrong? A sentence or two helps a lot (what you were doing, what you expected). You can leave this empty; what you write here is sent too, with any name, chat line or address the report takes out removed from it.\n\nThe report also holds the game's logs, settings and list of mods. Chat, player names, host names, save names, your Windows user name and your computer name are taken out of them. If the game crashed in the last day, the crash file goes too: a snapshot of part of the game's memory, where names and chat can be left."),
 		QString(), &asked);
 	if(!asked)
 		return;

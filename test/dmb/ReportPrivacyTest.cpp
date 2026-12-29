@@ -7,8 +7,10 @@
 
 #include "../../launcher/reportprivacy.h"
 #include "../../lib/DmbPrivacyMarks.h"
+#include "../../lib/texts/MetaString.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -212,4 +214,80 @@ TEST(ReportPrivacyMarks, aMarkCutInTwoTakesItsLine)
 	const std::string whole = DmbPrivacy::chat("half a secret");
 	EXPECT_FALSE(privacy.clean(q("kept\n" + whole.substr(0, whole.size() - 4) + "\nkept too")).contains("secret"));
 	EXPECT_FALSE(privacy.clean(q("kept\n" + whole.substr(5) + "\nkept too")).contains("secret"));
+}
+
+TEST_F(ReportPrivacyTest, namesInPathsWrittenInTheCodePageAreFound)
+{
+	// the game writes file paths in the Windows code page and the rest as UTF-8, in one line too
+	const QString user = QString::fromUtf8("J\xC3\xBCrgen");
+	const QByteArray local = user.toLocal8Bit();
+	if(local == user.toUtf8() || local.contains('?'))
+		GTEST_SKIP() << "this code page does not write the name in bytes of its own";
+	sources.userName = user;
+	sources.homeName = user;
+	sources.computerName = user + "-PC";
+	const std::string header = std::string("INFO global - ") + DmbPrivacy::LOG_HEADER + "\n";
+	write(sources.logs + "/VCMI_Client_log.txt", header
+		+ "INFO global - The log file will be saved to C:\\Users\\" + local.toStdString() + "\\logs\n"
+		+ "INFO global - both \xD0\x9F " + local.toLower().toStdString() + " on " + local.toStdString() + "-PC\n");
+
+	const QString client = part(ReportTexts::collect(sources), "logs/VCMI_Client_log.txt");
+
+	EXPECT_TRUE(client.contains("Users\\<user>\\logs")) << client.toStdString();
+	EXPECT_FALSE(client.contains("rgen", Qt::CaseInsensitive)) << client.toStdString();
+	EXPECT_TRUE(client.contains(QString::fromUtf8("both \xD0\x9F <user>")));
+}
+
+TEST_F(ReportPrivacyTest, aShortNameInAGameSentenceIsTakenOut)
+{
+	// the host's "... left the game." messages: no template of the game's texts, the name filled into "%s"
+	MetaString left = MetaString::createFromRawString("%s left the game.");
+	left.replaceRawString("Al");
+	const std::string header = std::string("INFO global - ") + DmbPrivacy::LOG_HEADER + "\n";
+	write(sources.logs + "/VCMI_Client_log.txt", header + "INFO global - Names here: " + DmbPrivacy::name("Al") + "\n"
+		+ "ERROR network - System message: " + left.toLogString() + "\n");
+
+	const QString client = part(ReportTexts::collect(sources), "logs/VCMI_Client_log.txt");
+
+	EXPECT_TRUE(QRegularExpression("System message: player \\d+ left the game\\.").match(client).hasMatch()) << client.toStdString();
+	// a sentence the game wrote whole stays as it is
+	EXPECT_EQ(MetaString::createFromRawString("No seat is waiting.").toLogString(), "No seat is waiting.");
+}
+
+TEST_F(ReportPrivacyTest, aTypedLobbyServerIsTakenOutOfTheSettings)
+{
+	write(sources.config + "/settings.json", "{ \"lobby\" : { \"hostname\" : \"my-own-lobby.example.org\", \"port\" : 3031 } }\n");
+	write(sources.logs + "/extmapgen_log.txt", "connecting to my-own-lobby.example.org\n");
+
+	const QString all = everything(ReportTexts::collect(sources));
+
+	EXPECT_FALSE(all.contains("my-own-lobby"));
+	EXPECT_TRUE(all.contains("\"port\" : 3031"));
+}
+
+TEST(ReportPrivacyDump, fortyMegabytesAndTwoHundredChatLinesAreCleanedQuickly)
+{
+	QStringList secrets = {"tester01", "TEST-BENCH", "Al"};
+	for(int i = 0; i < 200; ++i)
+		secrets.append(QString("chat line number %1 about the old mill").arg(i));
+	// text and wide text as memory holds them, so that many places begin like a needle
+	const QString words = "the chat line about a tile and a number; ";
+	QByteArray block = words.toUtf8() + QByteArray(reinterpret_cast<const char *>(words.utf16()), words.size() * 2) + QByteArray(64, '\0');
+	QByteArray dump;
+	while(dump.size() < 40 * 1024 * 1024)
+		dump += block;
+	const QString last = secrets.last();
+	dump += last.toUtf8() + " | " + QByteArray(reinterpret_cast<const char *>(last.utf16()), last.size() * 2);
+	const int size = dump.size();
+
+	QElapsedTimer timer;
+	timer.start();
+	ReportTexts::overwriteInDump(dump, secrets);
+	const qint64 took = timer.elapsed();
+
+	std::cout << "crash file of " << size << " bytes, " << secrets.size() << " secrets: " << took << " ms\n";
+	EXPECT_EQ(dump.size(), size);
+	EXPECT_FALSE(dump.contains(last.toUtf8()));
+	EXPECT_FALSE(dump.contains(QByteArray(reinterpret_cast<const char *>(last.utf16()), last.size() * 2)));
+	EXPECT_LT(took, 20000);
 }

@@ -162,8 +162,9 @@ MainWindow::MainWindow(QWidget * parent)
 			QMessageBox box(QMessageBox::Question, tr("Send problem reports?"),
 				tr("If Dead Man's Boots crashes, or something goes wrong in a game (such as a lost connection, a save that fails, a game that "
 				   "won't start or very slow drawing), it can send the developers a report by itself.\n\n"
-				   "A report holds the game's log files, its settings, the list of files in your Mods folder and details of the problem. Chat, "
-				   "player names, host names, save names, your Windows user name and your computer name are taken out.\n\n"
+				   "A report holds the game's log files, its settings, the list of files in your Mods folder, details of the problem, the date, "
+				   "and your Windows version and processor type. Chat, player names, host names, save names, your Windows user name and your "
+				   "computer name are taken out.\n\n"
 				   "A crash also sends a crash file, a snapshot of part of the game's memory. Names and chat can be left in that.\n\n"
 				   "Nothing is sent unless you answer Yes. You can change this at any time in Settings, General.\n\n"
 				   "Send problem reports?"),

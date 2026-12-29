@@ -18,6 +18,8 @@
 #include <QTextStream>
 
 #include <algorithm>
+#include <cstring>
+#include <vector>
 
 namespace
 {
@@ -40,7 +42,7 @@ const QString JSON_STRING = "\"(?:[^\"\\\\]|\\\\.)*\"";
 /// settings whose value a player typed
 const QStringList & privateSettings()
 {
-	static const QStringList keys = {"playerName", "multiPlayerNames", "remoteHostname", "localHostname", "savePrefix", "lastSave", "extraRepositoryURL"};
+	static const QStringList keys = {"playerName", "multiPlayerNames", "remoteHostname", "localHostname", "hostname", "savePrefix", "lastSave", "extraRepositoryURL"};
 	return keys;
 }
 
@@ -56,7 +58,8 @@ const QRegularExpression & savePath()
 bool isOrdinaryWord(const QString & value)
 {
 	static const QSet<QString> words = {"player", "computer", "system", "spectator", "observer", "neutral", "human", "host", "guest", "save", "saves", "typed",
-		"red", "blue", "tan", "green", "orange", "purple", "teal", "pink", "localhost", "127.0.0.1", "0.0.0.0", "newgame", "new game", "quicksave", "autosave"};
+		"red", "blue", "tan", "green", "orange", "purple", "teal", "pink", "localhost", "127.0.0.1", "0.0.0.0", "newgame", "new game", "quicksave", "autosave",
+		"lobby.vcmi.eu"}; // the online lobby the game comes with
 	bool number = false;
 	value.toLongLong(&number);
 	return number || words.contains(value.toLower());
@@ -159,7 +162,7 @@ void ReportPrivacy::learn(const QString & text)
 			else if(key == "lastSave")
 				addSave(value);
 			else
-				add(value, key.endsWith("Hostname") ? Kind::Host : key == "extraRepositoryURL" ? Kind::Typed : Kind::Player);
+				add(value, key.endsWith("hostname", Qt::CaseInsensitive) ? Kind::Host : key == "extraRepositoryURL" ? Kind::Typed : Kind::Player);
 		}
 	}
 	if(text.contains("multiPlayerNames"))
@@ -307,7 +310,7 @@ QString ReportPrivacy::cleanPlayLog(const QString & text)
 			addSave(value);
 		else if(key == "savePrefix")
 			add(value, Kind::Save);
-		else if(key.endsWith("Hostname"))
+		else if(key.endsWith("hostname", Qt::CaseInsensitive))
 			add(value, Kind::Host);
 		else if(key == "playerName" || key == "multiPlayerNames")
 			add(value, Kind::Player);
@@ -411,6 +414,57 @@ QByteArray tailOf(const QString & path, qint64 limit)
 		data.remove(0, data.indexOf('\n') < 0 ? data.size() : data.indexOf('\n') + 1);
 	return data;
 }
+
+/// A log's text. The game logs most text as UTF-8 and file paths in the Windows code page, in one file and even in one line: bytes that are not
+/// UTF-8 are read in the code page, or a name with an accent in a path would not be found
+QString fromLog(QByteArray data, const ReportTexts::Sources & sources)
+{
+	// this PC's names as the code page writes them, first: in a two-byte code page they can pass for UTF-8
+	for(const QString & name : {sources.userName, sources.homeName, sources.computerName})
+		for(const QString & variant : {name, name.toLower(), name.toUpper()})
+		{
+			const QByteArray local = variant.toLocal8Bit();
+			if(!local.isEmpty() && !local.contains('?') && local != variant.toUtf8())
+				data.replace(local, variant.toUtf8());
+		}
+
+	QString text;
+	text.reserve(data.size());
+	const int size = data.size();
+	const auto byte = [&data](int at) { return static_cast<unsigned char>(data.at(at)); };
+	int plain = 0; // start of the bytes not yet taken that are UTF-8
+	for(int at = 0; at < size;)
+	{
+		const unsigned char first = byte(at);
+		if(first < 0x80)
+		{
+			++at;
+			continue;
+		}
+		const int length = first >= 0xC2 && first <= 0xDF ? 2 : first >= 0xE0 && first <= 0xEF ? 3 : first >= 0xF0 && first <= 0xF4 ? 4 : 0;
+		bool utf8 = length > 0 && at + length <= size;
+		for(int i = 1; utf8 && i < length; ++i)
+			utf8 = (byte(at + i) & 0xC0) == 0x80;
+		if(utf8)
+		{
+			at += length;
+			continue;
+		}
+		text += QString::fromUtf8(data.constData() + plain, at - plain);
+		int taken = 1;
+		QString local = QString::fromLocal8Bit(data.constData() + at, 1);
+		if((local.isEmpty() || local.contains(QChar::ReplacementCharacter)) && at + 1 < size)
+		{
+			taken = 2;
+			local = QString::fromLocal8Bit(data.constData() + at, 2);
+		}
+		text += local;
+		at += taken;
+		plain = at;
+	}
+	text += QString::fromUtf8(data.constData() + plain, size - plain);
+	return text;
+}
 }
 
 namespace ReportTexts
@@ -455,19 +509,19 @@ Result collect(const Sources & sources)
 	QList<QPair<QString, QString>> texts; // name in the zip, content
 	for(const QFileInfo & file : QDir(sources.logs).entryInfoList({"*.txt"}, QDir::Files, QDir::Name))
 		if(logCanBeSent(file.absoluteFilePath()))
-			texts.append({"logs/" + file.fileName(), QString::fromUtf8(tailOf(file.absoluteFilePath(), LOG_TAIL_BYTES))});
+			texts.append({"logs/" + file.fileName(), fromLog(tailOf(file.absoluteFilePath(), LOG_TAIL_BYTES), sources)});
 	for(const QString & name : {QString("settings.json"), QString("modSettings.json")})
 	{
 		const QByteArray text = tailOf(sources.config + "/" + name, SETTINGS_TAIL_BYTES);
 		if(!text.isEmpty())
-			texts.append({"config/" + name, QString::fromUtf8(text)});
+			texts.append({"config/" + name, fromLog(text, sources)});
 	}
 
 	texts.append(sources.extra);
 
 	// the newest play log (what was clicked and what the game answered), its end
 	const QFileInfoList playLogs = QDir(sources.data + "/PlayLogs").entryInfoList({"*.jsonl"}, QDir::Files, QDir::Time);
-	const QString playLog = playLogs.isEmpty() ? QString() : QString::fromUtf8(tailOf(playLogs.first().absoluteFilePath(), PLAY_LOG_TAIL_BYTES));
+	const QString playLog = playLogs.isEmpty() ? QString() : fromLog(tailOf(playLogs.first().absoluteFilePath(), PLAY_LOG_TAIL_BYTES), sources);
 
 	// every file of the user's Mods folder with its size: a mod that is incomplete or different on one PC shows up against another player's
 	// listing; paths are relative to the user folder, so no Windows user name is in them
@@ -530,56 +584,78 @@ Result collect(const Sources & sources)
 
 void overwriteInDump(QByteArray & dump, const QStringList & secrets)
 {
-	const auto overwrite = [&dump](const QString & name)
+	// every spelling to look for and what goes over it, each once
+	QList<QPair<QByteArray, QByteArray>> needles;
+	QSet<QByteArray> seen;
+	const auto want = [&](const QByteArray & needle, const QByteArray & filler)
+	{
+		if(needle.size() >= 3 && !seen.contains(needle))
+		{
+			seen.insert(needle);
+			needles.append({needle, filler});
+		}
+	};
+	const auto wideOf = [](const QString & text) { return QByteArray(reinterpret_cast<const char *>(text.utf16()), text.size() * 2); };
+
+	for(const QString & name : secrets)
 	{
 		if(name.isEmpty())
-			return;
+			continue;
 		if(name.size() < 3 && name.at(0).unicode() < 128)
 		{
 			// a short name is overwritten only where it is a user path's folder ("Users\Al\"), in the plain and the wide spelling, as written, lower and upper case
 			for(const QString & variant : {name, name.toLower(), name.toUpper()})
 				for(const QString & users : {QString("Users"), QString("users"), QString("USERS")})
-				for(const QString & separator : {QString("\\"), QString("/")})
-				{
-					const QString whole = users + separator + variant + separator;
-					const int nameAt = 6; // after "Users" and the separator
-					const QByteArray narrow = whole.toUtf8();
-					QByteArray filler = narrow;
-					filler.replace(nameAt, variant.toUtf8().size(), QByteArray(variant.toUtf8().size(), 'x'));
-					for(int at = dump.indexOf(narrow); at >= 0; at = dump.indexOf(narrow, at + narrow.size()))
-						dump.replace(at, narrow.size(), filler);
-					const QByteArray wide(reinterpret_cast<const char *>(whole.utf16()), whole.size() * 2);
-					QByteArray wideFiller = wide;
-					for(int i = 0; i < variant.size(); ++i)
+					for(const QString & separator : {QString("\\"), QString("/")})
 					{
-						wideFiller[(nameAt + i) * 2] = 'x';
-						wideFiller[(nameAt + i) * 2 + 1] = '\0';
+						const QString whole = users + separator + variant + separator;
+						const QString over = users + separator + QString(variant.size(), 'x') + separator;
+						want(whole.toUtf8(), over.toUtf8());
+						want(wideOf(whole), wideOf(over));
 					}
-					for(int at = dump.indexOf(wide); at >= 0; at = dump.indexOf(wide, at + wide.size()))
-						dump.replace(at, wide.size(), wideFiller);
-				}
-			return;
+			continue;
 		}
 		for(const QString & variant : {name, name.toLower(), name.toUpper()})
 		{
 			// as written in UTF-8 and in the PC's local code page (for a name with letters outside ASCII the two differ)
 			for(const QByteArray & narrow : {variant.toUtf8(), variant.toLocal8Bit()})
-			{
-				if(narrow.isEmpty() || narrow.count('?') == narrow.size())
-					continue;
-				const QByteArray filler(narrow.size(), 'x');
-				for(int at = dump.indexOf(narrow); at >= 0; at = dump.indexOf(narrow, at + narrow.size()))
-					dump.replace(at, narrow.size(), filler);
-			}
-			QByteArray wide(reinterpret_cast<const char *>(variant.utf16()), variant.size() * 2);
-			QByteArray wideFiller;
-			for(int i = 0; i < variant.size(); ++i)
-				wideFiller.append('x').append('\0');
-			for(int at = dump.indexOf(wide); at >= 0; at = dump.indexOf(wide, at + wide.size()))
-				dump.replace(at, wide.size(), wideFiller);
+				if(narrow.count('?') != narrow.size())
+					want(narrow, QByteArray(narrow.size(), 'x'));
+			want(wideOf(variant), wideOf(QString(variant.size(), 'x')));
 		}
+	}
+	if(needles.isEmpty())
+		return;
+
+	// one pass: at each place only the needles that begin with these three bytes are compared
+	const auto startOf = [](const char * at)
+	{
+		const auto * bytes = reinterpret_cast<const unsigned char *>(at);
+		return static_cast<quint32>(bytes[0]) << 16 | static_cast<quint32>(bytes[1]) << 8 | bytes[2];
 	};
-	for(const QString & secret : secrets)
-		overwrite(secret);
+	std::vector<bool> begins(1 << 24);
+	QHash<quint32, QList<int>> byStart;
+	for(int i = 0; i < needles.size(); ++i)
+	{
+		const quint32 start = startOf(needles[i].first.constData());
+		begins[start] = true;
+		byStart[start].append(i);
+	}
+
+	const QByteArray original = dump;
+	char * out = dump.data();
+	const char * in = original.constData();
+	for(qsizetype at = 0; at + 3 <= original.size(); ++at)
+	{
+		const quint32 start = startOf(in + at);
+		if(!begins[start])
+			continue;
+		for(const int i : byStart[start])
+		{
+			const QByteArray & needle = needles[i].first;
+			if(at + needle.size() <= original.size() && std::memcmp(in + at, needle.constData(), needle.size()) == 0)
+				std::memcpy(out + at, needles[i].second.constData(), needle.size());
+		}
+	}
 }
 }

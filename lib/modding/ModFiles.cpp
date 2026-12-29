@@ -132,28 +132,59 @@ std::optional<uint32_t> ModFiles::rulesNumber(const boost::filesystem::path & mo
 	return number.checksum() == 0 ? 1 : number.checksum(); // 0: a mod without such files
 }
 
+std::map<std::string, ModFiles::InstalledMod> ModFiles::listed(const std::vector<std::string> & active, const std::vector<std::string> & installed,
+	const std::function<bool(const std::string &)> & changesGame, const std::function<InstalledMod(const std::string &)> & describe)
+{
+	std::map<std::string, InstalledMod> result;
+	for(const auto & id : active)
+	{
+		if(id == ModScope::scopeBuiltin() || !changesGame(id))
+			continue;
+		const std::string root = id.substr(0, id.find('.'));
+		if(root != id)
+			result.emplace(id, InstalledMod()); // the number of the mod covers the files of its parts, on or off
+		if(!result.count(root))
+			result.emplace(root, describe(root));
+	}
+	for(const auto & id : installed)
+	{
+		const std::string root = id.substr(0, id.find('.'));
+		if(root != id && !result.count(root) && !result.count(root + ".") && vstd::contains(active, root) && changesGame(id))
+		{
+			InstalledMod quiet;
+			quiet.version = describe(root).version;
+			result.emplace(root + ".", quiet);
+		}
+	}
+	result.emplace(PARTS_LISTED, InstalledMod());
+	return result;
+}
+
 const std::map<std::string, ModFiles::InstalledMod> & ModFiles::activeMods()
 {
 	static const std::map<std::string, InstalledMod> mods = []()
 	{
-		std::map<std::string, InstalledMod> result;
-		for(const auto & id : LIBRARY->modh->getActiveMods())
+		const auto describe = [](const std::string & root)
 		{
-			if(id == ModScope::scopeBuiltin() || !LIBRARY->modh->getModInfo(id).affectsGameplay())
-				continue;
-			const std::string root = id.substr(0, id.find('.'));
-			if(result.count(root))
-				continue;
 			InstalledMod mod;
 			mod.version = LIBRARY->modh->getModInfo(root).getVersion();
 			if(const auto folder = AddonCode::modFolder(root))
 				mod.number = rulesNumber(*folder).value_or(0);
-			result.emplace(root, mod);
-		}
+			return mod;
+		};
+		const auto changesGame = [](const std::string & id) { return LIBRARY->modh->getModInfo(id).affectsGameplay(); };
+		auto result = listed(LIBRARY->modh->getActiveMods(), LIBRARY->modh->getAllMods(), changesGame, describe);
 		std::string line;
+		std::string parts;
 		for(const auto & [id, mod] : result)
-			line += boost::str(boost::format(" %s %s %08x") % id % mod.version.toString() % mod.number);
+		{
+			if(id.find('.') == std::string::npos)
+				line += boost::str(boost::format(" %s %s %08x") % id % mod.version.toString() % mod.number);
+			else
+				parts += " " + id;
+		}
 		logMod->info("The numbers of the mods' rule files:%s", line);
+		logMod->info("The parts of mods that are on:%s", parts);
 		return result;
 	}();
 	return mods;

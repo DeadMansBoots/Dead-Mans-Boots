@@ -35,7 +35,16 @@ namespace ModFiles
 		}
 	};
 
-	/// the mods that are on and change the game, each with the version and the number of its files (a part counts to its mod); worked out once in a run
+	/// stands in activeMods() for "the parts are listed too"; a side without it (an earlier version) says nothing about parts
+	constexpr auto PARTS_LISTED = ".";
+
+	/// what activeMods() lists, of the mods and parts that are on (`active`) and installed (`installed`). A mod that is on with every part that changes the game
+	/// switched off is listed as "mod.", so that the other side does not take it for off
+	DLL_LINKAGE std::map<std::string, InstalledMod> listed(const std::vector<std::string> & active, const std::vector<std::string> & installed,
+		const std::function<bool(const std::string &)> & changesGame, const std::function<InstalledMod(const std::string &)> & describe);
+
+	/// the mods that are on and change the game, each with the version and the number of its files (a part counts to its mod's number); beside them the parts that
+	/// are on and change the game, under their ids "mod.part", and PARTS_LISTED. Worked out once in a run
 	DLL_LINKAGE const std::map<std::string, InstalledMod> & activeMods();
 }
 

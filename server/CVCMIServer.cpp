@@ -475,34 +475,106 @@ void CVCMIServer::sendRejoinSecretTo(GameConnectionID connectionID)
 	sendPack(pack, connectionID);
 }
 
+// the mod's own name; its id when this PC does not have it
+static std::string modName(const std::string & id)
+{
+	return vstd::contains(LIBRARY->modh->getAllMods(), id) ? LIBRARY->modh->getModInfo(id).getName() : id;
+}
+
+// one line of the notice about mods that differ. Written out here, on the host: an earlier version of the game has not got these texts
+static std::string modNotice(const std::string & textID, const std::vector<std::string> & values)
+{
+	std::string text = LIBRARY->generaltexth->translate(textID);
+	for(const auto & value : values)
+		boost::algorithm::replace_first(text, "%s", value);
+	return text;
+}
+
 void CVCMIServer::compareModFiles(const std::shared_ptr<GameConnection> & player, const ModFilesOfPlayer & theirs)
 {
 	if(isClientHost(player->connectionID) || !modFilesCompared.insert(player->uuid).second)
 		return;
-	std::vector<std::string> names;
-	for(const auto & [id, ours] : ModFiles::activeMods())
+	const auto & ours = ModFiles::activeMods();
+	const bool partsKnown = theirs.mods.count(ModFiles::PARTS_LISTED) != 0;
+	const auto isMod = [](const std::string & id) { return id.find('.') == std::string::npos; }; // not a part, and not PARTS_LISTED
+	// the parts of one mod that are on at one side and not at the other
+	const auto partsOnlyIn = [](const std::map<std::string, ModFiles::InstalledMod> & one, const std::map<std::string, ModFiles::InstalledMod> & other, const std::string & mod)
 	{
-		const auto other = theirs.mods.find(id);
-		// another version or a missing mod is VCMI's own check; a side that does not know its number says nothing
-		if(other == theirs.mods.end() || other->second.version != ours.version || !other->second.number || !ours.number || other->second.number == ours.number)
+		std::vector<std::string> parts;
+		for(const auto & [id, unused] : one)
+			if(boost::algorithm::starts_with(id, mod + ".") && id != mod + "." && !other.count(id))
+				parts.push_back(modName(id));
+		return boost::algorithm::join(parts, ", ");
+	};
+
+	std::vector<std::string> otherVersion;
+	std::vector<std::string> otherFiles;
+	std::vector<std::string> hostOnly;
+	std::vector<std::string> guestOnly;
+	std::vector<std::string> otherParts;
+	// on: listed as it is, or as "mod." when nothing of it that changes the game is switched on
+	const auto entry = [](const std::map<std::string, ModFiles::InstalledMod> & list, const std::string & mod)
+	{
+		const auto found = list.find(mod);
+		return found != list.end() ? found : list.find(mod + ".");
+	};
+	std::set<std::string> mods;
+	for(const auto * list : {&ours, &theirs.mods})
+		for(const auto & [id, unused] : *list)
+			if(isMod(id))
+				mods.insert(id);
+	for(const auto & id : mods)
+	{
+		const auto mine = entry(ours, id);
+		const auto other = entry(theirs.mods, id);
+		if(other == theirs.mods.end())
+		{
+			if(partsKnown || mine->first == id) // an earlier version does not list a mod whose parts are all off
+				hostOnly.push_back(modName(id));
 			continue;
-		logNetwork->info("Connection %d has %s %s with other rule files than the host (%08x, the host %08x)", static_cast<int>(player->connectionID), id, ours.version.toString(), other->second.number, ours.number);
-		names.push_back(LIBRARY->modh->getModInfo(id).getName());
+		}
+		if(mine == ours.end())
+		{
+			guestOnly.push_back(modName(id));
+			continue;
+		}
+		if(other->second.version != mine->second.version)
+			otherVersion.push_back(modNotice("vcmi.dmb.modDiff.versions", {modName(id), mine->second.version.toString(), other->second.version.toString()}));
+		else if(other->second.number && mine->second.number && other->second.number != mine->second.number) // a side that does not know its number says nothing
+			otherFiles.push_back(modName(id));
+		if(!partsKnown)
+			continue;
+		const std::string atHost = partsOnlyIn(ours, theirs.mods, id);
+		const std::string atGuest = partsOnlyIn(theirs.mods, ours, id);
+		if(!atHost.empty())
+			otherParts.push_back(modNotice("vcmi.dmb.modDiff.partsHost", {modName(id), atHost}));
+		if(!atGuest.empty())
+			otherParts.push_back(modNotice("vcmi.dmb.modDiff.partsGuest", {modName(id), atGuest}));
 	}
-	logNetwork->info("The mods of connection %d were compared: %d with the same version and other files", static_cast<int>(player->connectionID), static_cast<int>(names.size()));
-	if(names.empty())
+
+	std::vector<std::string> lines;
+	const auto add = [&lines](const std::string & textID, const std::vector<std::string> & names, const std::string & between)
+	{
+		if(!names.empty())
+			lines.push_back(modNotice(textID, {boost::algorithm::join(names, between)})); // on lines of their own nine names did not fit the window
+	};
+	add("vcmi.dmb.modDiff.version", otherVersion, ", ");
+	add("vcmi.dmb.modDiff.hostOnly", hostOnly, ", ");
+	add("vcmi.dmb.modDiff.guestOnly", guestOnly, ", ");
+	add("vcmi.dmb.modDiff.parts", otherParts, "; ");
+	add("vcmi.dmb.modDiff.files", otherFiles, ", ");
+	logNetwork->info("The mods of connection %d were compared: %d of another version, %d on only at the host, %d only there, %d with other parts, %d with other files",
+		static_cast<int>(player->connectionID), static_cast<int>(otherVersion.size()), static_cast<int>(hostOnly.size()), static_cast<int>(guestOnly.size()),
+		static_cast<int>(otherParts.size()), static_cast<int>(otherFiles.size()));
+	if(lines.empty())
 		return;
+	const std::string differences = boost::algorithm::join(lines, "\n");
+	logNetwork->info("%s", differences);
 
-	MetaString toPlayer;
-	toPlayer.appendTextID("vcmi.dmb.modFiles.player");
-	toPlayer.replaceRawString(boost::algorithm::join(names, ", ")); // on lines of their own nine names did not fit the window
-	tellOne(player, toPlayer);
+	tellOne(player, MetaString::createFromRawString(modNotice("vcmi.dmb.modDiff.player", {differences})));
 
-	MetaString toHost;
-	toHost.appendTextID("vcmi.dmb.modFiles.host");
 	const auto person = std::find_if(playerNames.begin(), playerNames.end(), [&](const auto & each) { return each.second.connection == player->connectionID; });
-	toHost.replaceRawString(person == playerNames.end() ? std::string("?") : person->second.name);
-	toHost.replaceRawString(boost::algorithm::join(names, ", "));
+	const auto toHost = MetaString::createFromRawString(modNotice("vcmi.dmb.modDiff.host", {person == playerNames.end() ? std::string("?") : person->second.name, differences}));
 	if(getState() == EServerState::LOBBY)
 		announceTxt(toHost);
 	else
@@ -786,7 +858,6 @@ void CVCMIServer::rejoinConnected(const std::shared_ptr<GameConnection> & c, con
 	c->connectionID = currentClientId;
 	currentClientId = vstd::next(currentClientId, 1);
 	c->uuid = request.uuid;
-	modFilesCompared.insert(c->uuid); // S764M: heard it when they first came
 	// the secret stays with the client: it serves again if this connection drops
 	connectionSecrets[c->connectionID] = secret;
 

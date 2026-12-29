@@ -115,9 +115,10 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	std::optional<bool> joinPolicy;
 	std::optional<bool> rejoinPolicy;
 	void answerJoin(const std::shared_ptr<GameConnection> & host, const JoinRequestAnswer & answer);
-	/// S764M: a player has mods of the same version as the host's with other rule files: the player and the host are told which, once for each player and game
+	/// S764M: a player's mods are not the host's (another version, on at one side only, other parts switched on, other rule files): the player and the host are
+	/// told which and how, and they play on. Once for each program run of a player: one that was started again is compared again
 	void compareModFiles(const std::shared_ptr<GameConnection> & player, const ModFilesOfPlayer & theirs);
-	/// the players (GameConnection::uuid) whose mods were compared, or who came back to their seat and heard it before
+	/// the program runs (GameConnection::uuid) whose mods were compared
 	std::set<std::string> modFilesCompared;
 	/// S611: seats whose player dropped and that wait for the host's choice or for the player (the name the player had)
 	std::map<PlayerColor, std::string> droppedSeats;

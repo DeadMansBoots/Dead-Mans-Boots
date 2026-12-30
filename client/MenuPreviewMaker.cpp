@@ -14,9 +14,12 @@
 #include "GameEngine.h"
 #include "GameInstance.h"
 #include "gui/CIntObject.h"
+#include "gui/Shortcut.h"
 #include "gui/WindowHandler.h"
+#include "lobby/AISettingsWindow.h"
 #include "lobby/CLobbyScreen.h"
 #include "lobby/MapGenPreview.h"
+#include "lobby/SelectionTab.h"
 #include "mainmenu/CMainMenu.h"
 #include "render/Canvas.h"
 #include "render/CanvasImage.h"
@@ -25,6 +28,7 @@
 
 #include "../lib/CConfigHandler.h"
 #include "../lib/CRandomGenerator.h"
+#include "../lib/campaign/CampaignState.h"
 #include "../lib/DmbRelease.h"
 #include "../lib/MetalTint.h"
 #include "../lib/constants/StringConstants.h"
@@ -40,6 +44,16 @@ constexpr auto LONGEST_RUN = std::chrono::minutes(6); // the launcher waits a li
 constexpr auto LONGEST_STEP = std::chrono::seconds(40);
 constexpr auto LONGEST_SETTLING = std::chrono::seconds(8); // a screen that never stands still is taken as it is
 constexpr auto BETWEEN_LOOKS = std::chrono::milliseconds(70);
+
+/// the seat whose settings are shown: a computer's, which has every part of the window, and not a blue one, so that the seat's own colour is told from the menus' blue
+PlayerColor previewSeat()
+{
+	PlayerColor shown(0);
+	for(const auto & seat : GAME->server().si->playerInfos)
+		if(seat.second.isControlledByAI() && (shown == PlayerColor(0) || shown == PlayerColor(1)))
+			shown = seat.first;
+	return shown;
+}
 }
 
 MenuPreviewMaker::MenuPreviewMaker(const boost::filesystem::path & folder)
@@ -129,12 +143,31 @@ void MenuPreviewMaker::planPages()
 		add("generator" + std::to_string(i + 1), names[i].first, [this, i]() { lobby()->showPreviewPage(CLobbyScreen::EPreviewPage::RANDOM_MAP, i + 1); }, names[i].second ? std::function<bool()>(randomOf(true)) : std::function<bool()>());
 	add("random", "Random Map", [this]() { lobby()->showPreviewPage(CLobbyScreen::EPreviewPage::RANDOM_MAP, 0); }, randomOf(false));
 	add("advanced", "Advanced Options", [this]() { lobby()->showPreviewPage(CLobbyScreen::EPreviewPage::ADVANCED_OPTIONS, 0); }, {});
-	add("turns", "Turn Options", [this]() { lobby()->showPreviewPage(CLobbyScreen::EPreviewPage::TURN_OPTIONS, 0); }, {});
+	add("seat", "Seat Settings", []() { ENGINE->windows().createAndPushWindow<AISettingsWindow>(previewSeat()); }, {});
+	add("turns", "Turn Options", [this]()
+	{
+		ENGINE->windows().popWindows(1);
+		lobby()->showPreviewPage(CLobbyScreen::EPreviewPage::TURN_OPTIONS, 0);
+	}, {});
 	add("multiplayer", "Multiplayer", []()
 	{
 		ENGINE->windows().popWindows(1);
 		ENGINE->windows().createAndPushWindow<CMultiMode>(ESelectionScreen::newGame);
 	}, {});
+	add("hotseat", "Hot Seat", []()
+	{
+		ENGINE->windows().popWindows(1);
+		ENGINE->windows().createAndPushWindow<CMultiPlayers>(CMultiMode::getPlayersNames(), ESelectionScreen::newGame, true, ELoadMode::MULTI, EShortcut::MAIN_MENU_HOTSEAT);
+	}, {});
+	add("campaigns", "Campaign List", [this]()
+	{
+		ENGINE->windows().popWindows(1);
+		ENGINE->windows().createAndPushWindow<CLobbyScreen>(ESelectionScreen::campaignList);
+		lobby()->toggleMode(true); // reads the list; the chosen campaign goes to the server and comes back to the card
+	}, [this]()
+	{
+		return lobby() && (!lobby()->tabSel->getSelectedMapInfo() || (GAME->server().mi && GAME->server().mi->campaign));
+	});
 	if(menu == "blue") // a game's own windows have the player's colour, not the menu colour: only the metal changes here
 		add("in-game", "In A Game: A Player Drops", []()
 		{
@@ -142,6 +175,11 @@ void MenuPreviewMaker::planPages()
 			showSeatDroppedWindow(PlayerColor(0), "", false);
 		}, {});
 	pages.push_back({[]() { ENGINE->windows().popWindows(1); }, {}, ""});
+	// the next round's lobby cannot show a campaign: the scenario is the server's map again before it opens
+	pages.push_back({[this]() { GAME->server().setMapInfo(scenario); }, [this]()
+	{
+		return GAME->server().mi && GAME->server().mi->mapHeader && GAME->server().mi->fileURI == scenario->fileURI;
+	}, ""});
 	steps.insert(steps.begin(), pages.begin(), pages.end());
 }
 
@@ -152,13 +190,15 @@ std::vector<ColorRGBA> MenuPreviewMaker::frame(const std::string & id) const
 	const auto before = base.find(id);
 	const auto window = ENGINE->windows().topWindow<CIntObject>();
 	const bool windowOnly = before != base.end() && window && id != "in-game";
+	const auto lobbies = ENGINE->windows().findWindows<CLobbyScreen>();
+	const Rect own = !lobbies.empty() ? lobbies.back()->pos : window ? window->pos : Rect(); // Seat Settings lies on the lobby, whose colour changes with it
 	const Point size = ENGINE->screenDimensions();
 	const Canvas screen = ENGINE->screenHandler().getScreenCanvas();
 	std::vector<ColorRGBA> pixels;
 	pixels.reserve(static_cast<size_t>(size.x) * size.y);
 	for(int y = 0; y < size.y; ++y)
 		for(int x = 0; x < size.x; ++x)
-			pixels.push_back(windowOnly && !window->pos.isInside(Point(x, y)) ? before->second[pixels.size()] : screen.getPixel(Point(x, y)));
+			pixels.push_back(windowOnly && !own.isInside(Point(x, y)) ? before->second[pixels.size()] : screen.getPixel(Point(x, y)));
 	return pixels;
 }
 

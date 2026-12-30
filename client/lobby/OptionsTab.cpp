@@ -103,6 +103,17 @@ OptionsTab::OptionsTab()
 	, humanPlayers(0)
 {
 	acceptOptionPages("advancedOptions", "core.genrltxt.515");
+
+	// DMB (S376 C, K, November 19th: "change it from "handicap" to starting resources"): the two headings over the seats are the game's own text, "Handicap Type"
+	// and "Select starting options, handicap, and name ...". Set here and not in the layout file, because VCMI Extras brings its own copy of that file. English only:
+	// another language keeps the words of its own game files, which an English line would replace
+	if(CGeneralTextHandler::getPreferredLanguage() == "english")
+	{
+		const std::pair<const char *, const char *> headings[] = {{"labelSubTitle", "vcmi.dmb.lobby.seatsHeading"}, {"labelPlayerNameAndHandicap", "vcmi.dmb.lobby.seatsHeading.name"}};
+		for(const auto & heading : headings)
+			if(auto label = widget<CMultiLineLabel>(heading.first))
+				label->setText(LIBRARY->generaltexth->translate(heading.second));
+	}
 }
 
 void OptionsTab::closePickers(const char * why)
@@ -1367,8 +1378,8 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 	}
 
 	auto hasHandicap = [this](){ return s->handicap.startBonus.empty() && s->handicap.percentIncome == 100 && s->handicap.percentGrowth == 100; };
-	// S415 (K, November 21st: "Say "Starting" over "Resources" now."): the button names what its window sets, in both states; the window
-	// behind it is still stock's Handicap window, and its right-click text still lists a changed seat's handicap
+	// S415 (K, November 21st: "Say "Starting" over "Resources" now."): the button names what its window sets, in both states; its right-click text lists what a
+	// changed seat gets
 	std::string labelHandicapText = LIBRARY->generaltexth->translate("vcmi.dmb.lobby.startingResources");
 	// S374, S398: the two lines 2 pixels closer than the font's line height (the first one down, the second one up), so both fit inside the box
 	labelHandicap = std::make_shared<PitchedLabel>(Rect(55, 23, 46, 24), EFonts::FONT_TINY, Colors::WHITE, labelHandicapText,
@@ -1380,10 +1391,10 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 		ENGINE->windows().createAndPushWindow<HandicapWindow>();
 	}, [this, hasHandicap](){
 		if(hasHandicap())
-			CRClickPopup::createAndPush(MetaString::createFromTextID("core.help.124.help").toString());
+			CRClickPopup::createAndPush(LIBRARY->generaltexth->translate("vcmi.dmb.lobby.startingResources.help"));
 		else
 		{
-			auto str = MetaString::createFromTextID("vcmi.lobby.handicap");
+			auto str = MetaString::createFromTextID("vcmi.dmb.lobby.startingResources");
 			str.appendRawString(":\n");
 			for(auto & res : LIBRARY->resourceTypeHandler->getAllObjects())
 				if(s->handicap.startBonus[res] != 0)
@@ -1391,7 +1402,8 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 					str.appendRawString("\n");
 					str.appendName(res);
 					str.appendRawString(": ");
-					str.appendRawString(std::to_string(s->handicap.startBonus[res]));
+					// with its sign: it comes on top of the seat's normal amount, and under the title Starting Resources "Gold: 10000" read as all the seat starts with
+					str.appendRawString((s->handicap.startBonus[res] > 0 ? "+" : "") + std::to_string(s->handicap.startBonus[res]));
 				}
 			if(s->handicap.percentIncome != 100)
 			{

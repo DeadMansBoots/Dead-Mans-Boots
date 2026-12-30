@@ -21,6 +21,7 @@ set(test_SRCS
 
 		modding/MapGeneratorsTest.cpp
 		modding/DmbIssueReportLimitTest.cpp
+		modding/DmbChatHistoryTest.cpp
 		modding/DmbChatRoutingTest.cpp
 
  		battle/BattleHexTest.cpp

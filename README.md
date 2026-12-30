@@ -12,9 +12,9 @@ The installer is not signed yet, so Windows may say it protected your PC. Choose
 
 ## Known problems and in construction
 
-Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.14, a test build for playtesting.
+Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.15, a test build for playtesting.
 
-In beta 19.14:
+In beta 19.15:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -39,10 +39,11 @@ In beta 19.14:
 | Random water content: the water amount shows the range it is drawn from | Partly built | 50% |
 | A failed update says why above the "Try Again" button | Working | 90% |
 | Chat with All, Team and Spectators channels, each player's lines in their color | Partly built | 70% |
+| The chat saved with your game, back when the game is loaded, for the host and the guests | Partly built | 70% |
 | Watching a game without a seat (Pause, Step, Speed, Battles), the same for everybody who watches | Partly built | 70% |
 | Music in a watched game | Partly built | 40% |
 | Gameplay data recording to a folder on your PC | Partly built | 60% |
-| A Game Colors page in the launcher, with a preview of the menus | Partly built | 60% |
+| A Game Colors page in the launcher, with a preview of the menus, Seat Settings, the hot seat window and the campaign list among them | Partly built | 70% |
 | "Retry" for mods that could not be downloaded | Working | 80% |
 | Dark and gold look, the game's own lettering in the launcher, bigger map sizes | Partly built | 60% |
 | Letting people join a running game, and coming back after a dropped connection | Partly built | 70% |
@@ -60,9 +61,9 @@ In beta 19.14:
 | The underground made like a second overworld, a tick on the Underground page (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 | Special buildings from the original maps: Template, Random, Off or On, and how many (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 
-Known problems in beta 19.14: With OmniAI 0.2.4 closing the game during its turn can, rarely, take up to 20 seconds; with OmniAI 0.2.3 about one time in four takes 10 to 30 seconds or longer. Players with older and newer files of the same mods were tried together without a difference, but not in a long game: get the same files if the game tells you that yours differ. A seat's own hero name, hero portrait and town name are switched off for now. Not yet shown working: the turn time on the bars in a battle, in a hot-seat game and for someone watching. The picture of the map your settings will make needs OmniMapGen 0.3.34 or newer, and OmniMapGen 0.3.36 or newer to color each region by its terrain and to show the underground's cave floor with the solid rock left empty; older versions color regions by their kind and fill the underground. The picture shows what your settings make, not the exact map you get when you press Begin, and it leaves out portals, underground passages and neutral towns. The Random water content's range needs OmniMapGen 0.3.36 or newer to draw the amount from it. The column header above the seat rows still says "Handicap Type", and the "Handicap" button in the lobby opens the Starting Resources window. The newer map generator settings need OmniMapGen 0.3.37 or later; without it they are not there. Not yet shown working: scrolling the template panel. After going back to the older version of a mod you installed anyway, switch the mod on again in the mod list. Not yet shown in a game: chat lines from several players at once in their own colors (seen for one player so far); resizing the chat by dragging it; the brown leather behind a campaign's opening screen and behind a loading screen started by loading a save during a game.
+Known problems in beta 19.15: With OmniAI 0.2.4 closing the game during its turn can, rarely, take up to 20 seconds; with OmniAI 0.2.3 about one time in four takes 10 to 30 seconds or longer. Players with older and newer files of the same mods were tried together without a difference, but not in a long game: get the same files if the game tells you that yours differ. A seat's own hero name, hero portrait and town name are switched off for now. Not yet shown working: the turn time on the bars in a battle, in a hot-seat game and for someone watching. The picture of the map your settings will make needs OmniMapGen 0.3.34 or newer, and OmniMapGen 0.3.36 or newer to color each region by its terrain and to show the underground's cave floor with the solid rock left empty; older versions color regions by their kind and fill the underground. The picture shows what your settings make, not the exact map you get when you press Begin, and it leaves out portals, underground passages and neutral towns. The Random water content's range needs OmniMapGen 0.3.36 or newer to draw the amount from it. The newer map generator settings need OmniMapGen 0.3.37 or later; without it they are not there. Not yet shown working: scrolling the template panel. After going back to the older version of a mod you installed anyway, switch the mod on again in the mod list. Not yet shown in a game: chat lines from several players at once in their own colors (seen for one player so far); resizing the chat by dragging it; the brown leather behind a campaign's opening screen and behind a loading screen started by loading a save during a game.
 
-Next version, not in beta 19.14:
+Next version, not in beta 19.15:
 
 | Feature | Status | Built |
 | --- | --- | --- |

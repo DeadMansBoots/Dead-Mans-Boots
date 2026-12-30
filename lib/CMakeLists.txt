@@ -813,6 +813,7 @@ set(lib_MAIN_HEADERS
 	ConditionalWait.h
 	Color.h
 	DmbIssueReport.h
+	DmbChatHistory.h
 	DmbChatRouting.h
 	DmbHarvest.h
 	DmbIssueReportLimit.h

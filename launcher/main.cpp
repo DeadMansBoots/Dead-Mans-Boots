@@ -96,6 +96,9 @@ int MAIN_EXPORT main(int argc, char * argv[])
 #endif
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 	QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+	// DMB (S817): without this Qt 5 draws every picture at its 100 percent size and enlarges it at 150 and 200 percent; with it, the side
+	// bar's "@2x" pictures (and every other picture with more pixels than it needs) are drawn at the screen's own size
+	QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 #endif
 	QApplication vcmilauncher(argc, argv);
 

@@ -23,6 +23,7 @@
 #include "../lib/networkPacks/PacksForLobby.h"
 #include "../lib/mapObjects/army/CArmedInstance.h"
 #include "../lib/CConfigHandler.h"
+#include "../lib/DmbChatHistory.h"
 #include "../lib/GameLibrary.h"
 #include "../lib/VCMIDirs.h"
 #include "../lib/texts/CGeneralTextHandler.h"
@@ -38,6 +39,7 @@ void GameChatHandler::resetMatchState()
 	chatHistory.clear();
 	unreadLines = 0;
 	consoleWindowOpen = false;
+	savedLinesTaken = false;
 	aiTakenSeats.clear();
 }
 
@@ -85,6 +87,9 @@ boost::filesystem::path chatSidecarPath(const std::string & saveName)
 
 void GameChatHandler::writeSidecar(const std::string & saveName) const
 {
+	// DMB (S014): the save is on the host's PC; a guest's file would go beside a save of another game
+	if(!GAME->server().isHost())
+		return;
 	try
 	{
 		const auto path = chatSidecarPath(saveName);
@@ -100,33 +105,46 @@ void GameChatHandler::writeSidecar(const std::string & saveName) const
 	}
 }
 
-bool GameChatHandler::readSidecar()
+JsonNode GameChatHandler::readSidecar() const
 {
-	if(!chatHistory.empty() || !GAME || !GAME->server().si)
-		return false;
+	// DMB (S014): the host's PC has the save that is loaded; a guest's file of that name belongs to another game
+	if(!GAME || !GAME->server().si || !GAME->server().isHost())
+		return {};
 	try
 	{
 		const auto path = chatSidecarPath(GAME->server().si->mapname);
 		logGlobal->info("Chat file looked for: %s", path.string());
 		if(!boost::filesystem::exists(path))
-			return false;
+			return {};
 		std::ifstream file(path.string(), std::ios::binary);
 		const std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-		const JsonNode node(reinterpret_cast<const std::byte *>(data.data()), data.size(), path.string());
-		fromJson(node);
-		return !chatHistory.empty();
+		return JsonNode(reinterpret_cast<const std::byte *>(data.data()), data.size(), path.string());
 	}
 	catch(const std::exception & e)
 	{
 		logGlobal->warn("Chat file not read: %s", e.what());
-		return false;
+		return {};
 	}
+}
+
+void GameChatHandler::takeSavedLines(const JsonNode & own, const std::vector<const JsonNode *> & parts)
+{
+	if(savedLinesTaken)
+		return;
+	// the file has the lines of every channel; the lines after it come from the players' parts, because a guest can have made the save (each player's game writes the autosave)
+	const JsonNode file = readSidecar();
+	const bool hasFile = file.isVector() && !file.Vector().empty();
+	const bool useFile = hasFile && !DmbChatHistory::isOfAnotherGame(file, parts);
+	if(hasFile && !useFile)
+		logGlobal->info("Chat file not used: it is of another game");
+	fromJson(DmbChatHistory::withNewerLines(useFile ? file : own, parts));
 }
 
 void GameChatHandler::fromJson(const JsonNode & node)
 {
-	if(!chatHistory.empty() || !node.isVector())
+	if(savedLinesTaken || !node.isVector() || node.Vector().empty())
 		return;
+	std::vector<GameChatMessage> saved;
 	for(const auto & line : node.Vector())
 	{
 		GameChatMessage message;
@@ -136,9 +154,17 @@ void GameChatHandler::fromJson(const JsonNode & node)
 		message.channel = static_cast<EChatChannel>(line["c"].Integer());
 		if(line["p"].isNumber())
 			message.sender = PlayerColor(static_cast<int>(line["p"].Integer()));
-		chatHistory.push_back(std::move(message));
+		saved.push_back(std::move(message));
 	}
-	logGlobal->info("Chat restored from the save: %d line(s), the last one \"%s\"", chatHistory.size(), chatHistory.empty() ? std::string() : chatHistory.back().messageText);
+	savedLinesTaken = true;
+	// DMB (S014): the saved lines stand before those of this session's lobby. They were taken only into an empty history, and a lobby for several players is never without
+	// a line, so they never came back there. Not when they are still here: after a quick load, or for a player who comes back to a running game without having left the match. A player's line can
+	// come from another player's part and have that PC's time
+	const auto & last = saved.back();
+	if(vstd::contains_if(chatHistory, [&last](const GameChatMessage & line) { return line.sender == last.sender && line.messageText == last.messageText && (last.sender.isValidPlayer() || line.dateFormatted == last.dateFormatted); }))
+		return;
+	logGlobal->info("Chat restored from the save: %d line(s), the last one \"%s\"", saved.size(), last.messageText);
+	chatHistory.insert(chatHistory.begin(), std::make_move_iterator(saved.begin()), std::make_move_iterator(saved.end()));
 }
 
 void GameChatHandler::sendMessageGameplay(const std::string & messageText, EChatChannel channel)

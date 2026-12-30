@@ -2496,7 +2496,7 @@ static bool appendHandicap(MetaString & str, const Handicap & handicap, const Fa
 			str.appendRawString(" ");
 			str.appendName(res);
 			str.appendRawString(":");
-			str.appendRawString(std::to_string(handicap.startBonus[res]));
+			str.appendRawString((handicap.startBonus[res] > 0 ? "+" : "") + std::to_string(handicap.startBonus[res])); // S376 C: on top of the normal amount
 			any = true;
 		}
 	if(handicap.percentIncome != 100)
@@ -2627,6 +2627,7 @@ void CVCMIServer::setPlayerHandicap(PlayerColor color, Handicap handicap)
 		return;
 
 	MetaString str;
+	// S376 C: the line's English is "Starting resources and bonuses for" now (english.json); the old key, because a guest on beta 19.14 has no other
 	str.appendTextID("vcmi.lobby.handicap");
 	str.appendRawString(" ");
 	str.appendName(color);

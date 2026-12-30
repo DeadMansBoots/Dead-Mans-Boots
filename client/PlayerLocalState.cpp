@@ -10,13 +10,16 @@
 #include "StdInc.h"
 #include "PlayerLocalState.h"
 
+#include "../lib/CPlayerState.h"
 #include "../lib/callback/CCallback.h"
+#include "../lib/gameState/CGameState.h"
 #include "../lib/json/JsonNode.h"
 #include "../lib/mapObjects/CGHeroInstance.h"
 #include "../lib/mapObjects/CGTownInstance.h"
 #include "../lib/pathfinder/CGPathNode.h"
 #include "CPlayerInterface.h"
 #include "GameInstance.h"
+#include "Client.h"
 #include "CServerHandler.h"
 #include "GameChatHandler.h"
 #include "PlayRecorder.h"
@@ -368,9 +371,15 @@ void PlayerLocalState::serialize(JsonNode & dest) const
 
 void PlayerLocalState::deserialize(const JsonNode & source)
 {
-	// the player's own file (every channel) when this PC has one, else the Everyone and System lines the save carries
-	if(!GAME->server().getGameChat().readSidecar() && source["chat"].isVector())
-		GAME->server().getGameChat().fromJson(source["chat"]);
+	// DMB (S014): the chat, from the host's file or this player's part of the save, with what the other players' parts have after it
+	std::vector<const JsonNode *> chatParts;
+	for(const auto & player : GAME->server().client->gameState().players)
+	{
+		const JsonNode & part = std::as_const(*player.second.playerLocalSettings)["chat"];
+		if(part.isVector())
+			chatParts.push_back(&part);
+	}
+	GAME->server().getGameChat().takeSavedLines(source["chat"], chatParts);
 
 	// this method must be called after player state has been initialized
 	assert(currentSelection != nullptr);

@@ -62,7 +62,8 @@ QString MenuPreviewSet::madeFor()
 	const QByteArray mods = QByteArray::fromStdString(preset.toCompactString());
 	const QString menu = QString::fromStdString(settings["general"]["mainMenuBackground"].String());
 	const QString language = QString::fromStdString(settings["general"]["language"].String());
-	return QString("%1 | %2 | %3 | %4").arg(DMB_RELEASE_TEXT, language, menu, QString::fromLatin1(QCryptographicHash::hash(mods, QCryptographicHash::Sha256).toHex().left(16)));
+	const QString seats = settings["lobby"]["seatColourWindows"].Bool() ? "seats" : "menus"; // whose colour the Seat Settings page has
+	return QString("%1 | %2 | %3 | %4 | %5").arg(DMB_RELEASE_TEXT, language, menu, seats, QString::fromLatin1(QCryptographicHash::hash(mods, QCryptographicHash::Sha256).toHex().left(16)));
 }
 
 bool MenuPreviewSet::load()

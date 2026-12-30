@@ -59,6 +59,19 @@ void MainWindow::load()
 	Helper::loadSettings();
 }
 
+namespace
+{
+/// DMB (S827, K, December 27th: "C ... full pixels"): the side bar's pixel pictures, one file for each screen scale, so that Qt never
+/// resizes and smooths one
+QIcon pixelIcon(const QString & name)
+{
+	QIcon icon(":/icons/" + name + ".png"); // 100 percent, and with its "@2x" 200 percent
+	for(const char * percent : {"125", "150", "175"})
+		icon.addFile(":/icons/" + name + "-" + percent + ".png");
+	return icon;
+}
+}
+
 void MainWindow::computeSidePanelSizes()
 {
 	QVector<QToolButton*> widgets = {
@@ -103,11 +116,11 @@ MainWindow::MainWindow(QWidget * parent)
 	setAcceptDrops(true);
 
 	setWindowIcon(QIcon{":/icons/menu-game.png"});
-	ui->modslistButton->setIcon(QIcon{":/icons/menu-mods.png"});
+	ui->modslistButton->setIcon(pixelIcon("menu-mods"));
 	// K, October 4th: "the quill in help makes no sense, but the crystal ball with the scroll and book makes more sense for help
 	// (checking multiple things)": the two icons swapped
-	ui->settingsButton->setIcon(QIcon{":/icons/about-project.png"});
-	ui->aboutButton->setIcon(QIcon{":/icons/menu-settings.png"});
+	ui->settingsButton->setIcon(pixelIcon("about-project"));
+	ui->aboutButton->setIcon(pixelIcon("menu-settings"));
 	ui->startGameButton->setIcon(QIcon{":/icons/menu-game.png"});
 	// DMB: real game art in place of the stock icons above, where there is a game to read one from
 	// (Gemini's launcher feedback via K, September 28th: the stock icons clash with the fantasy

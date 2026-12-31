@@ -27,6 +27,7 @@
 #include "modstatecontroller.h"
 #include "cdownloadmanager_moc.h"
 #include "chroniclesextractor.h"
+#include "dmbhandover.h"
 #include "dmbpackage.h"
 #include "../settingsView/csettingsview_moc.h"
 #include "../../vcmiqt/launcherdirs.h"
@@ -227,7 +228,7 @@ CModListView::CModListView(QWidget * parent)
 	ui->updateButton->setIcon(QIcon{":/icons/mod-update.png"});
 	ui->installButton->setIcon(QIcon{":/icons/mod-download.png"});
 
-	// K, September 29th: "On the mod settings pages, the disable and uninstall button need to be the same
+	// September 29th: "On the mod settings pages, the disable and uninstall button need to be the same
 	// standard vertical size". A button that carves its word (DMB's look) is shorter than one that shows its
 	// plain word beside its icon (Uninstall's does not fit carved), so each stood as high as its own content.
 	// All five stand as high as the tallest, taken now, before any look has carved a word.
@@ -245,7 +246,7 @@ CModListView::CModListView(QWidget * parent)
 	setupFilterModel();
 	setupModsView();
 
-	// DMB: tabs over the same list (K, September 26th and 27th): every mod on one page, VCMI's, or
+	// DMB: tabs over the same list (September 26th and 27th): every mod on one page, VCMI's, or
 	// DMB's (its catalog's own and any mod made for DMB); the list's origin column tells them apart
 	auto * origins = new QTabBar(this);
 	origins->addTab(tr("All Mods"));
@@ -1148,7 +1149,7 @@ void CModListView::downloadFinished(QStringList savedFiles, QStringList failedFi
 	}
 	else if(!failedFiles.empty())
 	{
-		// DMB (S722, K, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"; stock VCMI asks whether to install the
+		// DMB (S722, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"; stock VCMI asks whether to install the
 		// ones that worked, with No as the default, and never tries the others again). The errors come in the order the downloads ended, not the files'
 		QStringList reasons = errors;
 		reasons.removeDuplicates();
@@ -1370,6 +1371,35 @@ QMessageBox::StandardButton plainBox(QWidget * parent, QMessageBox::Icon icon, c
 	return static_cast<QMessageBox::StandardButton>(box.exec());
 }
 
+/// a .dmb with no header of ours, or a wrong one (December 31st, S971): what is wrong, and the offer to open it in another program that is registered
+/// for .dmb, by its name where Windows knows one, else in Windows' own "Open with". Never without the player's click, and not again for a file that came back
+void offerOtherProgram(QWidget * parent, const QString & path, const QString & reason)
+{
+	const QString title = QObject::tr("This file cannot be installed");
+	const QString name = QFileInfo(path).fileName();
+	if(DmbHandover::cameBack(path))
+	{
+		plainBox(parent, QMessageBox::Warning, title, name + "\n\n" + reason + "\n\n"
+			+ QObject::tr("The program you chose for it was Dead Man's Boots again, so the file came back here. Nothing was installed."));
+		return;
+	}
+	const DmbHandover::Program program = DmbHandover::otherProgram();
+	QMessageBox box(QMessageBox::Question, title, name + "\n\n" + reason + "\n\n"
+		+ (program.known() ? QObject::tr("%1 opens .dmb files too. Open it there?").arg(program.name) : QObject::tr("Other programs use .dmb files too. Open it in another program?")),
+		QMessageBox::Cancel, parent);
+	box.setTextFormat(Qt::PlainText);
+	const QAbstractButton * open = box.addButton(QObject::tr("Open"), QMessageBox::AcceptRole); // one word: the launcher's buttons break two into two lines
+	box.setDefaultButton(QMessageBox::Cancel);
+	box.exec();
+	if(box.clickedButton() != open)
+		return;
+	logGlobal->info("DMB package: %s has no header of ours and goes to another program", name.toStdString());
+	if(!program.known())
+		DmbHandover::openWith(parent, path); // closed without a choice is the player's Cancel
+	else if(!DmbHandover::open(program, path))
+		plainBox(parent, QMessageBox::Warning, title, QObject::tr("%1 could not be started.").arg(program.name));
+}
+
 bool gameRunning()
 {
 #ifdef VCMI_WINDOWS
@@ -1425,54 +1455,140 @@ void CModListView::exportDmbPackage(const QString & modName)
 void CModListView::installDmbPackage(const QString & path)
 {
 	const QString version = QString(DMB_VERSION_STRING);
-	const int swept = DmbPackage::sweep(CLauncherDirs::modsPath());
+	const QString modsDir = CLauncherDirs::modsPath();
+	const QString mapsDir = CLauncherDirs::mapsPath();
+	const int swept = DmbPackage::sweep(modsDir, mapsDir);
 	if(swept > 0)
-		logGlobal->info("DMB package: %d folders an earlier install left were removed", swept);
-	const DmbPackage::Inspection inspection = DmbPackage::inspect(path, version);
+		logGlobal->info("DMB package: %d leftovers of an earlier install were dealt with", swept);
+	const DmbPackage::Inspection inspection = DmbPackage::inspect(path, version, modsDir);
+	if(!inspection.ok && inspection.header != DmbPackage::Header::GOOD)
+	{
+		offerOtherProgram(this, path, inspection.reason);
+		return;
+	}
 	if(!inspection.ok)
 	{
 		plainBox(this, QMessageBox::Warning, tr("This package cannot be installed"), inspection.reason);
 		return;
 	}
 	const auto & manifest = inspection.manifest;
-	QString installedNote;
-	if(modStateModel->isModExists(manifest.id) && modStateModel->getMod(manifest.id).isInstalled())
+	const QStringList maps = manifest.maps();
+	auto installedVersion = [this](const QString & id)
 	{
-		const QString installed = modStateModel->getMod(manifest.id).getVersion();
-		installedNote = "\n" + tr("Installed now: version %1. It will be replaced.").arg(installed);
-		if(CModVersion::fromString(manifest.version.toStdString()) < CModVersion::fromString(installed.toStdString()))
-			installedNote += " " + tr("This package is an older version.");
+		return modStateModel->isModExists(id) && modStateModel->getMod(id).isInstalled() ? modStateModel->getMod(id).getVersion() : QString();
+	};
+	auto older = [](const QString & package, const QString & installed)
+	{
+		return CModVersion::fromString(package.toStdString()) < CModVersion::fromString(installed.toStdString());
+	};
+	// a long list is cut off: the box has to fit a small screen
+	auto listOf = [](QStringList lines)
+	{
+		constexpr int SHOWN = 8;
+		if(lines.size() > SHOWN + 1)
+		{
+			const int more = lines.size() - SHOWN;
+			lines = lines.mid(0, SHOWN);
+			lines.push_back(tr("and %1 more").arg(more));
+		}
+		return "    " + lines.join("\n    ");
+	};
+
+	QStringList text;
+	if(manifest.format == 1)
+	{
+		const auto & mod = manifest.mods.front();
+		text << tr("%1, version %2 (mod id %3)").arg(mod.name, mod.version, mod.id);
+		const QString installed = installedVersion(mod.id);
+		if(!installed.isEmpty())
+			text << tr("Installed now: version %1. It will be replaced.").arg(installed) + (older(mod.version, installed) ? " " + tr("This package is an older version.") : QString());
 	}
-	const QString text = tr("%1, version %2 (mod id %3)").arg(manifest.name, manifest.version, manifest.id) + "\n"
-		+ tr("%1 files, %2 MB").arg(manifest.files.size()).arg(QString::number(inspection.totalSize / 1048576.0, 'f', 1)) + "\n"
-		+ (manifest.signature ? tr("Signature: not verified") : tr("Not signed")) + installedNote + "\n\n" + tr("Install it?");
-	if(plainBox(this, QMessageBox::Question, tr("Install a Dead Man's Boots package"), text, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+	else
+	{
+		text << manifest.name;
+		QStringList mods;
+		for(const auto & mod : manifest.mods)
+		{
+			const QString installed = installedVersion(mod.id);
+			QString line = tr("%1, version %2").arg(mod.name, mod.version);
+			if(!installed.isEmpty())
+				line += " " + (older(mod.version, installed) ? tr("(replaces the newer version %1)").arg(installed) : tr("(replaces version %1)").arg(installed));
+			mods << line;
+		}
+		if(!mods.isEmpty())
+			text << tr("Mods (%1):").arg(mods.size()) << listOf(mods);
+		if(!maps.isEmpty())
+			text << tr("Maps (%1):").arg(maps.size()) << listOf(maps);
+	}
+	text << tr("%1 files, %2 MB").arg(manifest.files.size()).arg(QString::number(inspection.totalSize / 1048576.0, 'f', 1));
+	text << (manifest.signature ? tr("Signature: not verified") : tr("Not signed"));
+	if(!inspection.warnings.isEmpty())
+		text << QString() << tr("Unusual:") << listOf(inspection.warnings);
+	text << QString() << (inspection.warnings.isEmpty() ? tr("Install it?") : tr("Install it anyway?"));
+	if(plainBox(this, QMessageBox::Question, tr("Install a Dead Man's Boots package"), text.join("\n"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
 		return;
 	if(gameRunning())
 	{
 		plainBox(this, QMessageBox::Warning, tr("This package cannot be installed"), tr("Close Dead Man's Boots first: the game reads its mods while it runs."));
 		return;
 	}
-	const bool wasInstalled = modStateModel->isModExists(manifest.id) && modStateModel->getMod(manifest.id).isInstalled();
+
+	// a map that is there with other contents is the player's own until they say otherwise
+	const DmbPackage::MapState mapState = DmbPackage::compareMaps(manifest, mapsDir);
+	bool replaceMaps = false;
+	if(!mapState.different.isEmpty())
+	{
+		QMessageBox box(QMessageBox::Question, tr("Maps already there"),
+			tr("These maps are already there, with other contents than the package's:") + "\n" + listOf(mapState.different), QMessageBox::Cancel, this);
+		box.setTextFormat(Qt::PlainText);
+		const QAbstractButton * replace = box.addButton(tr("Replace Them"), QMessageBox::AcceptRole);
+		QPushButton * keep = box.addButton(tr("Keep Mine"), QMessageBox::AcceptRole);
+		box.setDefaultButton(keep);
+		box.exec();
+		if(box.clickedButton() != replace && box.clickedButton() != keep)
+			return;
+		replaceMaps = box.clickedButton() == replace;
+	}
+
+	QStringList newMods;
+	for(const auto & mod : manifest.mods)
+		if(installedVersion(mod.id).isEmpty())
+			newMods << mod.id;
 	QString reason;
-	if(!DmbPackage::install(path, CLauncherDirs::modsPath(), version, reason))
+	if(!DmbPackage::install(path, modsDir, mapsDir, version, replaceMaps, reason))
 	{
 		plainBox(this, QMessageBox::Warning, tr("The package was not installed"), reason);
 		return;
 	}
-	reload(manifest.id);
-	if(!wasInstalled && modStateModel->isModExists(manifest.id))
+	reload(manifest.mods.isEmpty() ? QString() : manifest.mods.front().id);
+	newMods.erase(std::remove_if(newMods.begin(), newMods.end(), [this](const QString & id) { return !modStateModel->isModExists(id); }), newMods.end());
+	if(!newMods.isEmpty())
 	{
 		try
 		{
-			manager->enableMods({manifest.id});
+			manager->enableMods(newMods);
 		}
 		catch(const std::exception & e)
 		{
 			plainBox(this, QMessageBox::Warning, tr("Failed to enable mod"), QString::fromUtf8(e.what()));
 		}
+		// the list is told, so the buttons under it follow (they stayed at "Enable" for a mod just enabled)
+		for(const auto & id : newMods)
+			modModel->modChanged(id);
+		checkManagerErrors();
 	}
-	plainBox(this, QMessageBox::Information, tr("Installed"), tr("%1 %2 is installed.").arg(manifest.name, manifest.version));
+
+	QStringList done;
+	if(manifest.format == 1)
+		done << tr("%1 %2 is installed.").arg(manifest.mods.front().name, manifest.mods.front().version);
+	else
+	{
+		const int kept = replaceMaps ? 0 : mapState.different.size();
+		done << tr("Installed. Mods: %1. Maps: %2.").arg(manifest.mods.size()).arg(maps.size() - kept);
+		if(kept > 0)
+			done << tr("Maps of yours that were kept: %1.").arg(kept);
+	}
+	plainBox(this, QMessageBox::Information, tr("Installed"), done.join("\n"));
 }
 
 bool CModListView::askOverwriteDialog(const QString & windowTitle, const QString & message, int conflictCount, bool & applyToAll, bool & overwriteAll)
@@ -1950,7 +2066,7 @@ void CModListView::installMods(QStringList archives, bool removeGithubSuffix)
 {
 	// DMB (S084, Tides of War 1.0.50, November 7th): the mod.json inside each downloaded archive is read first. An archive whose mod needs a newer game engine than this DMB
 	// has is not installed unless the player says so, and the installed copy of that mod is never uninstalled, so a working mod is never replaced by one that cannot run.
-	// Rule 38 (K, October 18th: "We should never lock the user out and throw away the keys"): each refusal asks, "Keep My Version" (the default) or "Install Anyway";
+	// Rule 38 (October 18th: "We should never lock the user out and throw away the keys"): each refusal asks, "Keep My Version" (the default) or "Install Anyway";
 	// installed anyway, the mod goes through the normal update path and is left switched off, as stock VCMI leaves an incompatible mod
 	QStringList stayOff;
 	for(int i = archives.size() - 1; i >= 0; --i)
@@ -2372,7 +2488,7 @@ void CModListView::doUninstallMod(const QString & modName, bool silent)
 	if(wasEnabled)
 		manager->disableMod(modName);
 	// DMB: a refused uninstall leaves the mod as it was. It used to leave it disabled, which looks like a
-	// half-done uninstall (K, rc.1: the mod "should have already been gone")
+	// half-done uninstall (rc.1: the mod "should have already been gone")
 	if(!manager->uninstallMod(modName) && wasEnabled)
 		manager->enableMods({modName});
 	reload(modName);

@@ -46,7 +46,7 @@ public:
 	ResourceSet dailyIncome() const override;
 	std::vector<CreatureID> providedCreatures() const override;
 	AnimationPath getKingdomOverviewImage() const override;
-	/// DMB (S632, K, November 29th: "craeture generation structures should also offer the upgrade versions ... let's just make all versions have both
+	/// DMB (S632, November 29th: "craeture generation structures should also offer the upgrade versions ... let's just make all versions have both
 	/// by default. with the setting off, the game behaves as it does in vanilla"): each level also offers the upgrades of its creatures and the
 	/// creatures they upgrade from, from the level's one pool. Called once at the start of a game when the Extra Option is on
 	void addAllVersions();

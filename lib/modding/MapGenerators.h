@@ -20,7 +20,7 @@ class JsonNode;
 struct StartInfo;
 
 /// DMB: a map generator is a mod that carries a program making random maps, and the layout of the
-/// lobby tab that drives it (K, September 26th: MapGen is an addon, installed like any other mod).
+/// lobby tab that drives it (September 26th: MapGen is an addon, installed like any other mod).
 /// Its mod.json declares it:
 ///     "mapGenerator" : { "name" : "MapGen", "command" : "generator/generate.cmd", "tab" : "config/widgets/mapGen/mapGenTab.json" }
 /// Everything that runs lives in the mod's "generator" folder, the command included; DMB's mod
@@ -81,7 +81,7 @@ namespace MapGenerators
 	/// Runs a generator's command with these arguments and waits for it. Both its output streams go to `logPath`, and it opens no
 	/// console window over the game. Returns its exit code; throws std::runtime_error when it cannot start, and Cancelled when
 	/// cancel() ended it.
-	/// S699, S701, S702 (K: "WHY IS THERE A 10 MINUTE GLOBAL GATE ON MAPGEN", "WE NEED TO REMOVE THAT"): a map for a game or
+	/// S699, S701, S702 ("WHY IS THERE A 10 MINUTE GLOBAL GATE ON MAPGEN", "WE NEED TO REMOVE THAT"): a map for a game or
 	/// from the lobby's tab has no time limit, a big map takes as long as it takes; the player ends it with cancel() (the loading
 	/// screen's "Cancel" button, the server shutting down). `timeout` is for a caller that has its own reason for a limit
 	/// (the lobby's preview and its band probe, which run unseen); the game's own runs pass nothing.
@@ -106,7 +106,7 @@ namespace MapGenerators
 	DLL_LINKAGE std::vector<std::string> gameArguments(const MapGeneratorInfo & generator, const CMapGenOptions & options, const StartInfo & start, int seed,
 		boost::filesystem::path & outPath);
 
-	/// S385, S358 (K: "the sliders always dominate and rule. The exception is \"random\" or \"Template\" those defer"): an older lobby
+	/// S385, S358 ("the sliders always dominate and rule. The exception is \"random\" or \"Template\" those defer"): an older lobby
 	/// stored a number for every slider of the generator's tab, touched or not, and the generator takes a stored number as the player's order. `store` is
 	/// the tab's stored settings ("params", "settingsVersion"), `list` the module's old-defaults.json: {"settingsVersion": 2, "params": {"zoneCells":
 	/// [400, 250], ...}}, every number that was once a slider's plain default. A store without that version loses each number that equals an old default of
@@ -114,7 +114,7 @@ namespace MapGenerators
 	/// Returns the count of numbers erased; nothing when the store has the version already or `list` names none (the store is then untouched).
 	DLL_LINKAGE std::optional<int> forgetOldDefaults(JsonNode & store, const JsonNode & list);
 
-	/// S387, S385 (K: "make sure all of the sliders (these included) default when reset to the templates neutral value and a \"template\" state"): a module whose tab
+	/// S387, S385 ("make sure all of the sliders (these included) default when reset to the templates neutral value and a \"template\" state"): a module whose tab
 	/// rests on water content Template (its layout's "defaults": params/waterContent 3) has the word stored and sent also when nobody touched the setting: a
 	/// generator that is sent nothing makes a dry map, as the "None" of an older lobby says. Works once on a `store` (mark "waterTemplate"), before
 	/// forgetOldDefaults takes the numbers it looks at.
@@ -131,7 +131,7 @@ namespace MapGenerators
 
 	/// A stage of the generator's work. A generator announces each stage it enters with a line
 	///     [phase] <n>/<total> <id>
-	/// in its output (OmniMapGen writes 23; K, September 27th: the load screen should say what the
+	/// in its output (OmniMapGen writes 23; September 27th: the load screen should say what the
 	/// generator is doing while the bar waits). The text is the generator mod's translation of
 	/// vcmi.mapGen.phase.<id>, empty when the mod has none.
 	struct DLL_LINKAGE Phase

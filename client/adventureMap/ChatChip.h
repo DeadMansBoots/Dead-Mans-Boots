@@ -11,7 +11,7 @@ class CLabel;
 class TransparentFilledRectangle;
 class ChatConsoleWindow;
 
-/// DMB (K, chat console, phase 1): the chip at the bottom left of the adventure map. It reads "Chat", with the number of lines that came in since the console window was last open; a click
+/// DMB (chat console, phase 1): the chip at the bottom left of the adventure map. It reads "Chat", with the number of lines that came in since the console window was last open; a click
 /// opens the console window (ChatConsoleWindow). Its pos is everything it draws; the map view paints the tiles under it fresh every frame (AdventureMapInterface::show asks it to).
 class ChatChip : public CIntObject
 {

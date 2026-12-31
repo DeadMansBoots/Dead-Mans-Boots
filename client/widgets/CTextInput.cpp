@@ -213,7 +213,16 @@ void CTextInput::setFilterCustom(TextFilterCallback filter, bool numbersOnly)
 
 std::string CTextInput::getVisibleText() const
 {
-	return hasFocus() ? currentText + composedText + "_" : currentText;
+	if(!hasFocus())
+		return currentText; // letters still being composed show only while the box is typed in, as before
+	const std::string typed = currentText + composedText;
+	return markWhenEmpty || !typed.empty() ? typed + "_" : typed;
+}
+
+void CTextInput::hideCursorWhenEmpty()
+{
+	markWhenEmpty = false;
+	updateLabel();
 }
 
 void CTextInput::showPopupWindow(const Point & cursorPosition)

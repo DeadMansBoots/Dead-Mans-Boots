@@ -16,7 +16,7 @@
 class CMapGenOptions;
 struct StartInfo;
 
-/// DMB (K, November 4th, line S035: "it would also be nice to use this system to generate a preview of what the map the user's currently
+/// DMB (November 4th, line S035: "it would also be nice to use this system to generate a preview of what the map the user's currently
 /// selected settings will generate (approximately)"): the lobby's map card shows a picture of the map a generator mod would make from the
 /// lobby's current settings, drawn in the look of the template previews (zones by kind, dark borders between them, the starts as castles
 /// in the player's colour, no numbers).
@@ -33,7 +33,7 @@ namespace MapGenPreview
 	bool applies(const CMapGenOptions & options);
 	/// asks for the picture of these settings for the lobby card; nothing when they are the ones asked for last
 	void request(const CMapGenOptions & options, const StartInfo & start);
-	/// DMB (S246, K November 15th: the template and water layout menus' pictures "should look how the template maps look, but be focused on various
+	/// DMB (S246, November 15th: the template and water layout menus' pictures "should look how the template maps look, but be focused on various
 	/// templates with whatever the currently selected water layout is"): asks for the picture of these settings with some of the generator's arguments
 	/// replaced ("--template" NAME, "--bio.waterShape" N, ...; added when absent). Every distinct set of arguments is run once, the newest asked first;
 	/// the key names its layout for a MapGenPreviewBox. Empty when no picture applies.
@@ -60,7 +60,7 @@ class MapGenPreviewBox : public CIntObject
 
 	void redrawPanels();
 public:
-	/// S272 (K, November 16th: "the player should be able to click the preview and see the fullscreen, as well as the underground (with a left or
+	/// S272 (November 16th: "the player should be able to click the preview and see the fullscreen, as well as the underground (with a left or
 	/// right arrow, like the fullscreen template preview)"): a click on the box calls this with the level clicked (0 the surface)
 	void setOnClick(std::function<void(int)> callback);
 	void clickPressed(const Point & cursorPosition) override;

@@ -12,9 +12,9 @@ The installer is not signed yet, so Windows may say it protected your PC. Choose
 
 ## Known problems and in construction
 
-Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.16, a test build for playtesting.
+Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.17, a test build for playtesting.
 
-In beta 19.16:
+In beta 19.17:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -32,8 +32,8 @@ In beta 19.16:
 | Loading text clear of the bar's gold ornament | Working | 90% |
 | Mod catalog and mod list in the launcher, with the check for mods that need a newer game version | Working | 80% |
 | "Install Anyway" for a mod version that needs a newer game version (installed and left switched off) | Partly built | 60% |
-| Random maps made by OmniMapGen when you press Begin, with no time limit and a Cancel button | Working | 80% |
-| The map template panel: one scrolling page, full-width pictures of the map the generator makes for each template, full-screen view | Partly built | 60% |
+| Random maps made by OmniMapGen when you press Begin, with no time limit, and a Cancel button at the lower left of the loading screen | Working | 80% |
+| The map template window: a list with a picture and a line for each template, the original scenarios under Classic Scenarios (OmniMapGen 0.3.45 or newer), in your interface color | Partly built | 70% |
 | The Water layout choice: the list of layouts beside the chosen one's picture and description | Working | 80% |
 | The Scenario Description shows the chosen template's own description | Working | 90% |
 | Random water content: the water amount shows the range it is drawn from | Partly built | 50% |
@@ -61,9 +61,9 @@ In beta 19.16:
 | The underground made like a second overworld, a tick on the Underground page (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 | Special buildings from the original maps: Template, Random, Off or On, and how many (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 
-Known problems in beta 19.16: This version moves to a new game engine and a new way of drawing, and it has had little play. Menus, buttons or the mouse pointer may look different from 19.15: report what looks wrong. Not yet shown working in this version: "Retry", typing in the game's windows, casting a spell in a battle, and coming back in the middle of a battle.
+Known problems in beta 19.17: This version runs on a new game engine and a new way of drawing, and it has had little play. Menus, buttons or the mouse pointer may look different from 19.15: report what looks wrong. Players on 19.16 have to download this installer from the page once, because the 19.16 launcher cannot check for updates, cannot "Update now" and could not send reports. Not yet shown working: "Retry", typing in the game's windows, casting a spell in a battle, coming back in the middle of a battle, and opening a .dmb file by double-clicking it.
 
-Next version, not in beta 19.16:
+Next version, not in beta 19.17:
 
 | Feature | Status | Built |
 | --- | --- | --- |

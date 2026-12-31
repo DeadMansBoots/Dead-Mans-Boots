@@ -66,7 +66,7 @@ struct DLL_LINKAGE PlayerBack : public CPackForClient
 	}
 };
 
-/// DMB: a client that came back to a running game is asked, on its own screen, whether it takes its seats back (K, October 31st: "rejoins should be a prompt to the
+/// DMB: a client that came back to a running game is asked, on its own screen, whether it takes its seats back (October 31st: "rejoins should be a prompt to the
 /// player that dropped"). The server sends the colours it kept for that client.
 struct DLL_LINKAGE RejoinOffer : public CLobbyPackToPropagate
 {
@@ -93,7 +93,7 @@ struct DLL_LINKAGE RejoinAnswer : public CLobbyPackToServer
 	}
 };
 
-/// DMB (K, October 31st: a player who left stops the game for the others): the seat of a player who left is played by an AI from the host's client until the player
+/// DMB (October 31st: a player who left stops the game for the others): the seat of a player who left is played by an AI from the host's client until the player
 /// comes back. Sent to the host's connection alone: take = install an AI interface for the seat and give it the turn; not take = the player is back, let the AI go.
 struct DLL_LINKAGE AiTakeOver : public CPackForClient
 {
@@ -113,7 +113,7 @@ struct DLL_LINKAGE AiTakeOver : public CPackForClient
 	}
 };
 
-/// DMB (S611, K, November 28th: "The host needs to be prompted"): a human's connection dropped in a running game; the host chooses whether the seat waits
+/// DMB (S611, November 28th: "The host needs to be prompted"): a human's connection dropped in a running game; the host chooses whether the seat waits
 /// for the player or the computer plays it (server to the host's client). back = the player came back or the computer took the seat: close the question
 struct DLL_LINKAGE SeatDropped : public CPackForClient
 {
@@ -249,7 +249,7 @@ struct DLL_LINKAGE AssignSeat : public CLobbyPackToServer
 	}
 };
 
-/// DMB (S009, S011; K, November 5th: the host "should also be able to assign them a player seat, or to assign them to a seat long after they join in the host
+/// DMB (S009, S011; November 5th: the host "should also be able to assign them a player seat, or to assign them to a seat long after they join in the host
 /// controls"): the host gives this watching client a seat; it is asked, and goes on watching if it says no (server to that client)
 struct DLL_LINKAGE SeatOffer : public CPackForClient
 {

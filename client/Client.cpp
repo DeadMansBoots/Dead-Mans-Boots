@@ -304,7 +304,7 @@ void CClient::initPlayerEnvironments()
 
 	if(!hasHumanPlayer && !settings["session"]["headless"].Bool())
 	{
-		// DMB (K, November 5th: "i don't want to watch battles"; the Opus Reviewer, S001 row O12): a game where the viewer holds no seat starts with the battles skipped; the bar's
+		// DMB (November 5th: "i don't want to watch battles"; the Opus Reviewer, S001 row O12): a game where the viewer holds no seat starts with the battles skipped; the bar's
 		// Battles switch flips it, and the command line's --spectate-skip-battle gives the same. The settings are put back when the game ends (endGame)
 		startDmbWatching();
 	}
@@ -430,7 +430,7 @@ void CClient::takeOverByAI(PlayerColor color, bool battleOnly)
 	AdvInterfaceReady air;
 	sendRequest(air, color, /* waitTillRealize = */ false);
 
-	// S239 (K 11-15, the host froze at 14:22 after "zach's cat batted at his ethernet cable and yanked it out" mid-battle): a seat that leaves in the
+	// S239 (11-15, the host froze at 14:22 after "a player's cat batted at his ethernet cable and yanked it out" mid-battle): a seat that leaves in the
 	// middle of its battle hands the battle to the stand-in too. The AI was made after the battle began, so it never had battleStart and nobody played
 	// the seat's units: the battle query stayed open, and the AI's turn asked the server for map actions it refused 300 times in 17 seconds ("has to answer
 	// queries"), each one shown to every player. Now the AI gets the battle as at its start (its turn then waits for the battle's end, as an AI's does),
@@ -479,7 +479,7 @@ std::vector<PlayerColor> CClient::aiSeats()
 void CClient::releaseAI(PlayerColor color)
 {
 	logNetwork->info("Player %s is back: the AI lets go of the seat", color.toString());
-	// S236: this runs on the network thread, the one that delivers every answer. The AI's turn thread may be waiting for one (K's hosts froze at 13:53 and
+	// S236: this runs on the network thread, the one that delivers every answer. The AI's turn thread may be waiting for one (the player's hosts froze at 13:53 and
 	// 14:01 on November 15th: MoveHero and HireHero requests, then ~AIGateway here waited for that thread forever). So, as stock's finishGameplay does for
 	// a whole game: the seat's waits end first and it sends nothing more, then the AI stops its own threads (finish), then it is destroyed
 	std::vector<int> pending;
@@ -552,7 +552,7 @@ std::string CClient::aiNameForPlayer(const PlayerSettings & ps, bool battleAI, b
 			noteAIReplaced({wanted, ai, static_cast<int>(answer.why), {ps.color}, battleAI}, answer.detail);
 		return ai;
 	};
-	// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
+	// DMB (S002, 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
 	// Settings, comes first. One the host's PC does not have (a mod removed since the save) falls through to the rules below
 	const std::string & seatAI = battleAI ? ps.aiBattle : ps.aiAdventure;
 	if(!seatAI.empty() && plays(seatAI))
@@ -633,7 +633,7 @@ void CClient::noteAIReplaced(const AIReplaced & what, const std::string & detail
 
 void CClient::showAIReplaced() const
 {
-	// DMB (S323, K, November 17th: "computers should get their ai-type for their name in game"): one window for the whole start, in plain words; the
+	// DMB (S323, November 17th: "computers should get their ai-type for their name in game"): one window for the whole start, in plain words; the
 	// game goes on behind it and OK closes it
 	if(aiReplaced.empty() || !ENGINE || settings["session"]["headless"].Bool() || ENGINE->windows().findWindows<AdventureMapInterface>().empty())
 		return;

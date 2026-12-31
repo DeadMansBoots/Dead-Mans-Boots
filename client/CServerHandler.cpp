@@ -236,9 +236,9 @@ void CServerHandler::threadRunNetwork()
 {
 	setThreadName("runNetwork");
 	logGlobal->info("Starting network thread");
-	// DMB (S254, K's crash of November 15th 17:26): a game quit while this thread waited in it (the "quit to main menu?" box was open when another
+	// DMB (S254, crash of November 15th 17:26): a game quit while this thread waited in it (the "quit to main menu?" box was open when another
 	// player's hero moved: heroMoved waits for the box) ends that wait by a TerminationRequestedException at endGameplay. Stock (1.7.5 and develop)
-	// then ended this thread, and every later Host or Join in the same session waited forever on its connection ("Connecting...", K cancelled it, and
+	// then ended this thread, and every later Host or Join in the same session waited forever on its connection ("Connecting...", the player cancelled it, and
 	// the quick Host after the cancel was his crash). Only the program's own end (endNetwork, the destructor) ends this thread now; a game's
 	// ended wait is left behind and the thread serves the next game
 	for(;;)
@@ -331,7 +331,7 @@ INetworkHandler & CServerHandler::getNetworkHandler()
 void CServerHandler::startLocalServerAndConnect(bool connectToLobby)
 {
 	logNetwork->trace("\tLocal server startup has been requested");
-	// DMB (S254, K's crash of November 15th 17:26: Host, the connection cancelled, then Host again 12 seconds later): a cancelled connection only asks the
+	// DMB (S254, crash of November 15th 17:26: Host, the connection cancelled, then Host again 12 seconds later): a cancelled connection only asks the
 	// server to stop (setState); it is waited for when the next connection attempt fires, which a quick new Host can come before. The earlier server is
 	// stopped and waited for here, before its runner is replaced
 	if(serverRunner)
@@ -672,7 +672,7 @@ void CServerHandler::sendClientDisconnecting()
 
 	setState(EClientState::DISCONNECTING);
 	scenarioToStart.reset();
-	// DMB (Meg's crash, October 24th, Sentry DMB-4): a connection that was lost already (onDisconnected reset it) has nothing to send the goodbye on or to close; a
+	// DMB (a player's crash, October 24th, Sentry DMB-4): a connection that was lost already (onDisconnected reset it) has nothing to send the goodbye on or to close; a
 	// guest whose host went away and who then pressed the lobby's back button crashed here on the throw of a send on a closed connection
 	if(networkConnection && logicConnection)
 	{
@@ -792,7 +792,7 @@ std::vector<CServerHandler::SeatAIChoice> CServerHandler::seatAIChoices(bool bat
 	const std::vector<std::string> engine = battle ? std::vector<std::string>{"BattleAI", "MMAI", "StupidAI"} : std::vector<std::string>{"Nullkiller2", "Nullkiller"};
 	for(const auto & name : engine)
 		if(!CDynLibHandler::findAILibrary(name, battle).empty())
-			out.push_back({name, false, false, false}); // the engine's own AIs write no thoughts
+			out.push_back({name, false, false, false, {}}); // the engine's own AIs write no thoughts
 	for(const auto & plugin : AIPlugins::active())
 	{
 		if(battle ? !plugin.battle : !plugin.adventure)
@@ -801,7 +801,7 @@ std::vector<CServerHandler::SeatAIChoice> CServerHandler::seatAIChoices(bool bat
 			continue; // it cannot load at all (another DMB version, a missing library): not offered
 		if(std::any_of(out.begin(), out.end(), [&](const SeatAIChoice & c) { return c.name == plugin.name; }))
 			continue;
-		out.push_back({plugin.name, true, plugin.untrusted, plugin.thoughts});
+		out.push_back({plugin.name, true, plugin.untrusted, plugin.thoughts, {}});
 	}
 	// S293 D1 (OmniAI Dev, November 17th: a plugin that cannot load "disappears from "AI Settings" with no word"): listed last, with why
 	if(withProblems)
@@ -830,7 +830,7 @@ void CServerHandler::setPlayerOption(ui8 what, int32_t value, PlayerColor player
 
 void CServerHandler::setDifficulty(int to) const
 {
-	// DMB (K, October 24th: the multiplayer difficulty must survive shutdowns, restarts and crashes): the choice is saved the moment it is made, not only when
+	// DMB (October 24th: the multiplayer difficulty must survive shutdowns, restarts and crashes): the choice is saved the moment it is made, not only when
 	// the game starts (stock saves lastDifficulty at Begin); a new lobby opens with it (the server's StartInfo above reads it)
 	{
 		Settings lastDifficulty = settings.write["general"]["lastDifficulty"];
@@ -1529,7 +1529,7 @@ void CServerHandler::onPacketReceived(const std::shared_ptr<INetworkConnection> 
 		return;
 	}
 
-	// DMB (S084, Zach's crash, November 7th, Sentry DMB-5 to DMB-7): the host's lobby state names content (a hero of a mod) that this PC's mods may not have. The identifier that
+	// DMB (S084, a player's crash, November 7th, Sentry DMB-5 to DMB-7): the host's lobby state names content (a hero of a mod) that this PC's mods may not have. The identifier that
 	// could not be resolved threw on this network thread, nothing caught it, and the program ended with abort() while the guest was still joining. Now each such name is
 	// collected while the pack is read, and the player is told which mods and the lobby is left. Only READING the pack is guarded: what the pack does when it is applied
 	// (a game start that fails, for one) ends as it always did
@@ -1697,7 +1697,7 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 	}
 
 	logNetwork->error("Lost connection to server! Connection has been closed");
-	// DMB (K, October 19th: M3G's connection to his host died, "The semaphore timeout period has expired"): the developers hear of a lost connection
+	// DMB (October 19th: a player's connection to his host died, "The semaphore timeout period has expired"): the developers hear of a lost connection
 	{
 		// what the developers need to place it: who was in the game and how its turns were set (in a game; the lobby has no game state)
 		std::string context;
@@ -1714,7 +1714,7 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 	}
 	GAME->libraries().requestReturnToHomeLibrary();
 
-	// DMB (automatic reconnect, K): a guest of a direct connection that holds its rejoin secret does not go back to the main menu with an error; it is asked whether to come back (S012)
+	// DMB (automatic reconnect): a guest of a direct connection that holds its rejoin secret does not go back to the main menu with an error; it is asked whether to come back (S012)
 	bool comeBack = false;
 	const std::string comeBackAddress = serverHostname;
 	const ui16 comeBackPort = serverPort;
@@ -1752,7 +1752,7 @@ void CServerHandler::onDisconnected(const std::shared_ptr<INetworkConnection> & 
 
 	networkConnection.reset();
 
-	// DMB (S012, K 10-31: "rejoins should be a prompt to the player that dropped"; 11-05: "Reconnect should be optional for the party that got dropped"):
+	// DMB (S012, 10-31: "rejoins should be a prompt to the player that dropped"; 11-05: "Reconnect should be optional for the party that got dropped"):
 	// the player is asked first. Yes starts the return (the connecting window, and the server's offer answered yes, since the player already chose);
 	// no leaves the player in the main menu with the secret kept, so starting the game again later still offers the seats (the offer asks then)
 	if(comeBack)
@@ -1924,7 +1924,7 @@ void CServerHandler::sendLobbyPack(const CPackForLobby & pack) const
 		return;
 	}
 
-	// DMB: a connection lost a moment ago (the host went away) throws on a send; a button pressed in that moment must not crash the game (Meg's crash, October 24th)
+	// DMB: a connection lost a moment ago (the host went away) throws on a send; a button pressed in that moment must not crash the game (a player's crash, October 24th)
 	try
 	{
 		connection->sendPack(pack);
@@ -1962,7 +1962,7 @@ void CServerHandler::sendGamePack(const CPackForServer & pack) const
 	if (networkLagCompensator)
 		networkLagCompensator->tryPredictReply(pack);
 
-	// DMB: as sendLobbyPack, a request made in the moment the connection is lost is logged, not thrown into the game (Meg's crash, October 24th)
+	// DMB: as sendLobbyPack, a request made in the moment the connection is lost is logged, not thrown into the game (a player's crash, October 24th)
 	const auto connection = connectionToSendOn(); // lives until the pack is sent, whatever closes meanwhile (S764)
 	if(!connection)
 	{

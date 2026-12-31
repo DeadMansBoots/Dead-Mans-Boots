@@ -351,14 +351,14 @@ std::vector<std::string> MapGenerators::gameArguments(const MapGeneratorInfo & g
 		args.push_back(teamList);
 	}
 	// the colours the seated humans took in the lobby, for a generator that takes them: the player count
-	// stays a surprise until Begin, as in VCMI, so the humans are not always the first colours (K)
+	// stays a surprise until Begin, as in VCMI, so the humans are not always the first colours
 	if(takesColours && !humanColors.empty())
 	{
 		args.push_back("--humanColors");
 		args.push_back(boost::algorithm::join(humanColors, ","));
 	}
 	// the heroes the players picked in the lobby, for a generator that declares the "heroes" argument: it never places those heroes (a prison hero equal to a
-	// pick cost the player the pick, K, October 14th). Colour=hero pairs, only the players who picked one.
+	// pick cost the player the pick, October 14th). Colour=hero pairs, only the players who picked one.
 	if(generator->arguments.count("heroes"))
 	{
 		std::vector<std::string> picked;
@@ -504,7 +504,7 @@ boost::filesystem::path MapGenerators::generateForGame(const CMapGenOptions & op
 	boost::filesystem::remove(outPath, removeError);
 	if(removeError)
 		throw std::runtime_error(generator->name + ": the map an earlier run left at " + outPath.string() + " could not be removed: " + removeError.message());
-	// S699, S701, S702 (K, December 10th: "WE NEED TO REMOVE THAT"): no time limit; a big map takes as long as it takes, and the player
+	// S699, S701, S702 (December 10th: "WE NEED TO REMOVE THAT"): no time limit; a big map takes as long as it takes, and the player
 	// can cancel it (MapGenerators::cancel, the loading screen's button)
 	const int exitCode = run(*generator, args, logPath, std::nullopt, progress);
 	if(exitCode != 0 || !boost::filesystem::exists(outPath))

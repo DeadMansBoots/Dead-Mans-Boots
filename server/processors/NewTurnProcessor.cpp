@@ -288,7 +288,7 @@ ResourceSet NewTurnProcessor::generatePlayerIncome(PlayerColor playerID, bool ne
 	if (!state.isHuman())
 	{
 		// Initialize bonuses for different resources
-		// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own tier when the host gave it one, as its starting
+		// DMB (S002, 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own tier when the host gave it one, as its starting
 		// resources (S375); stock uses the game's difficulty for every computer player
 		int difficultyIndex = playerSettings->startingTier(false, gameHandler->gameState().getStartInfo()->difficulty);
 		const char * difficultyName = GameConstants::DIFFICULTY_NAMES[difficultyIndex];
@@ -749,7 +749,7 @@ InfoWindow NewTurnProcessor::createInfoWindow(EWeekType weekType, CreatureID cre
 			iw.text.replaceNameSingular(creatureWeek);
 			break;
 		case EWeekType::PLAGUE:
-			// DMB (K, October 31st): stock's text (ARRAY_TXT 132) says only "populations halved"; this says both effects. Stock files stay stock: the text is DMB's own key
+			// DMB (October 31st): stock's text (ARRAY_TXT 132) says only "populations halved"; this says both effects. Stock files stay stock: the text is DMB's own key
 			iw.text.appendTextID("vcmi.dmb.week.plague");
 			break;
 		case EWeekType::BONUS_GROWTH:

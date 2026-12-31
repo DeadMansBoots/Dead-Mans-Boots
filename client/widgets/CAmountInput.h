@@ -13,7 +13,7 @@
 
 class CSlider;
 
-/// DMB (S016; K 11-02: "would like the ability to type in the send or trade fields"; 11-05: "Typed amounts should be anywhere an amount is
+/// DMB (S016; 11-02: "would like the ability to type in the send or trade fields"; 11-05: "Typed amounts should be anywhere an amount is
 /// specified, including for creatures. Where the amount doesn't line up with the creature, the amount should be rounded down to the lower
 /// creature purchase number. The player can then click the right arrow to see what the round up result would look like....assuming they have
 /// the coin"; 11-07: "should be able to do both, but either way it shouldn't allow a player to hit enter and get a number they can't afford

@@ -21,7 +21,7 @@ public:
 	~IdentifierResolutionException() override;
 };
 
-/// DMB (S084, Zach's crash, November 7th): while one of these exists on a thread, an identifier that cannot be resolved (content the other PC's game state names and
+/// DMB (S084, a player's crash, November 7th): while one of these exists on a thread, an identifier that cannot be resolved (content the other PC's game state names and
 /// this PC's mods do not have, as a hero of a mod that is missing or of another version) is noted here and left without a value, instead of throwing.
 /// A reader of a pack from another PC makes one, reads, and then looks at list(); nothing else is changed, and the config loading never makes one.
 class DLL_LINKAGE UnresolvedIdentifiers

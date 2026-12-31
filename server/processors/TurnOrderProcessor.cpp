@@ -52,7 +52,7 @@ int TurnOrderProcessor::simturnsTurnsMinLimit() const
 	return gameHandler->gameInfo().getStartInfo()->simturnsInfo.requiredTurns;
 }
 
-// ---- DMB (S751): a seat nobody plays. K, December 24th: "oh! and there should also be an option to let the seat go cold/inactive (no ai or player)".
+// ---- DMB (S751): a seat nobody plays. December 24th: "oh! and there should also be an option to let the seat go cold/inactive (no ai or player)".
 // Stock has no such seat: the turn of a player who left begins and nobody ends it. The hooks below are the whole of it in the turn order:
 // passOverInactive (a new day, a game loaded, a seat that has just become inactive), onlyInactiveLeft (no day after a day without end), and
 // onSeatActivityChanged (from CVCMIServer). Income, growth and the week go on, they belong to the day and not to the turn (NewTurnProcessor::onNewTurn)

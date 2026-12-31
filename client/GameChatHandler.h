@@ -19,7 +19,7 @@ struct GameChatMessage
 	std::string messageText;
 	std::string dateFormatted;
 	EChatChannel channel = EChatChannel::ALL; // DMB: the channel the line arrived on
-	/// DMB (K, November 4th: "the player chats should be colored with their player color by default per individual"): the sender's player, whose colour the line is drawn in;
+	/// DMB (November 4th: "the player chats should be colored with their player color by default per individual"): the sender's player, whose colour the line is drawn in;
 	/// none for System, spectator and observer lines, and for lines saved by a version before 19.4 (their colour then comes from the sender's name)
 	PlayerColor sender = PlayerColor::CANNOT_DETERMINE;
 };
@@ -54,10 +54,10 @@ public:
 	/// Erases any local state, must be called when client disconnects from match server
 	void resetMatchState();
 
-	/// DMB (K, November 1st: the console's scrollback survives a save): the history as JSON, the last 2000 lines, kept in the player's local state that stock puts in the save
+	/// DMB (November 1st: the console's scrollback survives a save): the history as JSON, the last 2000 lines, kept in the player's local state that stock puts in the save
 	JsonNode toJson(bool allChannels = false) const;
 
-	/// DMB (K, chat saved with saves): the whole history, every channel this player was in, goes to a file next to the save on this PC (<save>.chat), not into the game state that every client and the host's save receive. The host's game only
+	/// DMB (chat saved with saves): the whole history, every channel this player was in, goes to a file next to the save on this PC (<save>.chat), not into the game state that every client and the host's save receive. The host's game only
 	void writeSidecar(const std::string & saveName) const;
 	/// DMB (S014): a loaded game's history, once: the host's file beside the save, else `own`, this player's part of the save; with the newer lines of `parts`, every player's part
 	void takeSavedLines(const JsonNode & own, const std::vector<const JsonNode *> & parts);

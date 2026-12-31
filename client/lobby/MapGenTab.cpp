@@ -103,7 +103,7 @@ public:
 static const std::string RANDOM_TEMPLATE = "random";
 
 /// OmniMapGen's Water page, as its own files number it (params/waterContent's stops, params/waterShape's stops).
-/// K, October 1st: None, Normal and Islands each set both the Water layout dropdown and the Amount slider to what the
+/// October 1st: None, Normal and Islands each set both the Water layout dropdown and the Amount slider to what the
 /// original game's generator makes for that choice, measured by MapGen Dev's engine water sweep (93 templates at four
 /// sizes, 4 seeds each; DMB\docs\water-buttons.md has the table and where it comes from). This is THE one table of these
 /// numbers: change them here and in that file together.
@@ -153,8 +153,8 @@ MapGenPage::MapGenPage(const JsonNode & layout, const std::function<void(MapGenP
 		setup(*this);
 	build(layout);
 	// a setting's help area covered only its label, 138 pixels of a 312 pixel row: hover or right-click on the slider,
-	// its arrows or its value found nothing (K, October 1st: "the mapgen tooltips"). The whole row is the area now, up to the next help
-	// area on the same row (two settings share a row on the Map page: K, October 4th: "mod content tooltip ... shows the team setup
+	// its arrows or its value found nothing (October 1st: "the mapgen tooltips"). The whole row is the area now, up to the next help
+	// area on the same row (two settings share a row on the Map page: October 4th: "mod content tooltip ... shows the team setup
 	// tooltip instead"); the controls drawn over it keep their own help
 	std::vector<std::shared_ptr<LRClickableAreaWText>> helpAreas;
 	const auto widgets = namedWidgets();
@@ -232,7 +232,7 @@ static void greyWaterAmountOn(const std::shared_ptr<CSlider> & bar, const std::s
 
 void MapGenTab::greyWaterAmount()
 {
-	// S278 (K, November 16th: "would like for "Random" water content to also mean that the "amount of water" is effectively randomized between
+	// S278 (November 16th: "would like for "Random" water content to also mean that the "amount of water" is effectively randomized between
 	// 20% and 60% and for the text to the right of the bar to say the range (when "Random" is selected for water content"): the generator draws
 	// the amount from the map's seed (MapGen Dev's half), so the bar is greyed and its text gives the range; any other content shows the bar as set
 	// (a page built again under any other content shows the bar and its own value)
@@ -248,7 +248,7 @@ void MapGenTab::greyWaterAmount()
 	}
 }
 
-/// S354 (K, November 19th, S341: "a map generation tick option somewhere to set the subterranean layer to mimic the overworld"; the lead's order:
+/// S354 (November 19th, S341: "a map generation tick option somewhere to set the subterranean layer to mimic the overworld"; the lead's order:
 /// greyed on one level and on a fixed-map template, "Narrow tunnels" and "Open cave floor" greyed while it is on). Works on either kind of page
 /// (LayoutPage and MapGenPage both have find<T>); a page is built again after each of these settings changes, so greying is all it does
 template<class Page>
@@ -281,7 +281,7 @@ static void greyMirrorLevelsOn(const Page & page, bool usable)
 		}
 }
 
-/// S414 (K, November 21st: "instead of having sliders that don't do anything, we should grey out the ones that don't do anything yet"): a lever the
+/// S414 (November 21st: "instead of having sliders that don't do anything, we should grey out the ones that don't do anything yet"): a lever the
 /// generator does not act on for the chosen template is blocked, its label and value grey, and its right-click text says it is not available
 /// there yet. Which controls, and where, is the module's own data (mapGenTab.json "inert", MapGen Dev's list); the lobby keeps no list
 template<class Page>
@@ -335,6 +335,115 @@ static void greyInertOn(const Page & page, const JsonNode & inert, const std::ve
 				greyInertLever(page, lever, where[key].String());
 				break;
 			}
+}
+
+bool MapGenTab::leverShown(const std::string & lever) const
+{
+	const JsonNode & where = std::as_const(shownFor)[lever];
+	if(!where.isVector())
+		return true;
+	const auto keys = inertKeys();
+	for(const auto & entry : where.Vector())
+		if(vstd::contains(keys, entry.String()))
+			return true;
+	return false;
+}
+
+/// S926: a lever the module lists under "shownFor" leaves the page for every other template (its label, its control, its value and its help)
+template<class Page>
+static void hideLever(const Page & page, const std::string & lever)
+{
+	for(const char * prefix : {"label_", "choose_", "value_", "help_", "slider_", "check_"})
+		if(auto part = page.template find<CIntObject>(prefix + lever))
+			part->disable();
+}
+
+std::map<std::string, JsonNode> MapGenTab::activeLocks() const
+{
+	std::map<std::string, JsonNode> active;
+	if(!locks.isStruct())
+		return active;
+	for(const auto & [lever, byValue] : locks.Struct())
+	{
+		const JsonNode & stored = persistentStorage["mapGen"]["params"][lever];
+		if(!stored.isNumber() || !leverShown(lever))
+			continue;
+		const JsonNode & held = byValue[std::to_string(stored.Integer())];
+		if(held.isStruct())
+			for(const auto & [key, lock] : held.Struct())
+				active[key] = lock;
+	}
+	// a locked size is the whole size: a custom one of the player's waits, so the boxes read the locked size and typing in them writes nothing
+	if(const auto size = active.find("map/size"); size != active.end())
+		for(const char * box : {"map/width", "map/height"})
+		{
+			JsonNode lock;
+			lock["value"].Integer() = 0;
+			lock["text"] = size->second["text"];
+			active.emplace(box, lock);
+		}
+	return active;
+}
+
+void MapGenTab::showLocks() const
+{
+	std::map<std::string, JsonNode> values;
+	for(const auto & [key, lock] : activeLocks())
+		values["persistent:mapGen/" + key] = lock["value"];
+	showInstead(values);
+}
+
+template<class Page>
+void MapGenTab::lockLeversOn(const Page & page) const
+{
+	if(shownFor.isStruct())
+		for(const auto & [lever, where] : shownFor.Struct())
+			if(!leverShown(lever))
+				hideLever(page, lever);
+
+	const ColorRGBA grey(120, 120, 120);
+	for(const auto & [key, lock] : activeLocks())
+	{
+		const std::string name = key.substr(key.find('/') + 1);
+		const std::string sentence = LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.setByTemplate") + "\n\n"
+			+ LIBRARY->generaltexth->translate(lock["text"].String());
+		// a layout names its widgets by the key alone, or with "map." before a map setting's
+		for(const std::string & lever : {name, "map." + name})
+		{
+			if(auto bar = page.template find<CSlider>("slider_" + lever))
+				bar->block(true);
+			if(auto choose = page.template find<CButton>("choose_" + lever))
+				choose->block(true);
+			if(auto tick = page.template find<CToggleButton>("check_" + lever))
+				tick->block(true);
+			// the row's other choices are blocked and the locked one stays lit: a blocked button loses its light, and the value could not be seen
+			if(auto row = page.template find<CToggleGroup>("group_" + lever))
+				for(const auto & [index, button] : row->buttons)
+					if(const auto toggle = std::dynamic_pointer_cast<CToggleButton>(button); toggle && !toggle->isSelected()) // the row opened on the lock (showLocks)
+						toggle->block(true);
+			std::string title;
+			if(auto label = page.template find<CLabel>("label_" + lever))
+			{
+				title = label->getText();
+				label->setColor(grey);
+			}
+			if(auto value = page.template find<CLabel>("value_" + lever))
+				value->setColor(grey);
+			if(auto help = page.template find<LRClickableAreaWText>("help_" + lever))
+				help->text = (title.empty() ? std::string() : "{" + title + "}\n\n") + sentence;
+		}
+	}
+}
+
+JsonNode MapGenTab::lockedSettings() const
+{
+	JsonNode settings = persistentStorage["mapGen"];
+	for(const auto & [key, lock] : activeLocks())
+	{
+		const size_t cut = key.find('/');
+		settings[key.substr(0, cut)][key.substr(cut + 1)] = lock["value"];
+	}
+	return settings;
 }
 
 void MapGenTab::greyMirrorLevels()
@@ -466,11 +575,13 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 		pageFiles.push_back(page.String());
 	defaults = config["defaults"];
 	forgetOldDefaults(); // before anything shows the settings
-	// K, October 4th: "reset should default all settings to the open template, with the most widest and varying settings we offer":
+	// October 4th: "reset should default all settings to the open template, with the most widest and varying settings we offer":
 	// the module's "reset" block, beside its "defaults"; a module without one resets to its defaults
 	resetValues = config["reset"].isStruct() ? config["reset"] : config["defaults"];
 	// S414: the controls the generator does not act on, per template or kind of layout (greyInertOn)
 	inertLevers = config["inert"];
+	shownFor = config["shownFor"];
+	locks = config["locks"];
 
 	addCallback("activateMapGenPage", [this](int index) { openPage(index); });
 	addCallback("resetMapGenDefaults", [this](int) { resetToDefaults(); });
@@ -499,7 +610,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 		}
 		if(setting == "persistent:mapGen/map/width" || setting == "persistent:mapGen/map/height")
 		{
-			// a custom size typed (an inline "textInput" bound to these, K's "just a type entry box")
+			// a custom size typed (an inline "textInput" bound to these, the player's "just a type entry box")
 			// replaces any standard size picked, the same as the popup this replaces used to
 			// BUG1225S: with a standard size picked the other number is only shown, not stored; it is kept as it stands there (a width of 100 typed at M is 100 x 72)
 			const std::string other = setting == "persistent:mapGen/map/width" ? "height" : "width";
@@ -530,12 +641,12 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 		}
 		if(setting == "persistent:mapGen/params/waterContent" && !followingWater)
 		{
-			// K, September 28th, and again on the 29th after two fixes that did not move it: "the old 'none'
+			// September 28th, and again on the 29th after two fixes that did not move it: "the old 'none'
 			// 'Normal' 'Islands' should automatically move the slider to where the correlatory original game
 			// water content level was". Each choice sets the Water layout and the Amount to what the original
-			// generator makes for it (WATER_CHOICES, from the engine's water sweep of October 1st, K's order).
+			// generator makes for it (WATER_CHOICES, from the engine's water sweep of October 1st, the player's order).
 			// Every time it is picked, whatever the slider was:
-			// a saved preset comes back with its own amount, so a rule that waited for 0% never fired for K, and
+			// a saved preset comes back with its own amount, so a rule that waited for 0% never fired for the player, and
 			// None did nothing at all. Random leaves both as they are.
 			const JsonNode & params = persistentStorage["mapGen"]["params"];
 			const int content = static_cast<int>(params["waterContent"].Integer());
@@ -567,7 +678,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 				shapeSetting->Integer() = wantedShape;
 				// Writing the settings is not enough: buildSlider (InterfaceObjectConfigurable.cpp) reads its
 				// bound setting once, at construction, into its own fixed "start" position, and nothing makes
-				// a CSlider notice a later write to the same JSON path (K, September 28th: "literally did
+				// a CSlider notice a later write to the same JSON path (September 28th: "literally did
 				// nothing"). The page is built again to show them. Not from inside this call: the toggle that
 				// made it is on the page being rebuilt, and this closure is a copy held by that page, so
 				// rebuilding here frees them while they still run. That crashed the game at 150% scale (an
@@ -580,7 +691,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 		}
 		if(setting == "persistent:mapGen/params/waterShape")
 		{
-			// K, October 5th: "setting the water content to islands and then setting the water layout to anything but islands should take
+			// October 5th: "setting the water content to islands and then setting the water layout to anything but islands should take
 			// water content back to normal" (the generator holds Islands content and Islands layout as one state). Any layout but Islands
 			// (Mediterranean, Random, Template, the rest) while the content is Islands puts the content back to Normal; the amount stays as
 			// the player set it. The page is shown again so the content buttons follow at once, after this call (see above).
@@ -635,6 +746,9 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 			requestBands();
 		if(boost::algorithm::starts_with(setting, "persistent:mapGen/"))
 			updateMapInfoByHost();
+		// S931: another pick locks other settings (or none): the pages are built again with them
+		if(locks.isStruct() && locks.Struct().count(setting.substr(setting.find_last_of('/') + 1)))
+			refreshPagesAfterClick();
 	};
 	// a "pages" widget's page layouts are the mod's files too, and a page that shows the chosen
 	// template by the label's name (layouts before the settings-bound label) gets it filled in
@@ -647,7 +761,9 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 		greyWaterAmount();
 		greyMirrorLevelsOn(page, mirrorLevelsUsable());
 		greyInertOn(page, inertLevers, inertKeys());
+		lockLeversOn(page);
 	};
+	showLocks();
 	build(config);
 
 	// what each control's name goes with, for the hover box: the tab's own layout and every page's
@@ -720,6 +836,28 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	makeHoverTip();
 }
 
+/// DMB (S939/S968, December 30th: "we should add a "..." button to the right margin of the template listing"): the module's Template row is VCMI
+/// Extras' drop-down, whose strip runs out over the panel's frame. It becomes our own row, ended inside the frame, with a "..." button at its right
+/// end (AssetGenerator::createMapGenTemplateRow), and the template's name is centred in what is left. A module with another row is left as it is.
+static JsonNode withTemplateButton(JsonNode page)
+{
+	if(!page["items"].isVector())
+		return page;
+	bool replaced = false;
+	for(JsonNode & item : page["items"].Vector())
+	{
+		if(item["name"].String() == "buttonChooseTemplate" && item["image"].String() == "DrDoCoBk")
+		{
+			item["image"].String() = "MapGenTemplateRow";
+			item.Struct().erase("imageOrder");
+			replaced = true;
+		}
+		else if(replaced && item["name"].String() == "labelTemplate")
+			item["position"]["x"].Float() -= 41; // the middle of the 150 wide field, where it was the middle of the 232 wide strip
+	}
+	return page;
+}
+
 std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 {
 	if(index >= pageFiles.size() || !CResourceHandler::get(generator.modID)->existsResource(JsonPath::builtin(pageFiles[index])))
@@ -727,7 +865,7 @@ std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 		logGlobal->error("Map generator %s: page %d is missing from the mod %s", generator.name, static_cast<int>(index), generator.modID);
 		return std::make_shared<CIntObject>();
 	}
-	return std::make_shared<MapGenPage>(withBandDefaults(JsonNode(JsonPath::builtin(pageFiles[index]), *CResourceHandler::get(generator.modID))),
+	return std::make_shared<MapGenPage>(withBandDefaults(withTemplateButton(JsonNode(JsonPath::builtin(pageFiles[index]), *CResourceHandler::get(generator.modID)))),
 		[this](MapGenPage & page)
 		{
 			page.setCallback("chooseMapGenTemplate", [this](int) { chooseTemplate(); });
@@ -736,10 +874,16 @@ std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 			page.setCallback("saveMapGenPreset", [this](int) { savePreset(); });
 			page.setCallback("loadMapGenPreset", [this](int) { loadPreset(); });
 			page.setOnSettingChanged(onSettingChanged);
-			// DMB (K, November 3rd, item 18): the Water layout's list has the picture and description of each layout beside it, as the template list has
+			// DMB (November 3rd, item 18): the Water layout's list has the picture and description of each layout beside it, as the template list has
 			page.setChooserOverride([this](const std::string & setting, const std::vector<std::string> & names, const std::vector<JsonNode> & values, size_t current, const std::string & title,
 				const std::string & help, std::function<void(int)> apply)
 			{
+				// S967: the subtemplate is picked in the template window, where each one shows its picture and text
+				if(setting == "persistent:mapGen/params/scenario")
+				{
+					chooseTemplate();
+					return true;
+				}
 				return chooseWaterLayout(generator.modID, setting, names, values, current, title, help, apply);
 			});
 			page.setSliderMapper([this](const std::string & name, const JsonNode & config) { return middleMapping(name, config); });
@@ -753,6 +897,7 @@ std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 			greyWaterAmountOn(page.slider("slider_waterCoverage"), page.label("value_waterCoverage"));
 			greyMirrorLevelsOn(page, mirrorLevelsUsable());
 			greyInertOn(page, inertLevers, inertKeys());
+			lockLeversOn(page);
 			greyClosedHalves(page);
 		});
 }
@@ -827,7 +972,7 @@ std::optional<InterfaceObjectConfigurable::SliderMapping> MapGenTab::middleMappi
 	// the Random template has no neutral block: the middle of the bar, named Random (the lead, S444). A named template's lever with no value
 	// (one that template does not act on, greyed by S414) keeps the stock Template notch
 	const bool random = !info["neutral"].isStruct();
-	// S444 (K: "every slider here needs to start in the middle"; OmniAI Dev's read): a named template's lever with no value of its own (one
+	// S444 ("every slider here needs to start in the middle"; OmniAI Dev's read): a named template's lever with no value of its own (one
 	// that template does not act on, greyed by S414) also starts in the middle, labelled Template; a move still sets a value
 	const bool inert = !middleValue && !random;
 	const std::string inertText = inert ? LIBRARY->generaltexth->translate(stop.Vector()[1].String()) : std::string();
@@ -1119,7 +1264,7 @@ JsonNode MapGenTab::withBandDefaults(JsonNode page) const
 
 void MapGenTab::requestBands()
 {
-	// S320 (K, November 17th: Nostalgia and Mini Nostalgia "are all supposed to merge and combine in the classic template"; MapGen Dev's
+	// S320 (November 17th: Nostalgia and Mini Nostalgia "are all supposed to merge and combine in the classic template"; MapGen Dev's
 	// 1575b1a: the open layout's untouched levers take the value of the map size's band): on Classic, the generator prints those values for a
 	// size (--listbands), and the sliders the player has not moved show them
 	if(GAME->server().isGuest() || !templateName().empty())
@@ -1241,6 +1386,7 @@ void MapGenTab::collectHelp(const JsonNode & items, std::map<std::string, std::s
 
 void MapGenTab::refreshPages()
 {
+	showLocks(); // S931: the widgets built below read what the picks lock now
 	// BUG1225S: the generator's answer for a new size (requestBands) builds the page again while the player still types that size: the box keeps the typing, or
 	// "100" ended after its first key and read 36
 	std::string typedIn;
@@ -1298,7 +1444,7 @@ void MapGenTab::updateMapInfoByHost()
 	const auto options = lobbyOptions();
 	MetaString name;
 	name.appendRawString(generator.name);
-	// S270 (K, November 16th: "Senario description should be the template's description"): the Scenario Description box shows the selected
+	// S270 (November 16th: "Senario description should be the template's description"): the Scenario Description box shows the selected
 	// template's own description from the module's template-info.json (the text the template window shows); the module's description only when
 	// the module describes no such entry
 	std::string templateText;
@@ -1325,13 +1471,13 @@ void MapGenTab::updateMapInfoByHost()
 	options->setExternalGenerator(generator.modID, settings);
 	GAME->server().selectScenario(ScenarioSelection{ScenarioSelection::EType::RANDOM_MAP, ""}, options);
 	if(onSettingsChanged)
-		onSettingsChanged(); // the guests are sent the settings too (K, October 10th)
+		onSettingsChanged(); // the guests are sent the settings too (October 10th)
 }
 
 std::shared_ptr<CMapGenOptions> MapGenTab::lobbyOptions() const
 {
 	dropUnapprovedTemplate(); // a preset loaded since, or a file changed since, never reaches the generator
-	const JsonNode & stored = persistentStorage["mapGen"];
+	const JsonNode stored = lockedSettings(); // S931: what the picked subtemplate locks is sent with its value
 	// read through a const reference, so a key the layout lacks is not added to it as null
 	const JsonNode & layoutDefaults = defaults;
 	const auto number = [&stored, &layoutDefaults](const std::string & section, const std::string & key, int fallback)
@@ -1363,7 +1509,7 @@ std::shared_ptr<CMapGenOptions> MapGenTab::lobbyOptions() const
 	{
 		// A generator that takes the colours the seated humans chose rolls a count left on Random itself,
 		// at Begin (MapGenerators::generateForGame), so the count stays a surprise until then, as VCMI's
-		// own random map keeps it (K, September 27th), and the lobby offers every slot
+		// own random map keeps it (September 27th), and the lobby offers every slot
 		const int humanSlots = humans < 0 ? CMapGenOptions::RANDOM_SIZE : std::clamp<int>(humans, 1, PlayerColor::PLAYER_LIMIT_I);
 		options->setHumanOrCpuPlayerCount(humanSlots);
 		const int room = PlayerColor::PLAYER_LIMIT_I - std::max(humanSlots, 1);
@@ -1404,7 +1550,7 @@ std::shared_ptr<CMapGenOptions> MapGenTab::lobbyOptions() const
 		chosen["map"][entry.first] = entry.second;
 	// S270 (the lead, November 17th: the dropdown, the card, the description and the generator follow one selection): the template is the one the
 	// Map page shows (templateName), never the layout's "defaults" under an empty store. On a fresh profile that sent OmniMapGen's default
-	// "Coldshadow's Fantasy" (approved "for K's test, not yet signed off") while the page said Classic, the open layout that the module's own
+	// "Coldshadow's Fantasy" (approved "for the player's test, not yet signed off") while the page said Classic, the open layout that the module's own
 	// "reset" block and its description ("the place to start if you are new") make the starting choice
 	chosen["map"]["template"].String() = templateName();
 	chosen["params"] = stored["params"];
@@ -1560,7 +1706,7 @@ void MapGenTab::loadPreset()
 			ENGINE->statusbar()->write(loaded.toString(&GAME->translator()));
 			logGlobal->info("Map generator %s: settings loaded from %s", generator.name, path.string());
 		}, 0, std::vector<std::shared_ptr<IImage>>(), true, false, true);
-	// DMB: "Delete Profile" (K, September 28th), the "remove" button CObjectListWindow builds when
+	// DMB: "Delete Profile" (September 28th), the "remove" button CObjectListWindow builds when
 	// asked to; erases the saved file and reopens this same dialog so the list shows without it,
 	// the simplest correct refresh (this window has no public way to drop one of its own rows)
 	window->onDelete = [this, names](int index)
@@ -1591,6 +1737,10 @@ void MapGenTab::clearCustomSize()
 
 int MapGenTab::mapSetting(const std::string & key) const
 {
+	// S931: a locked setting reads as its lock everywhere (the boxes, the lobby's card, the Generate button), the player's own value kept in storage
+	const auto locked = activeLocks();
+	if(const auto found = locked.find("map/" + key); found != locked.end())
+		return static_cast<int>(found->second["value"].Integer());
 	const JsonNode & stored = persistentStorage["mapGen"]["map"][key];
 	if(stored.isNumber())
 		return static_cast<int>(stored.Integer());
@@ -1599,8 +1749,8 @@ int MapGenTab::mapSetting(const std::string & key) const
 
 std::vector<std::string> MapGenTab::approvedNames() const
 {
-	// K, October 3rd: "ONLY THOSE THAT HAVE BEEN APPROVED GO IN". The generator's module names them in
-	// approved-templates.json beside its mod.json, {"approved": {"Template name": "date K approved it"}}; names are
+	// October 3rd: "ONLY THOSE THAT HAVE BEEN APPROVED GO IN". The generator's module names them in
+	// approved-templates.json beside its mod.json, {"approved": {"Template name": "date the player approved it"}}; names are
 	// compared without regard to case (the install's own spelling is the one returned), and a module without the file
 	// approves none.
 	std::set<std::string> approved;
@@ -1639,6 +1789,12 @@ std::vector<std::string> MapGenTab::approvedNames() const
 						&& std::none_of(names.begin(), names.end(), [&entry](const std::string & name) { return boost::iequals(name, entry.first); })
 						&& std::none_of(rows.begin(), rows.end(), [&entry](const auto & row) { return boost::iequals(row.first, entry.first); }))
 						names.push_back(entry.first);
+			// DMB (S947/S972, the Reviewer, December 31st): a template that became a scenario of another ("movedInto") leaves the list. The module
+			// keeps it approved for 19.16, which knows nothing of the move; here dropUnapprovedTemplate then takes a saved one to its new place
+			if(details["movedInto"].isStruct())
+				for(const auto & moved : details["movedInto"].Struct())
+					if(moved.second["template"].isString() && approved.count(boost::to_lower_copy(moved.second["template"].String())) != 0)
+						names.erase(std::remove_if(names.begin(), names.end(), [&moved](const std::string & name) { return boost::iequals(name, moved.first); }), names.end());
 		}
 	}
 	std::sort(names.begin(), names.end());
@@ -1727,7 +1883,7 @@ static std::vector<std::pair<std::string, bool>> listEntriesFor(const std::strin
 		return entries;
 	// the open layout's row is the entry the module names in open-template-name.json (OmniMapGen 0.3.18: "Classic"), else the first entry marked
 	// openLayout. OmniMapGen 0.3.16 marks its two interim Nostalgia entries openLayout too, and taking the last one marked labelled the open layout's
-	// row "Nostalgia (approximate)" while the panel beside it, which took the first, described Classic (K, October 22nd 17:4x)
+	// row "Nostalgia (approximate)" while the panel beside it, which took the first, described Classic (October 22nd 17:4x)
 	const auto nameFile = read("open-template-name.json");
 	const std::string named = nameFile && (*nameFile)["name"].isString() ? (*nameFile)["name"].String() : std::string();
 	std::optional<std::string> random;
@@ -1759,16 +1915,63 @@ static std::vector<std::pair<std::string, bool>> listEntriesFor(const std::strin
 void MapGenTab::dropUnapprovedTemplate() const
 {
 	// the template the tab stands on is written back where it differs from what is stored: an unapproved choice cleared, and,
-	// with one template approved, that one for an empty store (K's stored "" kept the free layout and four maps reached the
+	// with one template approved, that one for an empty store (the player's stored "" kept the free layout and four maps reached the
 	// generator with no template option, October 3rd)
 	const JsonNode & stored = persistentStorage["mapGen"]["map"]["template"];
 	const std::string current = stored.isString() ? stored.String() : std::string();
+
+	// DMB (S967, the module's template-info.json "movedInto", December 31st): a template that became a scenario of another
+	// entry is not dropped. A player whose stored choice it was gets that entry with the same scenario picked, once.
+	const auto folder = AddonCode::modFolder(generator.modID);
+	if(folder && !current.empty() && current != RANDOM_TEMPLATE)
+	{
+		const auto approved = approvedNames();
+		const auto isApproved = [&approved](const std::string & name)
+		{
+			return std::any_of(approved.begin(), approved.end(), [&name](const std::string & other) { return boost::iequals(other, name); });
+		};
+		std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
+		if(in && !isApproved(current))
+		{
+			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			const JsonNode info(text.data(), text.size(), "template-info.json");
+			const JsonNode & moved = info["movedInto"][current];
+			if(moved["template"].isString() && isApproved(moved["template"].String()))
+			{
+				const std::string target = moved["template"].String();
+				logGlobal->info("Map generator: the stored template '%s' is now part of '%s'", current, target);
+				if(moved["params"].isStruct())
+				{
+					for(const auto & param : moved["params"].Struct())
+					{
+						Settings value = persistentStorage.write["mapGen"]["params"][param.first];
+						*value.operator->() = param.second;
+					}
+				}
+				Settings open = persistentStorage.write["mapGen"]["map"]["openLayout"];
+				open->Integer() = 0;
+				Settings entry = persistentStorage.write["mapGen"]["map"]["template"];
+				entry->String() = target;
+				return;
+			}
+		}
+	}
+
 	const std::string wanted = templateName();
 	if(current == wanted)
 		return;
 	logGlobal->info("Map generator: the stored template '%s' becomes '%s' (only approved templates are offered)", current, wanted);
 	Settings entry = persistentStorage.write["mapGen"]["map"]["template"];
 	entry->String() = wanted;
+	// DMB (S952): no other map style without a word. A saved template this generator does not have is named to the player, with what stands in its place
+	if(wanted.empty() && !current.empty() && current != RANDOM_TEMPLATE && !GAME->server().isGuest())
+	{
+		MetaString notice;
+		notice.appendTextID("vcmi.dmb.mapGenerator.template.gone");
+		notice.replaceRawString(current);
+		notice.replaceRawString(templateLabel());
+		ENGINE->dispatchMainThread([text = notice.toString(&GAME->translator())]() { CInfoWindow::showInfoDialog(text, {}); });
+	}
 }
 
 std::string MapGenTab::templateName() const
@@ -1803,7 +2006,7 @@ std::string MapGenTab::templateLabel() const
 
 std::string MapGenTab::templateTitleFor(const std::string & modID, const std::string & stored)
 {
-	// DMB (K, November 2nd): the lobby's right panel names the template (its label reads "Template Type:") where it named the generator. A stored template is empty for the
+	// DMB (November 2nd): the lobby's right panel names the template (its label reads "Template Type:") where it named the generator. A stored template is empty for the
 	// open layout, "random" for the Random entry, else a template's own name; the module's entries give the first two their list names (Classic, Random)
 	for(const auto & [name, isRandom] : listEntriesFor(modID))
 		if((isRandom && stored == RANDOM_TEMPLATE) || (!isRandom && stored.empty()))
@@ -1823,13 +2026,13 @@ std::string MapGenTab::preset() const
 
 namespace
 {
-/// K, October 5th: "we should expand the template selection window with a side window that gives some details on the template: original game
+/// October 5th: "we should expand the template selection window with a side window that gives some details on the template: original game
 /// size, player counts, underground on/off, etc and also give a description of what makes it unique as a template". The panel stands to the right
 /// of the template list and shows the entry that is selected; its facts and description are the module's own template-info.json
-/// DMB (S025, K November 5th, Question 7): one map level of a template's preview at full screen: "let the player click them to open full screen, put arrows to
+/// DMB (S025, November 5th, Question 7): one map level of a template's preview at full screen: "let the player click them to open full screen, put arrows to
 /// the sides when it is fullscreen, as well as an "X" at the top right to leave the preview, and clicking the right and left arrows should go to the other
 /// preview". Escape closes it too: rule 38 (never lock the player out), the lead's call of November 11th after the "X" did not close it in a
-/// 3440x1440 test; the other keys of table addition 25.4a still wait for K.
+/// 3440x1440 test; the other keys of table addition 25.4a still wait for the player.
 class TemplatePreviewViewer : public CWindowObject
 {
 public:
@@ -1910,6 +2113,7 @@ public:
 class TemplateInfoPanel : public CIntObject
 {
 	static constexpr int SLIDER_WIDTH = 16;
+	static constexpr int STEP = 16; ///< pixels of the text one click on the slider's arrow moves
 
 	std::shared_ptr<FilledTexturePlayerColored> background;
 	std::shared_ptr<CSlider> slider;
@@ -1919,7 +2123,7 @@ class TemplateInfoPanel : public CIntObject
 	std::vector<std::string> names;
 	std::optional<boost::filesystem::path> module; // the generator module's folder: its Content/config/mapgen/preview holds the pictures' captions and the open layout's frames
 
-	/// DMB (S025, K November 5th, Question 7): "allow the player to scroll down to see the full description, but the title should be first, then the previews,
+	/// DMB (S025, November 5th, Question 7): "allow the player to scroll down to see the full description, but the title should be first, then the previews,
 	/// the brief description or most important parts, and then the full/rest of the description". Everything the panel shows is one column, in that order,
 	/// scrolled as a whole. The column is made of ordinary widgets that are never part of the window (so none of them takes a click or a key) and drawn
 	/// into `rendered`; the panel shows the part of it `scroll` pixels down, under its own frame and beside its own scrollbar.
@@ -1954,7 +2158,8 @@ class TemplateInfoPanel : public CIntObject
 		size_t layer;
 	};
 	std::vector<PreviewPlace> previewPlaces;
-	/// S246 (K, November 15th: the template pictures "should look how the template maps look, but be focused on various templates with whatever the currently
+	std::vector<Point> rows; ///< top and bottom of each line of text in the column
+	/// S246 (November 15th: the template pictures "should look how the template maps look, but be focused on various templates with whatever the currently
 	/// selected water layout is"): the generator's layout of the shown template with the lobby's current settings (water included), drawn over each level's
 	/// picture once it lands (MapGenPreview); the module's picture shows until then, and stays when the run fails. Empty: none asked for
 	std::string liveKey;
@@ -1968,7 +2173,7 @@ class TemplateInfoPanel : public CIntObject
 	}
 
 	/// the Zones line: the count and the count of each kind; an entry with no fixed zones (the open layout and Random, "zones": 0) has no Zones line,
-	/// where it read "Zones 0 ()" (K's picture, October 22nd 17:4x)
+	/// where it read "Zones 0 ()" (the player's picture, October 22nd 17:4x)
 	static std::string zoneCount(const JsonNode & block)
 	{
 		if(!block["zones"].isNumber() || block["zones"].Float() <= 0)
@@ -1988,7 +2193,41 @@ class TemplateInfoPanel : public CIntObject
 		return area.w - SLIDER_WIDTH - 2;
 	}
 
+	/// S967: the legend under a picture, in the game's own lettering (the module's sprite has another). The live picture is colored by terrain, so it keeps
+	/// only the player's start: the zone colors are the module's example pictures'
+	int legend(int y, int width)
+	{
+		std::vector<std::pair<ColorRGBA, std::string>> items = {{ColorRGBA(230, 20, 20, 255), tabText("template.legend.player")}};
+		if(!liveShown)
+		{
+			items.push_back({ColorRGBA(150, 150, 150, 255), tabText("template.legend.neutral")});
+			items.push_back({ColorRGBA(184, 134, 42, 255), tabText("template.legend.start")});
+			items.push_back({ColorRGBA(74, 143, 90, 255), tabText("template.legend.treasure")});
+		}
+		for(size_t i = 0; i < items.size(); ++i)
+		{
+			const int x = 14 + static_cast<int>(i % 2) * (width / 2 - 8);
+			const int top = y + static_cast<int>(i / 2) * 16;
+			columnParts.push_back(std::make_shared<TransparentFilledRectangle>(Rect(x, top + 3, 10, 10), items[i].first, ColorRGBA(0, 0, 0, 255), 1));
+			columnParts.push_back(std::make_shared<CLabel>(x + 15, top + 8, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::WHITE, items[i].second));
+		}
+		return y + static_cast<int>((items.size() + 1) / 2) * 16 + 4;
+	}
+
 public:
+	/// S967: an entry whose live picture is not made by its own name (a template's subtemplate): the generator's arguments for it, none for no picture
+	std::map<int, std::map<std::string, std::string>> liveArgs;
+
+	/// the small picture a list row shows: the module's first picture of the template, empty when it has none
+	std::string thumbnail(const std::string & name) const
+	{
+		const JsonNode & entry = info["templates"][name];
+		auto frames = templatePictures(name, entry);
+		if(frames.empty() && entry["openLayout"].isBool() && entry["openLayout"].Bool())
+			frames = readFrames("frames.json");
+		return frames.empty() || frames.front().layers.empty() ? std::string() : frames.front().layers.front().image;
+	}
+
 	TemplateInfoPanel(const Rect & area, const JsonNode & infoFile, std::vector<std::string> entryValues, std::vector<std::string> entryNames, std::optional<boost::filesystem::path> moduleFolder)
 		: CIntObject(TIME | LCLICK, area.topLeft()), area(area), info(infoFile), values(std::move(entryValues)), names(std::move(entryNames)), module(std::move(moduleFolder))
 	{
@@ -1997,11 +2236,13 @@ public:
 		pos.h = area.h;
 		background = std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, area.w, area.h));
 		background->setPlayerColor(menuColour());
-		slider = std::make_shared<CSlider>(Point(area.w - SLIDER_WIDTH - 2, 2), area.h - 4, [this](int to){ scroll = to; redraw(); }, area.h - 4, area.h - 4, 0, Orientation::VERTICAL, CSlider::BLUE);
-		slider->setScrollStep(24);
+		// the slider counts lines of STEP pixels: its arrows move by one of its units, which as pixels was 1 a click (December 31st)
+		const int viewLines = (area.h - 4) / STEP;
+		slider = std::make_shared<CSlider>(Point(area.w - SLIDER_WIDTH - 2, 2), area.h - 4, [this](int to){ scroll = std::min(to * STEP, std::max(0, columnHeight - this->area.h)); redraw(); }, viewLines, viewLines, 0, Orientation::VERTICAL, CSlider::BLUE);
+		slider->setScrollStep(2);
 		slider->setScrollBounds(pos - slider->pos.topLeft());
-		// the scrollbar's track is the game's black, which beside the blue handle read as a black block over half the bar (K, October 6th); a dark blue of the panel's own
-		slider->setTrackColor(ColorRGBA(10, 20, 60, 255));
+		// the scrollbar's track is the game's black, which beside the blue handle read as a black block over half the bar (October 6th); a dark blue of the panel's own
+		slider->setTrackColor(ColorRGBA(0, 0, 0, 120)); // over the panel's own texture, so it takes the player's interface color with it
 		build();
 	}
 
@@ -2096,7 +2337,7 @@ public:
 		const std::string slug = entry["preview"].isString() ? entry["preview"].String() : pictureSlug(name);
 		if(slug.empty())
 			return {};
-		// DMB (K, November 2nd): a template with a <slug>.frames.json shows one picture per size it supports, one after the other, like the open layout's gallery
+		// DMB (November 2nd): a template with a <slug>.frames.json shows one picture per size it supports, one after the other, like the open layout's gallery
 		auto frames = readFrames(slug + ".frames.json");
 		return frames.empty() ? readPicture(slug) : frames;
 	}
@@ -2107,6 +2348,14 @@ public:
 		const int width = columnWidth();
 		previewPlaces.clear();
 		columnParts.clear();
+		rows.clear();
+		// where each line of text stands in the column, so that none is shown cut in half at the window's edge (the lead, December 31st)
+		const int small = static_cast<int>(ENGINE->renderHandler().loadFont(FONT_SMALL)->getLineHeight());
+		const auto keepRows = [this, small](int top, int textHeight)
+		{
+			for(int at = 0; at < textHeight; at += small)
+				rows.emplace_back(top + at, top + std::min(at + small, textHeight));
+		};
 		column = std::make_shared<CIntObject>();
 		if(column->parent)
 			column->parent->removeChild(column.get()); // made while a window is being built: it must stay outside every window
@@ -2117,6 +2366,7 @@ public:
 			auto columnBackground = keep(std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, width, 1)));
 			columnBackground->setPlayerColor(menuColour());
 			keep(std::make_shared<CLabel>(width / 2, 22, FONT_MEDIUM, ETextAlignment::CENTER, Colors::YELLOW, sheet.title));
+			rows.emplace_back(12, 32);
 			int y = 44;
 			if(!sheet.gallery.empty())
 			{
@@ -2124,9 +2374,10 @@ public:
 				if(!sheet.heading.empty())
 				{
 					keep(std::make_shared<CLabel>(width / 2, y + 10, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, sheet.heading));
+					keepRows(y + 10 - small / 2, small);
 					y += 22;
 				}
-				// K, November 5th: "give the template previews the entire width of the description/preview sidebar" and "stack underground preview vertically";
+				// November 5th: "give the template previews the entire width of the description/preview sidebar" and "stack underground preview vertically";
 				// each picture spans the column from the panel's frame to the scrollbar, in its own proportions
 				const int pictureWidth = width - 2 * 2;
 				const auto placeImage = [&](const std::string & imageName) -> Rect
@@ -2147,6 +2398,7 @@ public:
 					if(!shown.layers[layer].label.empty())
 					{
 						keep(std::make_shared<CLabel>(width / 2, y + 10, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, shown.layers[layer].label));
+						keepRows(y + 10 - small / 2, small);
 						y += 22;
 					}
 					const Rect placed = placeImage(shown.layers[layer].image);
@@ -2158,19 +2410,21 @@ public:
 				}
 				if(!shown.legend.empty())
 				{
-					const Rect placed = placeImage(shown.legend);
-					if(placed.w > 0)
-						y += placed.h + 6;
+					const int legendTop = y;
+					y = legend(y, width);
+					for(int at = legendTop; at + 16 <= y; at += 16)
+						rows.emplace_back(at, at + 16);
 				}
 				if(!shown.caption.empty())
 				{
-					auto caption = keep(std::make_shared<CMultiLineLabel>(Rect(14, y, width - 28, 200), FONT_TINY, ETextAlignment::TOPCENTER, Colors::WHITE));
+					auto caption = keep(std::make_shared<CMultiLineLabel>(Rect(14, y, width - 28, 200), FONT_SMALL, ETextAlignment::TOPCENTER, Colors::WHITE));
 					caption->setText(shown.caption);
 					caption->pos.h = caption->textSize.y;
+					keepRows(y, caption->textSize.y);
 					y += caption->textSize.y + 8;
 				}
 			}
-			// K, November 5th: "the title should be first, then the previews, the brief description or most important parts, and then the full/rest of the
+			// November 5th: "the title should be first, then the previews, the brief description or most important parts, and then the full/rest of the
 			// description": the original game's facts box is part of the rest, after the brief
 			for(const std::string * text : {&sheet.brief, &sheet.specs, &sheet.body})
 			{
@@ -2184,12 +2438,15 @@ public:
 					specs->pos.h = specs->textSize.y;
 					keep(std::make_shared<TransparentFilledRectangle>(Rect(12, y, width - 24, boxHeight), ColorRGBA(0, 0, 0, 0), ColorRGBA(212, 175, 55, 255), 1));
 					keep(std::make_shared<CLabel>(width / 2, y + 16, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, tabText("template.details.specs")));
+					keepRows(y + 16 - small / 2, small);
+					keepRows(y + 30, specs->textSize.y);
 					y += boxHeight + 10;
 					continue;
 				}
 				auto label = keep(std::make_shared<CMultiLineLabel>(Rect(14, y, width - 28, 20000), FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE));
 				label->setText(*text);
 				label->pos.h = label->textSize.y;
+				keepRows(y, label->textSize.y);
 				y += label->textSize.y + 10;
 			}
 			columnHeight = std::max(y + 4, area.h);
@@ -2199,11 +2456,11 @@ public:
 		column->showAll(*rendered);
 
 		const int view = area.h - 4;
-		slider->setAmount(columnHeight - 4);
+		slider->setAmount(view / STEP + (std::max(0, columnHeight - 4 - view) + STEP - 1) / STEP);
 		slider->block(columnHeight - 4 <= view);
 		if(toTop)
 			slider->scrollTo(0, false);
-		scroll = std::min(slider->getValue(), std::max(0, columnHeight - 4 - view));
+		scroll = std::min(slider->getValue() * STEP, std::max(0, columnHeight - 4 - view));
 	}
 
 	void showAll(Canvas & to) override
@@ -2212,8 +2469,17 @@ public:
 		if(rendered)
 		{
 			const int view = area.h - 4;
-			Canvas visible(*rendered, Rect(0, scroll + 2, columnWidth(), std::min(view, columnHeight - scroll - 2)));
-			to.draw(visible, pos.topLeft() + Point(0, 2));
+			// whole lines only: one that the top or the bottom edge would cut is left out
+			int top = scroll + 2;
+			int bottom = top + std::min(view, columnHeight - top);
+			for(const auto & row : rows)
+				if(row.x < top && row.y > top)
+					top = row.y;
+			for(const auto & row : rows)
+				if(row.x < bottom && row.y > bottom)
+					bottom = row.x;
+			Canvas visible(*rendered, Rect(0, top, columnWidth(), std::max(0, bottom - top)));
+			to.draw(visible, pos.topLeft() + Point(0, top - scroll));
 			// S246: the live layout over each level's picture that is wholly in view
 			if(!liveKey.empty())
 			{
@@ -2233,7 +2499,7 @@ public:
 				}
 			}
 		}
-		to.drawBorder(Rect(pos.topLeft(), Point(area.w, area.h)), ColorRGBA(212, 175, 55, 255), 2); // the panel's gold frame, over the column's edges
+		to.drawBorder(Rect(pos.topLeft(), Point(area.w, area.h)), ColorRGBA(255, 255, 255, 70), 1); // the lobby boxes' light edge, on any interface color
 		slider->showAll(to);
 	}
 
@@ -2441,8 +2707,11 @@ public:
 		const auto * start = GAME->server().si.get();
 		// Random gets none (its pick changes with the seed, so no one picture is true for it); the open layout (Classic, stored empty) is the generator
 		// with no --template
-		if(values[id] != RANDOM_TEMPLATE && start && start->mapGenOptions && MapGenPreview::applies(*start->mapGenOptions))
-			liveKey = MapGenPreview::requestWith(*start->mapGenOptions, *start, {{"--template", values[id]}});
+		std::map<std::string, std::string> replaced = {{"--template", values[id]}};
+		if(const auto found = liveArgs.find(id); found != liveArgs.end())
+			replaced = found->second;
+		if(!replaced.empty() && values[id] != RANDOM_TEMPLATE && start && start->mapGenOptions && MapGenPreview::applies(*start->mapGenOptions))
+			liveKey = MapGenPreview::requestWith(*start->mapGenOptions, *start, replaced);
 	}
 
 	/// S279: the water layout window's row (WaterLayoutMenu): its name, the module's picture until the live one lands, its one line and its description.
@@ -2480,7 +2749,7 @@ public:
 		liveKey = MapGenPreview::requestWith(*start->mapGenOptions, *start, replaced);
 	}
 
-	/// S246 (K, November 15th: "we should be sure to be careful that these are accurate"): once the shown template's live layout lands, the pictures are
+	/// S246 (November 15th: "we should be sure to be careful that these are accurate"): once the shown template's live layout lands, the pictures are
 	/// that layout's own levels (a level the lobby's settings do not make is not shown) and the caption says what made them; the module's legend stays
 	void showLive(const JsonNode & layout)
 	{
@@ -2496,17 +2765,29 @@ public:
 		const int content = params["waterContent"].isNumber() ? static_cast<int>(params["waterContent"].Float()) : WATER_NONE;
 		// the water layout window's row shows its own layout (S279), the template window the lobby's
 		const int shape = waterStop >= 0 ? waterStop : (params["waterShape"].isNumber() ? static_cast<int>(params["waterShape"].Float()) : -1);
+		// S935 (December 30th: "attention to detail on the template screen"): the line never ends in an empty "water:". Without a stored layout the
+		// amount says which it is (WATER_CHOICES), and with neither a layout nor an amount it is the generator's draw
+		int named = shape;
+		for(const auto & choice : WATER_CHOICES)
+			if(named < 0 && choice.content == content)
+				named = choice.shape;
+		if(named < 0 && content == WATER_TEMPLATE)
+			named = WATER_SHAPE_TEMPLATE;
 		std::string water;
 		if(content == WATER_NONE)
 			water = tabText("template.preview.noWater");
-		else if(shape >= 0 && LIBRARY->generaltexth->identifierExists("vcmi.mapGen.waterShape.stop" + std::to_string(shape)))
-			water = LIBRARY->generaltexth->translate("vcmi.mapGen.waterShape.stop" + std::to_string(shape));
+		else if(named == WATER_SHAPE_TEMPLATE) // the module's stop is called "Template", which says nothing in this line
+			water = tabText("template.preview.templateWater");
+		else if(named >= 0 && LIBRARY->generaltexth->identifierExists("vcmi.mapGen.waterShape.stop" + std::to_string(named)))
+			water = LIBRARY->generaltexth->translate("vcmi.mapGen.waterShape.stop" + std::to_string(named));
+		else
+			water = tabText("random");
 		std::string caption = tabText("template.preview.live");
 		const auto put = [&caption](const std::string & name, const std::string & value) { boost::algorithm::replace_all(caption, "{" + name + "}", value); };
 		put("width", std::to_string(layout["size"]["w"].Integer()));
 		put("height", std::to_string(layout["size"]["h"].Integer()));
 		put("players", std::to_string(layout["starts"].Vector().size()));
-		put("levels", std::to_string(levels));
+		put("levels", tabText(levels > 1 ? "template.preview.twoLevels" : "template.preview.oneLevel"));
 		put("water", water);
 		live.caption = caption;
 		sheet.heading.clear(); // the open layout's "example maps" line: these are not the examples any more
@@ -2519,8 +2800,8 @@ public:
 	}
 };
 
-/// DMB (S279, K November 16th: "woah what the fuck. this menu for water templates was not intended....the old template list side-by-side with the previews
-/// and descriptions is what was desired"; K approved the mockup s279_water_list_mockup.png on November 17th, S289: "Yes, build it as mocked up"). The
+/// DMB (S279, November 16th: "woah what the fuck. this menu for water templates was not intended....the old template list side-by-side with the previews
+/// and descriptions is what was desired"; the player approved the mockup s279_water_list_mockup.png on November 17th, S289: "Yes, build it as mocked up"). The
 /// layouts as the template window's list, the highlighted one's picture, caption, one line and description in the template window's panel beside it
 /// (TemplateInfoPanel::showWater). The picture is S246's live one (the selected template made with that layout), the module's water_<id> picture until it
 /// lands; Random has none (its layout changes with the seed). Random's and Template's texts are DMB's own, from the generator's rule
@@ -2605,26 +2886,328 @@ public:
 };
 
 /// the template list, with the panel beside it
-class TemplateListWindow : public CObjectListWindow
+/// S967, S936 (December 30th: "the template listing column [is] the smallest element/window on screen"; December 31st, on the picture of this window:
+/// "the window is good, but the background texture is not....it should be the same blue as the rest of the stock ui, and change with it according to user
+/// settings"): the list is the main part, every template with its picture and line, a template's subtemplates under it (S926), the picked one's picture
+/// and text on the right. The background and frame are the lobby's own, in the player's interface color.
+class TemplateWindow : public CWindowObject
 {
-	std::shared_ptr<TemplateInfoPanel> panel;
+	static constexpr int WIDTH = 772, HEIGHT = 570, TOP = 54, LIST_X = 12, LIST_W = 446, LIST_H = 462, ROW_H = 66, SUB_H = 42, GAP = 4;
 
-public:
-	TemplateListWindow(const std::vector<std::string> & names, const std::vector<std::string> & values, const JsonNode & infoFile, const std::optional<boost::filesystem::path> & moduleFolder,
-		std::string heading, std::string description, std::function<void(int)> callback, size_t current)
-		: CObjectListWindow(names, nullptr, heading, description, callback, current, std::vector<std::shared_ptr<IImage>>(), true)
+	/// a row of the list: entry is the template's place in `names`, scenario the subtemplate's number under it (-1 for the template's own row)
+	struct Row
 	{
-		OBJECT_CONSTRUCTION;
-		if(!infoFile["templates"].isStruct())
-			return; // a module without template-info.json has no panel
-		const int gap = 6, width = 310, height = 560;
-		panel = std::make_shared<TemplateInfoPanel>(Rect(pos.w + gap, (pos.h - height) / 2, width, height), infoFile, values, names, moduleFolder);
-		panel->show(static_cast<int>(current));
-		// the panel follows the selection however it moved (a click, the arrow keys, a search narrowing the list)
-		onSelectionChanged = [this]() { panel->show(idAt(selected)); panel->redraw(); };
-		moveBy(Point(-(width + gap) / 2, 0)); // the list and the panel together stay centred
+		int entry;
+		int scenario;
+	};
+
+	class RowWidget : public CIntObject
+	{
+	public:
+		std::vector<std::shared_ptr<CIntObject>> parts;
+		std::function<void()> onClick;
+		std::function<void()> onDouble;
+		explicit RowWidget(const Rect & area) : CIntObject(LCLICK | DOUBLECLICK, area.topLeft())
+		{
+			pos.w = area.w;
+			pos.h = area.h;
+		}
+		void clickPressed(const Point &) override { onClick(); }
+		void clickDouble(const Point &) override { onDouble(); }
+	};
+
+	std::vector<std::string> names;
+	std::vector<std::string> values;
+	std::vector<std::string> scenarios; // "Random" first, as the module numbers them
+	std::set<std::string> parents;      // the templates that have them
+	std::vector<std::string> pictures;  // one per entry
+	JsonNode info;
+	std::function<void(int, int)> accept;
+
+	std::shared_ptr<FilledTexturePlayerColored> background;
+	std::shared_ptr<CLabel> title;
+	std::shared_ptr<TransparentFilledRectangle> listFrame;
+	std::shared_ptr<TransparentFilledRectangle> searchFrame;
+	std::shared_ptr<CTextInput> searchBox;
+	std::shared_ptr<CLabel> searchHint;
+	std::shared_ptr<CSlider> slider;
+	std::shared_ptr<TemplateInfoPanel> panel;
+	std::shared_ptr<CButton> ok;
+	std::shared_ptr<CButton> cancel;
+	std::vector<std::shared_ptr<RowWidget>> widgets;
+
+	std::vector<Row> rows;
+	std::string search;
+	int entry = 0;
+	int scenario = 0;
+	int first = 0;
+	bool dirty = false; // the rows are built again at the next tick: a row is never destroyed inside its own click
+
+	bool hasScenarios(int at) const
+	{
+		return at >= 0 && at < static_cast<int>(values.size()) && scenarios.size() > 1 && parents.count(values[at]);
 	}
 
+	static int heightOf(const Row & row)
+	{
+		return row.scenario < 0 ? ROW_H : SUB_H;
+	}
+
+	void listRows()
+	{
+		const std::string wanted = boost::to_lower_copy(search);
+		const auto matches = [&wanted](const std::string & text) { return wanted.empty() || boost::to_lower_copy(text).find(wanted) != std::string::npos; };
+		rows.clear();
+		for(int i = 0; i < static_cast<int>(names.size()); ++i)
+		{
+			std::vector<Row> under;
+			if(hasScenarios(i))
+				for(int n = 0; n < static_cast<int>(scenarios.size()); ++n)
+					if(matches(names[i]) || matches(scenarios[n]))
+						under.push_back({i, n});
+			if(!matches(names[i]) && under.empty())
+				continue;
+			rows.push_back({i, -1});
+			rows.insert(rows.end(), under.begin(), under.end());
+		}
+	}
+
+	/// the first row from which every later one fits: how far the list scrolls
+	int lastFirst() const
+	{
+		int used = 0;
+		for(int i = static_cast<int>(rows.size()) - 1; i >= 0; --i)
+		{
+			used += heightOf(rows[i]) + GAP;
+			if(used > LIST_H)
+				return i + 1;
+		}
+		return 0;
+	}
+
+	bool isPicked(const Row & row) const
+	{
+		return row.entry == entry && row.scenario == (hasScenarios(entry) ? scenario : -1);
+	}
+
+	std::string lineOf(const std::string & name) const
+	{
+		const JsonNode & line = info["templates"][name]["oneLine"];
+		return line.isString() ? line.String() : std::string();
+	}
+
+	/// a row's line as it fits: one too wide ends on a whole word with "...", never in the middle of a letter (the lead, December 31st)
+	static std::string fitted(std::string text, int width)
+	{
+		const auto & font = ENGINE->renderHandler().loadFont(FONT_SMALL);
+		if(static_cast<int>(font->getStringWidth(text.c_str())) <= width)
+			return text;
+		for(size_t space = text.rfind(' '); space != std::string::npos; space = text.rfind(' '))
+		{
+			text.resize(space);
+			if(static_cast<int>(font->getStringWidth((text + "...").c_str())) <= width)
+				break;
+		}
+		return text + "...";
+	}
+
+	void build()
+	{
+		dirty = false;
+		OBJECT_CONSTRUCTION;
+		widgets.clear();
+		first = std::clamp(first, 0, lastFirst());
+		int y = TOP + 2;
+		for(int i = first; i < static_cast<int>(rows.size()); ++i)
+		{
+			const Row row = rows[i];
+			const int height = heightOf(row);
+			if(y + height > TOP + LIST_H)
+				break;
+			const int indent = row.scenario < 0 ? 0 : 44;
+			auto widget = std::make_shared<RowWidget>(Rect(LIST_X + 4 + indent, y, LIST_W - 8 - indent, height));
+			widget->onClick = [this, row]()
+			{
+				const bool same = entry == row.entry;
+				entry = row.entry;
+				scenario = row.scenario >= 0 ? row.scenario : same ? scenario : 0;
+				dirty = true;
+			};
+			widget->onDouble = [this]() { choose(); };
+			{
+				OBJECT_CONSTRUCTION_TARGETED(widget.get());
+				auto & parts = widget->parts;
+				const bool picked = isPicked(row);
+				parts.push_back(std::make_shared<TransparentFilledRectangle>(Rect(0, 0, widget->pos.w, height), ColorRGBA(0, 0, 0, picked ? 120 : 60),
+					picked ? ColorRGBA(255, 222, 0, 255) : ColorRGBA(255, 255, 255, 30), picked ? 2 : 1));
+				if(row.scenario < 0)
+				{
+					const std::string & picture = pictures[row.entry];
+					const Point size(ROW_H - 8, ROW_H - 8);
+					if(!picture.empty())
+					{
+						auto image = std::make_shared<CPicture>(ImagePath::builtin(picture), Point(4, 4));
+						image->scaleTo(size);
+						parts.push_back(image);
+					}
+					else
+					{
+						parts.push_back(std::make_shared<TransparentFilledRectangle>(Rect(Point(4, 4), size), ColorRGBA(0, 0, 0, 120), ColorRGBA(255, 255, 255, 60), 1));
+						parts.push_back(std::make_shared<CLabel>(4 + size.x / 2, 4 + size.y / 2, FONT_BIG, ETextAlignment::CENTER, Colors::YELLOW, "?"));
+					}
+					parts.push_back(std::make_shared<CLabel>(ROW_H + 6, 20, FONT_MEDIUM, ETextAlignment::CENTERLEFT, Colors::YELLOW, names[row.entry], widget->pos.w - ROW_H - 12));
+					parts.push_back(std::make_shared<CLabel>(ROW_H + 6, 45, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::WHITE, fitted(lineOf(names[row.entry]), widget->pos.w - ROW_H - 12)));
+				}
+				else
+				{
+					parts.push_back(std::make_shared<CLabel>(10, 12, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::YELLOW, scenarios[row.scenario], widget->pos.w - 16));
+					parts.push_back(std::make_shared<CLabel>(10, 30, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::WHITE,
+						fitted(row.scenario == 0 ? tabText("template.scenarioRandom") : lineOf(scenarios[row.scenario]), widget->pos.w - 16)));
+				}
+			}
+			widgets.push_back(widget);
+			y += height + GAP;
+		}
+		slider->setAmount(lastFirst() + 1);
+		slider->scrollTo(first, false);
+		slider->block(lastFirst() == 0);
+		// the panel's entries are the list's, then the subtemplates
+		panel->show(hasScenarios(entry) ? static_cast<int>(names.size()) + scenario : entry);
+		redraw();
+	}
+
+	/// the picked row brought into view (the arrow keys, the row the window opens on)
+	void reveal()
+	{
+		for(int i = 0; i < static_cast<int>(rows.size()); ++i)
+		{
+			if(!isPicked(rows[i]))
+				continue;
+			first = std::min(first, i);
+			const auto fits = [this](int from, int target)
+			{
+				int used = 0;
+				for(int k = from; k <= target; ++k)
+					used += heightOf(rows[k]) + GAP;
+				return used <= LIST_H;
+			};
+			while(!fits(first, i))
+				first++;
+			return;
+		}
+	}
+
+	void step(int by)
+	{
+		if(rows.empty())
+			return;
+		int at = -1;
+		for(int i = 0; i < static_cast<int>(rows.size()) && at < 0; ++i)
+			if(isPicked(rows[i]))
+				at = i;
+		int next = std::clamp(at + by, 0, static_cast<int>(rows.size()) - 1);
+		// a template with subtemplates is picked through them: its own row is passed over
+		if(rows[next].scenario < 0 && hasScenarios(rows[next].entry) && next + by >= 0 && next + by < static_cast<int>(rows.size()))
+			next += by;
+		entry = rows[next].entry;
+		scenario = std::max(rows[next].scenario, 0);
+		reveal();
+		dirty = true;
+	}
+
+	void choose()
+	{
+		const int picked = entry;
+		const int under = hasScenarios(entry) ? scenario : -1;
+		const auto done = accept;
+		close();
+		done(picked, under);
+	}
+
+	void tick(uint32_t) override
+	{
+		if(dirty)
+			build();
+	}
+
+	void keyPressed(EShortcut key) override
+	{
+		if(key == EShortcut::MOVE_UP)
+			step(-1);
+		if(key == EShortcut::MOVE_DOWN)
+			step(1);
+	}
+
+	void showAll(Canvas & to) override
+	{
+		CWindowObject::showAll(to);
+		CMessage::drawBorder(menuColour(), to, pos.w + 28, pos.h + 29, pos.x - 14, pos.y - 15); // the game's own dialog frame, in the interface's color
+	}
+
+public:
+	TemplateWindow(std::vector<std::string> entryNames, std::vector<std::string> entryValues, std::vector<std::string> subtemplates, std::set<std::string> withSubtemplates,
+		const JsonNode & infoFile, const std::optional<boost::filesystem::path> & moduleFolder, const std::string & heading, size_t current, int currentScenario,
+		std::function<void(int, int)> onAccept)
+		: CWindowObject(0), names(std::move(entryNames)), values(std::move(entryValues)), scenarios(std::move(subtemplates)), parents(std::move(withSubtemplates)),
+		  info(infoFile), accept(std::move(onAccept)), entry(static_cast<int>(current))
+	{
+		OBJECT_CONSTRUCTION;
+		pos = Rect(0, 0, WIDTH, HEIGHT);
+		center();
+		scenario = std::clamp(currentScenario, 0, std::max(static_cast<int>(scenarios.size()) - 1, 0));
+		addUsedEvents(KEYBOARD | TIME);
+
+		background = std::make_shared<FilledTexturePlayerColored>(Rect(0, 0, WIDTH, HEIGHT));
+		background->setPlayerColor(menuColour());
+		title = std::make_shared<CLabel>(20, 27, FONT_BIG, ETextAlignment::CENTERLEFT, Colors::YELLOW, heading);
+		const Rect box(282, 17, 190, 20);
+		searchFrame = std::make_shared<TransparentFilledRectangle>(Rect(box.x - 1, box.y - 1, box.w + 2, box.h + 2), ColorRGBA(0, 0, 0, 100), ColorRGBA(255, 255, 255, 70), 1);
+		searchHint = std::make_shared<CLabel>(box.center().x, box.center().y, FONT_SMALL, ETextAlignment::CENTER, ColorRGBA(190, 190, 200, 255),
+			LIBRARY->generaltexth->translate("vcmi.spellBook.search"));
+		searchBox = std::make_shared<CTextInput>(box, FONT_SMALL, ETextAlignment::CENTER, true);
+		searchBox->hideCursorWhenEmpty();
+		searchBox->setCallback([this](const std::string & text)
+		{
+			search = text;
+			searchHint->setEnabled(text.empty());
+			first = 0;
+			listRows();
+			dirty = true;
+		});
+		listFrame = std::make_shared<TransparentFilledRectangle>(Rect(LIST_X, TOP - 2, LIST_W + 20, LIST_H + 8), ColorRGBA(0, 0, 0, 40), ColorRGBA(255, 255, 255, 70), 1);
+		slider = std::make_shared<CSlider>(Point(LIST_X + LIST_W + 1, TOP + 2), LIST_H, [this](int to) { if(to != first) { first = to; dirty = true; } }, 1, 1, 0,
+			Orientation::VERTICAL, CSlider::BLUE);
+		slider->setTrackColor(ColorRGBA(0, 0, 0, 120));
+		slider->setScrollBounds(Rect(pos.x + LIST_X, pos.y + TOP, LIST_W + 20, LIST_H) - slider->pos.topLeft());
+
+		std::string parent;
+		for(const auto & value : values)
+			if(parent.empty() && parents.count(value))
+				parent = value;
+		std::vector<std::string> panelValues = values;
+		std::vector<std::string> panelNames = names;
+		for(size_t n = 0; n < scenarios.size(); ++n)
+		{
+			panelValues.push_back(n == 0 ? parent : scenarios[n]);
+			panelNames.push_back(n == 0 ? parent : scenarios[n]);
+		}
+		panel = std::make_shared<TemplateInfoPanel>(Rect(LIST_X + LIST_W + 28, TOP - 2, WIDTH - LIST_X * 2 - LIST_W - 28, LIST_H + 8), info, panelValues, panelNames, moduleFolder);
+		for(size_t n = 0; n < scenarios.size(); ++n)
+		{
+			std::map<std::string, std::string> arguments;
+			if(n > 0 && !parent.empty())
+				arguments = {{"--template", parent}, {"--bio.scenario", std::to_string(n)}};
+			panel->liveArgs[static_cast<int>(values.size() + n)] = arguments;
+		}
+		for(const auto & name : names)
+			pictures.push_back(panel->thumbnail(name));
+
+		ok = std::make_shared<CButton>(Point(WIDTH / 2 - 130, HEIGHT - 44), AnimationPath::builtin("MuBchck"), CButton::tooltip(), [this]() { choose(); }, EShortcut::GLOBAL_ACCEPT);
+		cancel = std::make_shared<CButton>(Point(WIDTH / 2 + 60, HEIGHT - 44), AnimationPath::builtin("MuBcanc"), CButton::tooltip(), [this]() { close(); }, EShortcut::GLOBAL_CANCEL);
+		listRows();
+		reveal();
+		build();
+	}
 };
 }
 
@@ -2656,8 +3239,8 @@ static bool chooseWaterLayout(const std::string & modID, const std::string & set
 
 void MapGenTab::chooseTemplate()
 {
-	// only the templates K approved (approved-templates.json), whatever the install offers; the generator fits the template
-	// to the map instead of refusing it (MapGen, September 27th, for K's "never refuse"). With one approved there is nothing
+	// only the templates the player approved (approved-templates.json), whatever the install offers; the generator fits the template
+	// to the map instead of refusing it (MapGen, September 27th, for the player's "never refuse"). With one approved there is nothing
 	// to choose between: it is the only entry. With none or several: None (the generator's own layout), Random (which it
 	// rolls from the templates that fit) and then each.
 	const auto approved = approvedNames();
@@ -2702,20 +3285,32 @@ void MapGenTab::chooseTemplate()
 			details = JsonNode(text.data(), text.size(), "template-info.json");
 		}
 	}
-	ENGINE->windows().createAndPushWindow<TemplateListWindow>(names, values, details, moduleFolder,
-		tabText("template.hover"),
-		tabText("template.choose"),
-		[this, values](int index)
+	// S926: the module numbers a template's subtemplates as its "scenario" stops and names the templates that have them ("shownFor")
+	std::vector<std::string> scenarios;
+	for(int n = 0; LIBRARY->generaltexth->identifierExists("vcmi.mapGen.scenario.stop" + std::to_string(n)); ++n)
+		scenarios.push_back(LIBRARY->generaltexth->translate("vcmi.mapGen.scenario.stop" + std::to_string(n)));
+	std::set<std::string> parents;
+	for(const auto & parent : std::as_const(shownFor)["scenario"].Vector())
+		parents.insert(parent.String());
+	const JsonNode & stored = persistentStorage["mapGen"]["params"]["scenario"];
+	ENGINE->windows().createAndPushWindow<TemplateWindow>(names, values, scenarios, parents, details, moduleFolder, tabText("template.hover"), current,
+		stored.isNumber() ? static_cast<int>(stored.Float()) : 0,
+		[this, values](int index, int under)
 		{
 			{
 				Settings entry = persistentStorage.write["mapGen"]["map"]["template"];
 				entry->String() = index >= 0 && index < static_cast<int>(values.size()) ? values[index] : std::string();
 				Settings openLayout = persistentStorage.write["mapGen"]["map"]["openLayout"];
 				openLayout->Integer() = 0;
+				if(under >= 0)
+				{
+					Settings picked = persistentStorage.write["mapGen"]["params"]["scenario"];
+					picked->Integer() = under;
+				}
 			}
 			refreshPages();
 			updateMapInfoByHost();
-		}, current);
+		});
 }
 
 void MapGenTab::generate()
@@ -2804,7 +3399,8 @@ void MapGenTab::generate()
 	}
 	// every setting the tab has stored (persistentStorage mapGen.params.*) as --bio.<name> <value>;
 	// one never touched is absent, and the generator uses its own default
-	for(const auto & lever : persistentStorage["mapGen"]["params"].Struct())
+	const JsonNode sent = lockedSettings(); // S931: as at Begin, what the picked subtemplate locks is sent with its value
+	for(const auto & lever : sent["params"].Struct())
 	{
 		if(!lever.second.isNumber())
 			continue;
@@ -2849,7 +3445,7 @@ void MapGenTab::generate()
 		{
 			const std::string title = "{" + tabText("generate.hover") + "}\n\n";
 
-			// DMB's mod catalog is asked first (K, October 18th: never a refusal). The check hashes the whole
+			// DMB's mod catalog is asked first (October 18th: never a refusal). The check hashes the whole
 			// generator folder, so it runs here, off the game's main thread; a mismatch is a notice the player
 			// answers on the main thread (check mark: run it anyway and remember this version; cross: cancel),
 			// waited for here for ten minutes at most.

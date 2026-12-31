@@ -165,9 +165,9 @@ public:
 	void setRequiredHumanPlayers(size_t players);
 	void restoreLastSelection();
 	bool checkNameFilter(const std::string & fullstring) const;
-	/// DMB (K, November 4th): a guest's list is the host's maps, read-only, with the host's map highlighted
+	/// DMB (November 4th): a guest's list is the host's maps, read-only, with the host's map highlighted
 	void showHostMap();
-	/// DMB (K, November 4th): a player joined or left: filter again, keep the highlight, send no map
+	/// DMB (November 4th): a player joined or left: filter again, keep the highlight, send no map
 	void refilter(size_t requiredHumanPlayers);
 
 private:

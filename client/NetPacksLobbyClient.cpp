@@ -216,7 +216,7 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyGuiAction(LobbyGuiAction & pack
 	if(!handler.isGuest())
 		return;
 
-	// DMB (K, October 9th): the host's page is remembered, and shown now, and again after every change of the lobby's state (a new map
+	// DMB (October 9th): the host's page is remembered, and shown now, and again after every change of the lobby's state (a new map
 	// closed the page a guest had open) and when the lobby screen is made after the host said (a guest who joins)
 	handler.hostViewAction = pack.action;
 	handler.hostViewGenerator = pack.generator;
@@ -335,7 +335,7 @@ static void startTestGame(CServerHandler & handler)
 		handler.setDifficulty(int(difficulty.Integer()));
 	}
 
-	// DMB (S065, K 11-07: "as long is it started with the same conditions as nullkiller"): every seat's starting bonus pinned for an
+	// DMB (S065, 11-07: "as long is it started with the same conditions as nullkiller"): every seat's starting bonus pinned for an
 	// unattended run, as the difficulty is ("none", "gold", "resource", "artifact"; absent or anything else leaves the stock RANDOM)
 	const std::string bonus = settings["ai"]["testmapStartingBonus"].String();
 	const std::map<std::string, PlayerStartingBonus> names = {{"none", PlayerStartingBonus::NONE}, {"gold", PlayerStartingBonus::GOLD},

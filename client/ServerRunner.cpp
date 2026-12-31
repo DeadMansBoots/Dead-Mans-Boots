@@ -80,7 +80,7 @@ public:
 
 ServerThreadRunner::ServerThreadRunner() = default;
 
-// DMB (S254, K November 15th: "check my newest crash report"): a std::thread still joinable when destroyed ends the program (std::terminate, "Disaster
+// DMB (S254, November 15th: "check my newest crash report"): a std::thread still joinable when destroyed ends the program (std::terminate, "Disaster
 // happened ... but no current exception found"). The runner of a server that was told to stop but never waited for (a cancelled connection, then Host
 // again) was destroyed so; the runner now stops its server and joins its thread itself
 ServerThreadRunner::~ServerThreadRunner()

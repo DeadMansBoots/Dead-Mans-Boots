@@ -14,6 +14,8 @@
 #include "bugreport.h"
 #include "helper.h"
 #include "theme.h"
+#include "httpsaccess.h"
+#include "modManager/dmbhandover.h"
 #include "modManager/dmbpackage.h"
 
 #include "../lib/VCMIDirs.h"
@@ -31,7 +33,10 @@
 #include <thread>
 #include <QFile>
 #include <QTimer>
+#include <QEventLoop>
 #include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QNetworkProxyFactory>
 
 // Conan workaround https://github.com/conan-io/conan-center-index/issues/13332
@@ -126,8 +131,11 @@ int MAIN_EXPORT main(int argc, char * argv[])
 
 	launcher::prepare();
 
+	// DMB: only for the tests with a server on this computer (httpsaccess.h)
+	HttpsAccess::plainToo = qEnvironmentVariable("DMB_TEST_PACKAGES") == "1" && qEnvironmentVariable("DMB_TEST_PLAIN_BY_CURL") == "1";
+
 	// DMB: "VCMI_launcher.exe --report" (started by the crash dialog) makes and sends a bug report and nothing else
-	// "VCMI_launcher.exe --report-crash" is started by the game's crash handler, with no window: it builds the report and sends it (K, October 10th: "you can't
+	// "VCMI_launcher.exe --report-crash" is started by the game's crash handler, with no window: it builds the report and sends it (October 10th: "you can't
 	// see crashes you should")
 	if(app.arguments().contains("--report-crash"))
 	{
@@ -142,7 +150,7 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	}
 
 	// "VCMI_launcher.exe --report-event KIND REASON" is started by the game (lib/DmbIssueReport.h) when it detects an anomaly that is no crash: a lost connection, a
-	// request the server refused. The same report as for a crash (without a dump), under the same consent (K, October 19th: "VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY")
+	// request the server refused. The same report as for a crash (without a dump), under the same consent (October 19th: "VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY")
 	const int eventAt = app.arguments().indexOf("--report-event");
 	if(eventAt >= 0 && eventAt + 2 < app.arguments().size())
 	{
@@ -171,7 +179,7 @@ int MAIN_EXPORT main(int argc, char * argv[])
 			out.write((report.zipPath + "\n" + report.error + "\n" + sent + "\n" + report.crash).toUtf8());
 		return 0;
 	}
-	// "--crash-window <dump>" is started by the game's crash handler, in the player's view (K, October 13th): one window with Send report and Don't send
+	// "--crash-window <dump>" is started by the game's crash handler, in the player's view (October 13th): one window with Send report and Don't send
 	const int crashWindow = app.arguments().indexOf("--crash-window");
 	if(crashWindow >= 0 && crashWindow + 1 < app.arguments().size())
 	{
@@ -200,29 +208,104 @@ int MAIN_EXPORT main(int argc, char * argv[])
 		BugReport::run(nullptr, "after a crash");
 		return 0;
 	}
-	// DMB: "--check-package <file> <verdict file> [--into <mods folder>]" checks a .dmb with no window (and installs it into the folder given), and writes
-	// "ok" or "refused" and the reason: the Reviewer's crafted-package tests run against this, never against a player's folders
+	// DMB: "--check-package <file> <verdict file> [--into <mods folder> --maps <maps folder> [--replace-maps]]" checks a .dmb with no window (and installs
+	// it into the folders given), and writes "ok" or "refused" and the reason: the crafted-package tests run against this, never against a player's folders
 	// test switches: only with DMB_TEST_PACKAGES=1 in the environment, so a player's launcher never installs or writes a package without its window
 	const bool packageTests = qEnvironmentVariable("DMB_TEST_PACKAGES") == "1";
+	// DMB: "--fetch <address> <verdict file> <body file> [--post <file> <type>]" asks one address with the network access that the update check, the
+	// installer's download, the bug reports and the picture download use, with no window: the release check fetches the update notice with it (S972)
+	const int fetchAt = app.arguments().indexOf("--fetch");
+	if(packageTests && fetchAt >= 0 && fetchAt + 3 < app.arguments().size())
+	{
+		const QStringList args = app.arguments();
+		HttpsAccess network;
+		QNetworkRequest request{QUrl(args.at(fetchAt + 1))};
+		request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+		const int postAt = args.indexOf("--post");
+		QFile sent(postAt >= 0 && postAt + 2 < args.size() ? args.at(postAt + 1) : QString());
+		QNetworkReply * reply = nullptr;
+		if(sent.fileName().isEmpty())
+			reply = network.get(request);
+		else
+		{
+			sent.open(QIODevice::ReadOnly);
+			request.setHeader(QNetworkRequest::ContentTypeHeader, args.at(postAt + 2));
+			reply = network.post(request, &sent);
+		}
+		QEventLoop loop;
+		int steps = 0;
+		QObject::connect(reply, &QNetworkReply::downloadProgress, &loop, [&steps]() { ++steps; });
+		QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+		QTimer::singleShot(args.contains("--stop-early") ? 300 : 100 * 1000, &loop, &QEventLoop::quit);
+		loop.exec();
+		if(!reply->isFinished())
+			reply->abort();
+		const QByteArray body = reply->readAll();
+		QFile bodyFile(args.at(fetchAt + 3));
+		if(bodyFile.open(QIODevice::WriteOnly))
+			bodyFile.write(body);
+		QFile out(args.at(fetchAt + 2));
+		if(out.open(QIODevice::WriteOnly))
+			out.write(QString("%1 status %2, %3 bytes, %4 steps: %5").arg(reply->error() == QNetworkReply::NoError ? "ok" : "failed")
+				.arg(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()).arg(body.size()).arg(steps).arg(reply->errorString()).toUtf8());
+		return 0;
+	}
 	const int checkAt = app.arguments().indexOf("--check-package");
 	if(packageTests && checkAt >= 0 && checkAt + 2 < app.arguments().size())
 	{
 		const QStringList args = app.arguments();
 		const int intoAt = args.indexOf("--into");
+		const int mapsAt = args.indexOf("--maps");
 		QString verdict;
-		if(intoAt >= 0 && intoAt + 1 < args.size())
+		if(intoAt >= 0 && intoAt + 1 < args.size() && mapsAt >= 0 && mapsAt + 1 < args.size())
 		{
 			QString reason;
-			verdict = DmbPackage::install(args.at(checkAt + 1), args.at(intoAt + 1), QString(DMB_VERSION_STRING), reason) ? QString("ok installed") : "refused " + reason;
+			if(args.contains("--sweep")) // as the window does before it reads a package
+				DmbPackage::sweep(args.at(intoAt + 1), args.at(mapsAt + 1));
+			verdict = DmbPackage::install(args.at(checkAt + 1), args.at(intoAt + 1), args.at(mapsAt + 1), QString(DMB_VERSION_STRING), args.contains("--replace-maps"), reason)
+				? QString("ok installed") : "refused " + reason;
 		}
 		else
 		{
 			const auto inspection = DmbPackage::inspect(args.at(checkAt + 1), QString(DMB_VERSION_STRING));
-			verdict = inspection.ok ? "ok " + inspection.manifest.id + " " + inspection.manifest.version : "refused " + inspection.reason;
+			QStringList ids;
+			for(const auto & mod : inspection.manifest.mods)
+				ids << mod.id + " " + mod.version;
+			verdict = inspection.ok ? QString("ok mods: %1; maps: %2; warnings: %3").arg(ids.join(", "), inspection.manifest.maps().join(", "), inspection.warnings.join(" "))
+				: "refused " + inspection.reason + (inspection.header == DmbPackage::Header::NONE ? " [no header]" : inspection.header == DmbPackage::Header::WRONG ? " [wrong header]" : " [ours]");
 		}
 		QFile out(args.at(checkAt + 2));
 		if(out.open(QIODevice::WriteOnly))
 			out.write(verdict.toUtf8());
+		return 0;
+	}
+	// DMB: "--other-program <file> <verdict file> [--start]" says which other program would be offered for a .dmb (from the scratch key DMB_TEST_CLASSES names),
+	// with the command line it would get, and starts it with --start: no window
+	const int otherAt = app.arguments().indexOf("--other-program");
+	if(packageTests && otherAt >= 0 && otherAt + 2 < app.arguments().size())
+	{
+		const QStringList args = app.arguments();
+		const auto program = DmbHandover::otherProgram();
+		QString verdict = !program.known() ? QString("none") : program.name + "|" + DmbHandover::commandLine(program.command, args.at(otherAt + 1)).join("|");
+		if(program.known() && args.contains("--start"))
+			verdict += DmbHandover::open(program, args.at(otherAt + 1)) ? "|started" : "|not started";
+		if(DmbHandover::cameBack(args.at(otherAt + 1)))
+			verdict += "|came back";
+		QFile out(args.at(otherAt + 2));
+		if(out.open(QIODevice::WriteOnly))
+			out.write(verdict.toUtf8());
+		return 0;
+	}
+	// DMB: "--make-pack <out.dmb> <verdict file> <mod folder or map>..." makes a package of several mods and maps with no window (format 2)
+	const int packAt = app.arguments().indexOf("--make-pack");
+	if(packageTests && packAt >= 0 && packAt + 3 < app.arguments().size())
+	{
+		const QStringList args = app.arguments();
+		QString reason;
+		const bool made = DmbPackage::makePack(args.mid(packAt + 3), args.at(packAt + 1), QString(DMB_VERSION_STRING), reason);
+		QFile out(args.at(packAt + 2));
+		if(out.open(QIODevice::WriteOnly))
+			out.write((made ? QString("ok made") : "refused " + reason).toUtf8());
 		return 0;
 	}
 	// DMB: "--make-package <mod folder> <out.dmb> <verdict file>" makes a package with no window (the launcher's Export as .dmb), for tests

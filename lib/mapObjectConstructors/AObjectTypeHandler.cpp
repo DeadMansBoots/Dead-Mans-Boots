@@ -62,7 +62,7 @@ static ui32 loadJsonOrMax(const JsonNode & input)
 
 void AObjectTypeHandler::init(LibraryLoadContext & context, const JsonNode & input)
 {
-	// DMB (K, October 23rd: "den of thieves needs a description"): the pop-up's line under the name, translatable like the name
+	// DMB (October 23rd: "den of thieves needs a description"): the pop-up's line under the name, translatable like the name
 	if(input["popupDescription"].isString() && !input["popupDescription"].String().empty())
 	{
 		context.lib.generaltexth->registerString(modScope, TextIdentifier(getPopupDescriptionTextID()), input["popupDescription"]);

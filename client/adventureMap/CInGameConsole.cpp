@@ -174,7 +174,7 @@ void CInGameConsole::addMessage(const std::string & timeFormatted, const std::st
 
 	ENGINE->windows().totalRedraw(); // FIXME: ingame console has no parent widget set
 
-	// DMB (K, the Options of the chat panel): the chime for a new line can be turned off
+	// DMB (the Options of the chat panel): the chime for a new line can be turned off
 	if(!settings["general"]["chatSound"].Bool())
 		return;
 
@@ -329,7 +329,7 @@ void CInGameConsole::showRecentChatHistory()
 
 void CInGameConsole::startEnteringText()
 {
-	// DMB (K, chat redesign): the chat line is the console panel on the map, not the status bar
+	// DMB (chat redesign): the chat line is the console panel on the map, not the status bar
 	ChatConsoleWindow::requestOpen();
 	return;
 

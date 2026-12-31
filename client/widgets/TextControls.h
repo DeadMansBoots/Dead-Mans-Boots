@@ -68,7 +68,7 @@ public:
 
 /// DMB: a label carved into the gold as the game's own gold buttons carve their words
 /// (GameLettering::carved), for text over gold bars; a layout asks for it with "style": "engraved"
-/// (K, September 27th: "we missed the mark on the black on gold font")
+/// (September 27th: "we missed the mark on the black on gold font")
 class CEngravedLabel : public CLabel
 {
 	std::shared_ptr<IImage> carving;
@@ -85,7 +85,7 @@ class CEngravedLabel : public CLabel
 public:
 	CEngravedLabel(int x, int y, EFonts font, ETextAlignment align, const std::string & text, int maxWidth = 0);
 	void showAll(Canvas & to) override;
-	/// S313: the lettering at a smaller size, for a smaller gold bar (K: "probably to shrink it's size")
+	/// S313: the lettering at a smaller size, for a smaller gold bar ("probably to shrink it's size")
 	void setLetteringCapitals(int capitals);
 };
 

@@ -71,7 +71,7 @@ private:
 public:
 	std::mutex interfaceMutex;
 
-	/// DMB (S466, K 11-22: "SOMETIMES WHEN A PLAYER OPENS THE HERO PICK MENU, THE UI BECOMES UNRESPONSIVE"): what the input-wait log line
+	/// DMB (S466, 11-22: "SOMETIMES WHEN A PLAYER OPENS THE HERO PICK MENU, THE UI BECOMES UNRESPONSIVE"): what the input-wait log line
 	/// reports: the last frame's parts, when the lobby last changed, and the open picker's widget count (-1: no picker open)
 	struct StallDiag
 	{

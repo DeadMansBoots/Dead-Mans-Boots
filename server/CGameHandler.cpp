@@ -419,7 +419,7 @@ void CGameHandler::handleClientDisconnection(GameConnectionID connectionID, cons
 		}
 	}
 
-	// S612 (K, November 28th: "The host needs to be prompted"): the host is asked about each of these seats (CVCMIServer::clientDisconnected), with the player's name. This
+	// S612 (November 28th: "The host needs to be prompted"): the host is asked about each of these seats (CVCMIServer::clientDisconnected), with the player's name. This
 	// box said the same and held the host's program until it was closed: with two players gone the second question came minutes late
 	for (const auto & inGamePlayer : remainingPlayers)
 	{
@@ -1702,7 +1702,7 @@ void CGameHandler::heroExchange(ObjectInstanceID hero1, ObjectInstanceID hero2)
 
 	if (gameInfo().getPlayerRelations(h1->getOwner(), h2->getOwner()) != PlayerRelations::ENEMIES)
 	{
-		// DMB: one hero is in one trade at a time; a third hero reaching for one already trading is told so, once (K, October 24th). Every open
+		// DMB: one hero is in one trade at a time; a third hero reaching for one already trading is told so, once (October 24th). Every open
 		// exchange of two heroes counts, shared or not (one with a computer ally's hero has the window on one screen only).
 		for(PlayerColor player(0); player < PlayerColor::PLAYER_LIMIT; ++player)
 			if(const auto * trade = activities->findActivity<GarrisonDialogActivity>(player, [&](const GarrisonDialogActivity & open)
@@ -4785,7 +4785,7 @@ bool CGameHandler::isBlockedByActivities(const CPackForServer *pack, PlayerColor
 	if (activity && activity->blocksPack(pack))
 	{
 		// DMB: a shared trade window opens on the ally's screen while his own requests may be on their way (a step of his hero, often towards the
-		// same trade); such a request is dropped with a log line, without the broadcast to every player's chat (K, October 24th: "fishy" spam)
+		// same trade); such a request is dropped with a log line, without the broadcast to every player's chat (October 24th: "fishy" spam)
 		if(activity->getType() == ActivityType::GarrisonDialog && activity->getPlayers().size() > 1)
 		{
 			logGlobal->info("Player %s is in a trade; dropped %s", player.toString(), typeid(*pack).name());

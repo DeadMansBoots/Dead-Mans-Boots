@@ -31,16 +31,16 @@ ChatChip::ChatChip(const Rect & area, bool onlyWhileOpen)
 {
 	OBJECT_CONSTRUCTION;
 	mapArea = area;
-	// K, November 4th: the minimized box sits offset from the corner garnish (the gold frill and the red orb): right of them, above the frame's bottom line
+	// November 4th: the minimized box sits offset from the corner garnish (the gold frill and the red orb): right of them, above the frame's bottom line
 	pos = Rect(area.x + 40, area.y + area.h - CHIP_H - 4, CHIP_W, CHIP_H);
 	ChatConsoleWindow::chipArea = chipShown() ? pos : Rect();
-	// K's mockup (October 22nd): a framed box in the screen frame's red rail: a red band, a thin gold line, a plum fill. The band is drawn in show(), in the
+	// the player's mockup (October 22nd): a framed box in the screen frame's red rail: a red band, a thin gold line, a plum fill. The band is drawn in show(), in the
 	// colour of the player whose screen it is now: in a hot seat game one chip serves every player (S302)
 	const ColorRGBA gold(232, 204, 120, 255);
 	const ColorRGBA plum(44, 10, 48, 255);
 	frame = std::make_shared<TransparentFilledRectangle>(Rect(1, 2, CHIP_W - 2, CHIP_H - 4), plum, gold, 1);
 	label = std::make_shared<CLabel>(8, CHIP_H / 2, FONT_SMALL, ETextAlignment::CENTERLEFT, Colors::YELLOW, "");
-	// the badge: a round disc, dark red inside a gold ring (K's mockup), drawn as one-pixel rows: a gold disc of radius 8, a dark red one of radius 6 on it
+	// the badge: a round disc, dark red inside a gold ring (the player's mockup), drawn as one-pixel rows: a gold disc of radius 8, a dark red one of radius 6 on it
 	const int centreX = CHIP_W - 15;
 	const int centreY = CHIP_H / 2;
 	for(const auto & [radius, colour] : {std::pair<int, ColorRGBA>(8, gold), std::pair<int, ColorRGBA>(6, ColorRGBA(140, 20, 20, 255))})
@@ -63,7 +63,7 @@ void ChatChip::refreshLabel()
 		return;
 	shownUnread = unread;
 	shownChannel = channel;
-	// "Chat <channel>" and a red badge with the number of lines not yet read (K's mockup)
+	// "Chat <channel>" and a red badge with the number of lines not yet read (the player's mockup)
 	const char * key = ChatConsoleWindow::currentChannel == EChatChannel::TEAM ? "vcmi.chat.channel.team" : ChatConsoleWindow::currentChannel == EChatChannel::SPECTATORS ? "vcmi.chat.channel.spectators" : "vcmi.chat.channel.all";
 	label->setText(LIBRARY->generaltexth->translate("vcmi.chat.window.title") + " " + LIBRARY->generaltexth->translate(key));
 	for(auto & part : badgeParts)

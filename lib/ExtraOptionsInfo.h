@@ -14,7 +14,7 @@ struct DLL_LINKAGE ExtraOptionsInfo
 {
 	bool cheatsAllowed = true;
 	bool unlimitedReplay = false;
-	/// DMB (S632, K, November 29th: "let's just make all versions have both by default. with the setting off, the game behaves as it does in
+	/// DMB (S632, November 29th: "let's just make all versions have both by default. with the setting off, the game behaves as it does in
 	/// vanilla"): every adventure-map dwelling offers the basic and the upgraded versions of its creatures
 	bool dwellingsOfferUpgrades = true;
 	/// if set, client stores every received netpack on disk so the whole game can be replayed later

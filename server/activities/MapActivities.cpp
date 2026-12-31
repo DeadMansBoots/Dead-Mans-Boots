@@ -71,7 +71,7 @@ void GarrisonDialogActivity::addPartner(PlayerColor partner)
 
 bool GarrisonDialogActivity::acceptsAnswerFrom(PlayerColor player) const
 {
-	// DMB (K, October 24th: "THE TRADE WINDOW TO BE PERFECTLY SYNCED"): the OK of either player ends a shared trade for both
+	// DMB (October 24th: "THE TRADE WINDOW TO BE PERFECTLY SYNCED"): the OK of either player ends a shared trade for both
 	return vstd::contains(getPlayers(), player);
 }
 

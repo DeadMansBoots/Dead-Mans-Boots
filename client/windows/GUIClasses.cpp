@@ -404,7 +404,7 @@ void CRecruitmentWindow::availableCreaturesChanged()
 
 void CRecruitmentWindow::placeTotalGoldInput()
 {
-	// DMB (S016, Reviewer 11:20, K 11-07 "should be able to do both"): the gold of the Total Cost box is typed too; the gold is rounded
+	// DMB (S016, Reviewer 11:20, 11-07 "should be able to do both"): the gold of the Total Cost box is typed too; the gold is rounded
 	// down to whole creatures and clamped to the slider, as the count is. Made again for each creature (the box's items are rebuilt)
 	OBJECT_CONSTRUCTION;
 	totalGoldValue.reset();
@@ -1769,7 +1769,7 @@ CThievesGuildWindow::CThievesGuildWindow(const CGObjectInstance * _owner):
 				int rowStartY = ypos + (j ? 4 : 0);
 
 				for(size_t i=0; i < rowLength[j]; i++)
-					// DMB (S629, K, November 29th: "thieves guild needs persistence help for changed seat colors"): the seat's picked colour
+					// DMB (S629, November 29th: "thieves guild needs persistence help for changed seat colors"): the seat's picked colour
 					cells.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("itgflags"), DmbSeatColours::shown(players[i + j*4]).getNum(), 0, rowStartX + (int)i*12, rowStartY));
 			}
 		}
@@ -1956,7 +1956,7 @@ void CObjectListWindow::init(std::shared_ptr<CIntObject> titleWidget_, const std
 	titleWidget = titleWidget_;
 
 	title = std::make_shared<CLabel>(152, titleWidget_ ? 27 : 51, FONT_BIG, ETextAlignment::CENTER, Colors::YELLOW, _title);
-	// a plain CLabel never wraps: DMB's saved-preset dialog has a longer description (K, September 28th). Wrapped and bounded within the space
+	// a plain CLabel never wraps: DMB's saved-preset dialog has a longer description (September 28th). Wrapped and bounded within the space
 	// above the list (which starts at y=151); a short one renders as before. 270 clears the list's slider
 	descr = std::make_shared<CMultiLineLabel>(Rect(20, 111, std::min(pos.w - 40, 270 - 20), 44), FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, _descr);
 	exit = std::make_shared<CControllerActionButton>(Point(228, 402),
@@ -1981,10 +1981,10 @@ void CObjectListWindow::init(std::shared_ptr<CIntObject> titleWidget_, const std
 	ok->block(!list->size());
 
 	// DMB: an optional third button between ok and exit, for a caller a player can delete an entry
-	// from (K, September 28th: "Delete Profile" for the saved map-generator presets)
+	// from (September 28th: "Delete Profile" for the saved map-generator presets)
 	if(deletable)
 	{
-		// K, September 29th: "the 'Delete' button should not be blue leather/marble on brown. that's hideos.
+		// September 29th: "the 'Delete' button should not be blue leather/marble on brown. that's hideos.
 		// Should be the black font on gold like the rest of the menus": the gold bar the tab's own buttons are
 		// (RANSHOW, generated at this width), the word engraved in the game's lettering
 		remove = std::make_shared<CButton>(Point(94, 398), AnimationPath::builtin("SPRITES/RanShowButton120"), CButton::tooltip(), std::bind(&CObjectListWindow::deletePressed, this));
@@ -2004,6 +2004,7 @@ void CObjectListWindow::init(std::shared_ptr<CIntObject> titleWidget_, const std
 
 	searchBox = std::make_shared<CTextInput>(r, FONT_SMALL, ETextAlignment::CENTER, true);
 	searchBox->setCallback(std::bind(&CObjectListWindow::itemsSearchCallback, this, std::placeholders::_1));
+	searchBox->hideCursorWhenEmpty(); // DMB (S935, "attention to detail on the template screen"): the hint above is all an empty box shows
 }
 
 void CObjectListWindow::setControllerActionPrompts(const std::string & acceptActionText,

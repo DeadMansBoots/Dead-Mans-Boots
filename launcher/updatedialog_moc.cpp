@@ -39,6 +39,7 @@ static QString headerStyle(const QString & accent)
 UpdateDialog::UpdateDialog(bool calledManually, QWidget *parent):
 	QDialog(parent),
 	ui(new Ui::UpdateDialog),
+	networkManager(nullptr, QString::fromStdString(settings["launcher"]["httpProxy"].String())),
 	calledManually(calledManually)
 {
 	ui->setupUi(this);
@@ -56,7 +57,7 @@ UpdateDialog::UpdateDialog(bool calledManually, QWidget *parent):
 		ui->checkOnStartup->setCheckState(Qt::CheckState::Checked);
 	
 	// DMB's own number: the update feed lists DMB releases, which all run on the same VCMI version
-	// the beta too (K, October 10th: "he should be able to auto update"): DMB_RELEASE_LABEL is "beta.4" and so on; the feed names the newest
+	// the beta too (October 10th: "he should be able to auto update"): DMB_RELEASE_LABEL is "beta.4" and so on; the feed names the newest
 	currentVersion = "DMB " DMB_VERSION_STRING "-" DMB_RELEASE_LABEL_TEXT;
 	
 	setWindowTitle(QString::fromStdString(currentVersion));
@@ -149,7 +150,7 @@ void UpdateDialog::loadFromJson(const JsonNode & node)
 	
 	const auto updateType = node["updateType"].String();
 	
-	// DMB (K, October 10th, on a grey box with black type: "we should fix it so it looks proper"): a dark panel with gold type, the update's
+	// DMB (October 10th, on a grey box with black type: "we should fix it so it looks proper"): a dark panel with gold type, the update's
 	// weight shown by the colour of its left edge
 	QString accent = "#d9a83e";
 	if(updateType == "major")
@@ -215,7 +216,7 @@ void UpdateDialog::on_updateNow_clicked()
 	connect(reply, &QNetworkReply::finished, this, [this, reply]
 	{
 		reply->deleteLater();
-		// S288 (K, November 17th: "Yes, fix it"): the whole failure text was cut off at both ends of the gold button, whose lettering cannot wrap or
+		// S288 (November 17th: "Yes, fix it"): the whole failure text was cut off at both ends of the gold button, whose lettering cannot wrap or
 		// shrink. The button says what to do in two words; the reason is a wrapped line above it, in the dialog's gold type
 		const auto fail = [this](const QString & why)
 		{

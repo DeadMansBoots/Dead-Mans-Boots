@@ -25,7 +25,7 @@ class SeatColourList;
 class SeatTeamList;
 class CPicture;
 
-/// DMB (S002, K, November 7th: "that ai config settings let me put any mix of any ai at any difficulty in any slot"; November 5th: "a full 'AI Settings' menu per slot"): one window per
+/// DMB (S002, November 7th: "that ai config settings let me put any mix of any ai at any difficulty in any slot"; November 5th: "a full 'AI Settings' menu per slot"): one window per
 /// computer seat in the lobby, opened by the host from the seat's name. The adventure AI and the battle AI of the seat are picked from the lists of what is installed, the difficulty
 /// from the five chess pieces or "as the map". Every click is sent to the server at once (IServerAPI::setPlayerAI) and the window shows what the lobby state says, so the host and
 /// the guests see the same. Each seat is independent: nothing is greyed because of another seat.
@@ -55,9 +55,9 @@ class AISettingsWindow final : public CWindowObject
 	std::shared_ptr<CLabel> thoughtsLabel;
 	std::shared_ptr<LRClickableArea> thoughtsArea;
 	std::vector<std::shared_ptr<CButton>> buttons;
-	/// S424 (K 11-21: "damn you guys didn't even get color picking per seat in here?!"; S376 B: "color menu is everything i wants"): the
+	/// S424 (11-21: "damn you guys didn't even get color picking per seat in here?!"; S376 B: "color menu is everything i wants"): the
 	/// seat's colour; a pick of a colour another seat has swaps the two.
-	/// S463 (K 11-22: "color should be a single dropdown. Currently occupied colors should say what seat number it is used in currently in
+	/// S463 (11-22: "color should be a single dropdown. Currently occupied colors should say what seat number it is used in currently in
 	/// grey test next to the color's text in it's color"): one box with the seat's colour (the lobby's dropdown bar), a click opens the list
 	std::shared_ptr<CLabel> colourTitle;
 	std::shared_ptr<CAnimImage> colourBar;
@@ -67,7 +67,7 @@ class AISettingsWindow final : public CWindowObject
 	std::weak_ptr<SeatColourList> colourList;
 	/// the widgets a human seat's window does not show (its AI, tier, thoughts and reset)
 	std::vector<std::shared_ptr<CIntObject>> computerOnly;
-	/// S380 (K 11-19: "Yes, build all of them in this order: your four ticked ones first"), S472 (K 11-22: "lets just put all the bonuses
+	/// S380 (11-19: "Yes, build all of them in this order: your four ticked ones first"), S472 (11-22: "lets just put all the bonuses
 	/// on one page (an external page)"): the "Bonuses" button opens the page with every seat bonus; the page edits this copy of the seat's
 	/// handicap, and OK there or here sends it
 	std::vector<std::shared_ptr<CIntObject>> bonusParts;

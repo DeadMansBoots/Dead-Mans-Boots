@@ -92,7 +92,7 @@
 					"type" : "boolean",
 					"default" : false
 				},
-				// DMB (S093, K 11-07 and 11-10: "a switch that gets turned on in DMB for data acquisition", "switch on whatever you need", "output folder on pc"):
+				// DMB (S093, 11-07 and 11-10: "a switch that gets turned on in DMB for data acquisition", "switch on whatever you need", "output folder on pc"):
 				// the gameplay data framework (lib/DmbHarvest.h). enabled: the switch; folder: where each game's folder goes (empty: the PlayLogs folder);
 				// exporters: a tick per exporter id, an id not listed takes the exporter's own default
 				"harvest" : {
@@ -122,7 +122,7 @@
 					"type" : "boolean",
 					"default" : true
 				},
-				// DMB (S072, K 11-07: "toggle sound for ai entries in the chat (off by default)"): the chime for a line an AI seat writes
+				// DMB (S072, 11-07: "toggle sound for ai entries in the chat (off by default)"): the chime for a line an AI seat writes
 				"chatSoundAI" : {
 					"type" : "boolean",
 					"default" : false
@@ -191,7 +191,7 @@
 					"type" : "string",
 					"default" : "random"
 				},
-				// DMB (S339, K November 19th: "the color under the gold/the outline should follow whatever background menu color the player is
+				// DMB (S339, November 19th: "the color under the gold/the outline should follow whatever background menu color the player is
 				// using. this is blue by default ... make sure they are dynamically linked"): the one menu colour every window reads outside a
 				// game (client/gui/MenuColour.h); no control for it yet, custom interface colours will set it
 				"menuColour" : {
@@ -199,7 +199,7 @@
 					"enum" : [ "red", "blue", "tan", "green", "orange", "purple", "teal", "pink" ],
 					"default" : "blue"
 				},
-				// DMB (S382, K November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the
+				// DMB (S382, November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the
 				// user wants with the same affects"): the colour of DMB's metal buttons in the game (lib/MetalTint.h, the launcher's own rule);
 				// gold is the art as it is. Set in the launcher, Settings, Game Colors (S734, S735)
 				"metalColour" : {
@@ -207,7 +207,7 @@
 					"enum" : [ "gold", "red", "blue", "tan", "green", "orange", "purple", "teal", "pink", "silver", "black" ],
 					"default" : "gold"
 				},
-				// DMB (S604, K November 28th: "need to set the default for the main menu and load screens to random not "the games own""): random,
+				// DMB (S604, November 28th: "need to set the default for the main menu and load screens to random not "the games own""): random,
 				// as mainMenuBackground already is (stock 1.7.5 has no such setting; 3866c4ea2 had set it to the game's own)
 				"loadingScreen" : {
 					"type" : "string",
@@ -276,7 +276,7 @@
 					"default": true
 				},
 				"buildingInfo" : {
-					// DMB (K, October 8th): the building pop-up says what the building does, who guards it, the prize and the threat
+					// DMB (October 8th): the building pop-up says what the building does, who guards it, the prize and the threat
 					"type": "boolean",
 					"default": true
 				},
@@ -648,7 +648,7 @@
 					"type" : "boolean",
 					"default" : true
 				},
-				// DMB (K, November 5th, S015): the turn bars folded to one line by their minimize button; kept per PC
+				// DMB (November 5th, S015): the turn bars folded to one line by their minimize button; kept per PC
 				"turnBarFolded" : {
 					"type" : "boolean",
 					"default" : false
@@ -766,7 +766,7 @@
 					"type" : "number",
 					"default" : 0
 				},
-				// DMB: hot join step 1. On (the default since November 5th; K, November 4th: "Resync never fired apparently"), the host's server keeps the seat of a player whose
+				// DMB: hot join step 1. On (the default since November 5th; November 4th: "Resync never fired apparently"), the host's server keeps the seat of a player whose
 				// connection dropped: they can connect again with the same client session and take it back. It no longer depends on the host's checkbox for new players (allowJoin).
 				// Off, a connection after the start is closed, as in VCMI.
 				"allowRejoin" : {
@@ -780,7 +780,7 @@
 					"default" : false
 				},
 				// DMB (S248, S255, November 15th): on (the default, as in VCMI), a host's lobby answers other players' LAN search (UDP port 3030; the first process on the PC to
-				// take the port answers all searches). Off, it does not: a test host left on would otherwise answer K's friends' search in place of K's lobby.
+				// take the port answers all searches). Off, it does not: a test host left on would otherwise answer the player's friends' search in place of the player's lobby.
 				// The environment variable DMB_NO_LAN_DISCOVERY=1 turns it off for one process too
 				"lanDiscovery" : {
 					"type" : "boolean",
@@ -1021,13 +1021,13 @@
 					"enum" : [ "leather", "dark", "system" ],
 					"default" : "leather"
 				},
-				// DMB: the dark look's buttons and edges: silver, or the game's gold (K, September 27th)
+				// DMB: the dark look's buttons and edges: silver, or the game's gold (September 27th)
 				"darkAccent" : {
 					"type" : "string",
 					"enum" : [ "silver", "gold" ],
 					"default" : "silver"
 				},
-				// DMB: the launcher's four colour slots (K, October 1st: "everything is configurable now ... One color per
+				// DMB: the launcher's four colour slots (October 1st: "everything is configurable now ... One color per
 				// slot"). Each is "default" (the slot's own in the look), a hero colour, silver or black; a slot left
 				// empty takes what the look gives it (red switches and silver edges in the dark look, the game's own in leather)
 				"look" : {
@@ -1087,18 +1087,18 @@
 					"default" : ""
 				},
 				"sendCrashReports" : {
-					// DMB (K, October 10th; October 17th: off until the player says yes, as stock sends nothing): when the game crashes the launcher sends a
+					// DMB (October 10th; October 17th: off until the player says yes, as stock sends nothing): when the game crashes the launcher sends a
 					// report to the developers by itself
 					"type" : "boolean",
 					"default" : false
 				},
 				"crashReportsAsked" : {
-					// DMB (K, October 17th): the launcher asks once whether to send crash reports by itself; this is set when that question has been answered
+					// DMB (October 17th): the launcher asks once whether to send crash reports by itself; this is set when that question has been answered
 					"type" : "boolean",
 					"default" : false
 				},
 				"keepRunning" : {
-					// DMB (K, October 6th): the launcher stays open when the game starts; off is how it always was (it closes)
+					// DMB (October 6th): the launcher stays open when the game starts; off is how it always was (it closes)
 					"type" : "boolean",
 					"default" : false
 				},
@@ -1152,7 +1152,7 @@
 					"type" : "boolean",
 					"default" : true
 				},
-				// DMB (S302, K November 17th: "Let's make that uniform, and an early test implementation of our forthcoming custom-ui configurability"):
+				// DMB (S302, November 17th: "Let's make that uniform, and an early test implementation of our forthcoming custom-ui configurability"):
 				// a seat's windows in the lobby (its town, hero and bonus pickers, its right-click box, AI Settings) in its player's colour; off, the stock look
 				"seatColourWindows" : {
 					"type" : "boolean",

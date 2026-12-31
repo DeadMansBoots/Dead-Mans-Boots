@@ -60,10 +60,10 @@
 
 namespace
 {
-/// S374 (K, November 19th: "the basegame "no handicap" text doesn't fit in their boxes...we should try and help them if we can"): the handicap
+/// S374 (November 19th: "the basegame "no handicap" text doesn't fit in their boxes...we should try and help them if we can"): the handicap
 /// box is H3's own row art (ADOPRPNL and the other colours), 20 rows inside, and FONT_TINY's two lines 12 apart need 21 (the "p" of
 /// "Handicap" sat on the box's bottom edge). FONT_TINY is the smallest font, the town column leaves no room to widen the box, and "No Handicap"
-/// on one line is wider than it, so the lines are drawn closer, `pitch` apart. S398 (K, November 19th: "one pixel up, but the "no" line needs to
+/// on one line is wider than it, so the lines are drawn closer, `pitch` apart. S398 (November 19th: "one pixel up, but the "no" line needs to
 /// scoot down a line so they come together"): the first line one pixel lower than stock and the second one pixel higher. Same words, font and colour
 class PitchedLabel : public CMultiLineLabel
 {
@@ -105,7 +105,7 @@ OptionsTab::OptionsTab()
 {
 	acceptOptionPages("advancedOptions", "core.genrltxt.515");
 
-	// DMB (S376 C, K, November 19th: "change it from "handicap" to starting resources"): the two headings over the seats are the game's own text, "Handicap Type"
+	// DMB (S376 C, November 19th: "change it from "handicap" to starting resources"): the two headings over the seats are the game's own text, "Handicap Type"
 	// and "Select starting options, handicap, and name ...". Set here and not in the layout file, because VCMI Extras brings its own copy of that file. English only:
 	// another language keeps the words of its own game files, which an English line would replace
 	if(Languages::getPreferredLanguage() == "english")
@@ -454,7 +454,7 @@ OptionsTab::CPlayerOptionTooltipBox::CPlayerOptionTooltipBox(CPlayerSettingsHelp
 
 void OptionsTab::CPlayerOptionTooltipBox::genHeader()
 {
-	// S302 (K, November 17th: "I like having the player color being represented in the AI options for that seat. Let's make that uniform, and an
+	// S302 (November 17th: "I like having the player color being represented in the AI options for that seat. Let's make that uniform, and an
 	// early test implementation of our forthcoming custom-ui configurability"): the seat's right-click box in its player's colour, with the setting
 	// "Seat windows in the player's colour" (lobby.seatColourWindows, on by default); off, the stock brown
 	if(settings["lobby"]["seatColourWindows"].Bool())
@@ -565,7 +565,7 @@ void OptionsTab::SelectionWindow::loadFromSeat()
 
 	allowedBonus.push_back(PlayerStartingBonus::GOLD);
 
-	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock offers Resource only for a chosen town
+	// DMB (S017, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock offers Resource only for a chosen town
 	if(initialFaction.isValid() || initialFaction == FactionID::RANDOM)
 		allowedBonus.push_back(PlayerStartingBonus::RESOURCE);
 }
@@ -645,10 +645,10 @@ void OptionsTab::SelectionWindow::setSelection()
 
 void OptionsTab::SelectionWindow::reopen()
 {
-	// DMB (S426, K 11-21: "there's a lot of us getting frozen/unable to exit hero selection screens just now"): every lobby update rebuilds an
+	// DMB (S426, 11-21: "there's a lot of us getting frozen/unable to exit hero selection screens just now"): every lobby update rebuilds an
 	// open picker from its seat; an update can take that seat away (fewer players, another map or template while the picker is open), and
 	// reading the seat list past its end crashed or hung the client. The picker of a seat that is gone closes.
-	// S448 (K 11-21: "when the issue happens, clicking even a hero does nothing"): stock closed the picker and pushed a new one on every
+	// S448 (11-21: "when the issue happens, clicking even a hero does nothing"): stock closed the picker and pushed a new one on every
 	// update. close() throws unless the picker is the top window (WindowBase::close), so an update that came while another window was over
 	// the picker stopped halfway, and a click could be handled by a picker that had just been replaced. The picker now stays the same
 	// window and is refreshed in place from its seat; one whose seat is gone (or no longer this player's) closes, at once when it is on
@@ -1011,7 +1011,7 @@ void OptionsTab::SelectionWindow::clickReleased(const Point & cursorPosition)
 
 void OptionsTab::SelectionWindow::showPopupWindow(const Point & cursorPosition)
 {
-	// S448 (K: "should be able to right-click, click outside of the box, click random, or click a hero to close it"): a right click outside
+	// S448 ("should be able to right-click, click outside of the box, click random, or click a hero to close it"): a right click outside
 	// the picker closes it with the choice unchanged; inside, it shows the hero's or town's details as stock
 	if(seatGone || !pos.isInside(cursorPosition))
 	{
@@ -1042,7 +1042,7 @@ OptionsTab::HandicapWindow::HandicapWindow()
 		SEES_MAP = 3000,
 	};
 	// TODO: configurable resources
-	// DMB (S376 C, K 11-19: "change it from "handicap" to starting resources, since it seems this covers the starting resources of all players (and
+	// DMB (S376 C, 11-19: "change it from "handicap" to starting resources, since it seems this covers the starting resources of all players (and
 	// adjusts per difficulty for players and AI seats)"; S398: "the option for the players to add more by percent (probably should be a typeable
 	// field)"): the window shows what each seat starts with (its difficulty row, S375, plus the stock bonus) and a typeable percent of that row;
 	// what is stored is still stock's bonus, the typed amount less the row, so no new field travels
@@ -1353,7 +1353,7 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 	background = std::make_shared<CPicture>(ImagePath::builtin(bgs[DmbSeatColours::shown(s->color).getNum()]), 0, 0);
 	if(s->isControlledByAI() || GAME->server().isGuest())
 	{
-		// DMB (S002, K: "a configure AI button where it says computer ... the button text should reflect the currently selected AI"): a computer seat names its AI, with its tier
+		// DMB (S002: "a configure AI button where it says computer ... the button text should reflect the currently selected AI"): a computer seat names its AI, with its tier
 		// (the seat's own, or the map's) as a chess piece in the margin beside the row; the host clicks the name for the seat's AI Settings window
 		const bool computerSeat = s->isControlledByAI();
 		labelPlayerName = std::make_shared<CLabel>(55, 10, EFonts::FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, computerSeat ? AISettingsWindow::displayName(AISettingsWindow::playingAdventure(*s)) : name, 95);
@@ -1364,10 +1364,10 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 			{
 				static const std::array<std::string, 5> tierIcons = {{"GSPBUT3.DEF", "GSPBUT4.DEF", "GSPBUT5.DEF", "GSPBUT6.DEF", "GSPBUT7.DEF"}};
 				aiTierIcon = std::make_shared<CAnimImage>(AnimationPath::builtin(tierIcons[AISettingsWindow::effectiveTier(*s)]), 0, 0, -43, 0);
-				// S331 (K, November 19th: "the difficulty per seat buttons for ai don't line up with the seat rows"): centred on the row from the
+				// S331 (November 19th: "the difficulty per seat buttons for ai don't line up with the seat rows"): centred on the row from the
 				// picture's own height; a fixed 8 pixels down hung the piece's frame past the row's bottom into the next seat
 				aiTierIcon->moveBy(Point(0, (background->pos.h - aiTierIcon->pos.h) / 2));
-				// S470 (K, November 22nd, picture k_lobby_difficulty_buttons_center_1122.png: "we should center the chess-piece/difficulty buttons"):
+				// S470 (November 22nd, picture k_lobby_difficulty_buttons_center_1122.png: "we should center the chess-piece/difficulty buttons"):
 				// on the flag column, the piece's centre on the centre of the flag a human seat shows there (the flag is the wider picture, so a
 				// piece drawn from the flag's left edge stood about 5 pixels left of the column)
 				if(const auto flagImage = ENGINE->renderHandler().loadImage(AnimationPath::builtin(flags[0]), 0, 0, EImageBlitMode::COLORKEY))
@@ -1415,7 +1415,7 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 	}
 
 	auto hasHandicap = [this](){ return s->handicap.startBonus.empty() && s->handicap.percentIncome == 100 && s->handicap.percentGrowth == 100; };
-	// S415 (K, November 21st: "Say "Starting" over "Resources" now."): the button names what its window sets, in both states; its right-click text lists what a
+	// S415 (November 21st: "Say "Starting" over "Resources" now."): the button names what its window sets, in both states; its right-click text lists what a
 	// changed seat gets
 	std::string labelHandicapText = LIBRARY->generaltexth->translate("vcmi.dmb.lobby.startingResources");
 	// S374, S398: the two lines 2 pixels closer than the font's line height (the first one down, the second one up), so both fit inside the box
@@ -1506,7 +1506,7 @@ void OptionsTab::PlayerOptionsEntry::updateName() {
 
 void OptionsTab::onSetPlayerClicked(const PlayerSettings & ps) const
 {
-	// DMB (K, November 7th: "i should be able to click my (the host's) slot color to remove myself (and then be unslotted)" and "other unseated players should also be able to be
+	// DMB (November 7th: "i should be able to click my (the host's) slot color to remove myself (and then be unslotted)" and "other unseated players should also be able to be
 	// brought in as observers"): stock lets a click through only for an AI's seat or when more than one human is seated, so a lone human could not leave a seat, the host's own or a
 	// guest's (the two-client proof, 11:13: the host could not unseat the one guest). The flag of a seat is the host's only (a guest's is blocked), and a game with no human seat is allowed,
 	// so the host may click any seat: the server gives the host's own seat to the AI, and a guest's to the next player or the AI

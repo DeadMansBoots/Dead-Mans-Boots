@@ -40,16 +40,16 @@ OtherOptionsTab::OtherOptionsTab() : InterfaceObjectConfigurable()
 	{
 		return setBoolSetting("gameTweaks", "compactTownCreatureInfo", value);
 	});
-	// DMB hot join control (K, November 2nd): the host opens or closes the running game to new and returning players; a guest sees the box but cannot change it
+	// DMB hot join control (November 2nd): the host opens or closes the running game to new and returning players; a guest sees the box but cannot change it
 	addCallback("allowJoinChanged", [](bool value)
 	{
 		setBoolSetting("server", "allowJoin", value);
 		JoinPolicy policy;
 		policy.allowJoin = value;
-		policy.allowRejoin = true; // DMB (K, November 4th, "Resync never fired"): the box is for new players; a dropped player can always come back to their seat
+		policy.allowRejoin = true; // DMB (November 4th, "Resync never fired"): the box is for new players; a dropped player can always come back to their seat
 		GAME->server().sendLobbyPack(policy);
 	});
-	// DMB (S093 93.1b; K 11-07: "a switch that gets turned on in DMB for data acquisition", answer 2 "yeah" to a checkbox in the game's own settings
+	// DMB (S093 93.1b; 11-07: "a switch that gets turned on in DMB for data acquisition", answer 2 "yeah" to a checkbox in the game's own settings
 	// window with the output folder beside it): the same settings the launcher's Gameplay Data page writes; a change takes effect at the next game
 	addCallback("harvestChanged", [](bool value)
 	{

@@ -141,7 +141,7 @@ int CTradeableItem::getIndex()
 	case EType::RESOURCE:
 		return id;
 	case EType::PLAYER:
-		// DMB (S630, K, November 29th: "market, trade, etc color menus are all screwed up as well"): the banner of the colour the seat is drawn
+		// DMB (S630, November 29th: "market, trade, etc color menus are all screwed up as well"): the banner of the colour the seat is drawn
 		// in; the item's id stays the seat, which is who the resources go to
 		return DmbSeatColours::shown(PlayerColor(id)).getNum();
 	case EType::ARTIFACT_TYPE:

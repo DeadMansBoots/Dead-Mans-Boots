@@ -308,7 +308,7 @@ void CGDwelling::onHeroVisit(IGameEventCallback & gameEvents, const CGHeroInstan
 	{
 		gameEvents.setOwner(this, h->tempOwner);
 		// A dwelling of tier 5 or higher stays guarded in its new colors, so retaking it is a fight again
-		// and does not wait for the next Monday's growth (K, October 25th).
+		// and does not wait for the next Monday's growth (October 25th).
 		updateGuards(gameEvents);
 		logGlobal->info("Dwelling %d (%s) taken by %s: %d guard stack(s) after the change of hands", id.getNum(), getObjectNameTextID(), h->tempOwner.toString(), stacksCount());
 	}
@@ -417,7 +417,7 @@ bool CGDwelling::wasVisited (PlayerColor player) const
 	return cb->getPlayerState(player)->visitedObjects.count(id) != 0;
 }
 
-/// DMB (K, October 12th: 'Creature generation structures need a "Creature Generation Structure - Generates Creatures" type tooltip as well'): every
+/// DMB (October 12th: 'Creature generation structures need a "Creature Generation Structure - Generates Creatures" type tooltip as well'): every
 /// dwelling pop-up says what kind of building it is, as the other buildings' pop-ups say what they do (the same settings switch)
 MetaString CGDwelling::getPopupText(PlayerColor player) const
 {

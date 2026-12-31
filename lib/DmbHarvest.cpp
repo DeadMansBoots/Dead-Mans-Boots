@@ -224,7 +224,7 @@ struct Harvest::Impl final : public HarvestGame
 			return;
 		events << text;
 		++lines;
-		// a hero's step is several answers; a flush each made moving choppy (K, October 10th): the stream is flushed at most every half second for them
+		// a hero's step is several answers; a flush each made moving choppy (October 10th): the stream is flushed at most every half second for them
 		const auto now = std::chrono::steady_clock::now();
 		if(kind != "game" || now - lastFlush > std::chrono::milliseconds(500))
 		{

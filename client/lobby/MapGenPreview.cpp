@@ -41,7 +41,7 @@ constexpr int PREVIEW_SEED = 1;
 /// a run still going after this has hung, and is ended
 constexpr std::chrono::seconds PREVIEW_DEADLINE(60);
 /// S246 (MapGen Dev, November 16th: an islands layout fits the sea and tries 16 zone layouts, 84 s for Islands and 88 s for Archipelago on 108x108 on
-/// K's PC, against 9 s for Coastal; "I would allow 180 s for those two (and keep 60 s for the others)"): runs that ask for island water get longer
+/// the player's PC, against 9 s for Coastal; "I would allow 180 s for those two (and keep 60 s for the others)"): runs that ask for island water get longer
 constexpr std::chrono::seconds PREVIEW_DEADLINE_ISLANDS(180);
 
 std::chrono::seconds deadlineFor(const std::vector<std::string> & args)
@@ -467,13 +467,13 @@ std::unique_ptr<Canvas> drawLevel(const JsonNode & layout, size_t level, int sid
 			++pick;
 		shade[id] = pick < TREASURE_SHADES.size() ? pick : 0;
 	}
-	// S273 (K, November 16th: "AGAIN, THIS IS NOT HOW UNDERGROUND BIOMES LOOK. WE NEED UPDATE BOTH OF THESE PREVIEW GENERATORS"): each zone in the
+	// S273 (November 16th: "AGAIN, THIS IS NOT HOW UNDERGROUND BIOMES LOOK. WE NEED UPDATE BOTH OF THESE PREVIEW GENERATORS"): each zone in the
 	// minimap colour of the terrain the generator picked for it on this level ("terrains", parallel to "classes", agreed with MapGen Dev on
 	// November 17th), the engine's own colours (terrains.json minimapUnblocked, the table the template pictures use too); the underground's cells
 	// in no zone are rock. A layout without "terrains" (a module before it) keeps the colours by role.
 	const auto terrainColor = [](const std::string & name) -> std::optional<ColorRGBA>
 	{
-		// S299 (K, November 17th, on the DX doc: plain subterranean floor in the tan of the game's floor art, not the minimap's dark orange):
+		// S299 (November 17th, on the DX doc: plain subterranean floor in the tan of the game's floor art, not the minimap's dark orange):
 		// 165,132,99 is the median of the subterranean floor tiles drawn in the game's art (three generated maps, seeds 3, 7 and 11)
 		if(name == "subterra")
 			return ColorRGBA(165, 132, 99);
@@ -516,7 +516,7 @@ std::unique_ptr<Canvas> drawLevel(const JsonNode & layout, size_t level, int sid
 				water.push_back(tile.isNumber() ? tile.Integer() != 0 : tile.Bool());
 	}
 
-	// S299 (K, November 17th: "we need to remove the areas that are abyssal in the underground at the least.....then paint any
+	// S299 (November 17th: "we need to remove the areas that are abyssal in the underground at the least.....then paint any
 	// non-standard-subterranean layers with their biome colors"): with the generator's per-tile floor mask ("floorTiles", one array a level,
 	// 1 walkable floor, 0 rock or abyss) a tile off the floor is left empty; with its per-tile terrain ("terrainTiles", an identifier a tile)
 	// each floor tile takes its own terrain's colour, else its zone's. Without them the zones fill the level as before
@@ -605,7 +605,7 @@ std::unique_ptr<Canvas> drawLevel(const JsonNode & layout, size_t level, int sid
 		}
 	}
 
-	// the starts: castles in the player's colour, no numbers (K, November 5th: "player starts dont need numbers, only colors corresponding to the player color that gets it")
+	// the starts: castles in the player's colour, no numbers (November 5th: "player starts dont need numbers, only colors corresponding to the player color that gets it")
 	// a start on the map's edge keeps its whole castle inside the panel, as the template previews do (layout_render.py spread_castles keeps
 	// every castle a margin inside its panel)
 	// S246: 5 pixels at least (7 was most of a water menu card's small picture)

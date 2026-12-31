@@ -277,7 +277,7 @@ void CPlayerInterface::playerStartsTurn(PlayerColor player)
 		bool isHuman = cb->getStartInfo()->playerInfos.count(player) && cb->getStartInfo()->playerInfos.at(player).isControlledByHuman();
 
 		// DMB: while this player's own turn dialog is open (the network game's dialog of 5db85dfaf) the screen stays in the turn-start wait with its black
-		// fill, as stock, whose network thread waits at that dialog with makingTurn already set and so never gets here (K, October 23rd 14:0x: "why are we
+		// fill, as stock, whose network thread waits at that dialog with makingTurn already set and so never gets here (October 23rd 14:0x: "why are we
 		// diverting from base behavior again"; the Reviewer's REVIEW-turnstart-black-screen-1023.md)
 		if (makingTurn == false && !turnDialogOpen)
 			adventureInt->onEnemyTurnStarted(player, isHuman);
@@ -337,7 +337,7 @@ void CPlayerInterface::yourTurn(QuestionID questionID)
 
 		if (hotseatWait && GAME->server().howManyPlayerInterfaces() <= 1 && !settings["session"]["autoSkip"].Bool())
 		{
-			// DMB (K, October 23rd 02:43: "if the host or another (any other i think) player hasn't hit the checkmark, they can't enter combat. we need
+			// DMB (October 23rd 02:43: "if the host or another (any other i think) player hasn't hit the checkmark, they can't enter combat. we need
 			// actual resolution to this problem, not just removing basegame functionality"): a network game shows the same dialog, and the turn starts
 			// at the same click, but the dialog no longer holds this client's network thread until the click. acceptTurn's wait held it, and the
 			// host's client also runs every AI player and the neutral monsters' battle AI, so another player's fight with a monster waited for the
@@ -1758,7 +1758,7 @@ void CPlayerInterface::waitWhileDialog()
 		auto unlockInterface = vstd::makeUnlockGuard(ENGINE->interfaceMutex);
 		showingDialog->waitWhileBusy();
 	}
-	// DMB (S254, K November 15th): the dialog may have been the "quit to main menu?" box itself; its Yes frees this wait and then ends the game
+	// DMB (S254, November 15th): the dialog may have been the "quit to main menu?" box itself; its Yes frees this wait and then ends the game
 	GAME->server().leaveIfGameEnded(gamesBefore);
 }
 
@@ -2375,7 +2375,7 @@ bool CPlayerInterface::capturedAllEvents()
 		return true;
 	}
 
-	// DMB (K, November 5th: "none of the observer controls work"): the animation lock is for a player whose own hero is on the move. A client that only watches
+	// DMB (November 5th: "none of the observer controls work"): the animation lock is for a player whose own hero is on the move. A client that only watches
 	// (session.spectate) has no hero to protect, and in a watched game an AI hero is animating nearly every frame, so the lock
 	// emptied the input queue before any press, release or move reached a widget: Pause, Step, Speed, the chat chip and the minimap could not be clicked
 	const bool watcher = settings["session"]["spectate"].Bool();
@@ -2454,7 +2454,7 @@ void CPlayerInterface::setColorScheme(ColorScheme scheme)
 
 std::optional<BattleAction> CPlayerInterface::makeSurrenderRetreatDecision(const BattleID & battleID, const BattleStateInfoForRetreat & battleState)
 {
-	// DMB (K, October 24th: an "are you sure you want to retreat" message when entering a battle, which he never asked for and does not want; S764): in auto and
+	// DMB (October 24th: an "are you sure you want to retreat" message when entering a battle, which he never asked for and does not want; S764): in auto and
 	// quick combat the player's side is never asked and never retreats by itself (1.8.0 retreats from a stalemate here): a quick combat that stands still opens the
 	// battle window (quickCombatStandsStill), and the window's Retreat button asks as it always did
 	return std::nullopt;

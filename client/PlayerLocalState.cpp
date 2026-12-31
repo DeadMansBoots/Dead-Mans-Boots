@@ -366,7 +366,7 @@ void PlayerLocalState::serialize(JsonNode & dest) const
 	if (currentSelection)
 		dest["currentSelection"].Integer() = currentSelection->id.getNum();
 
-	// DMB (K, November 1st): the console's history goes into the save with the rest of this player's local state
+	// DMB (November 1st): the console's history goes into the save with the rest of this player's local state
 	dest["chat"] = GAME->server().getGameChat().toJson();
 }
 

@@ -51,16 +51,16 @@ const Point FRAME_SIZE(120, 18);
 const int END_PIECE = 9;
 /// the player's name is centred this far above the frame's top
 const int NAME_ABOVE = 8;   // the small font's line is taller than the tiny one's: its bottom stays clear of the frame
-/// the name and the percent use the font of the resource bar and the date beside it (FONT_TINY drew a smooth sans face at 150 and 200 percent, K's
+/// the name and the percent use the font of the resource bar and the date beside it (FONT_TINY drew a smooth sans face at 150 and 200 percent, the player's
 /// screen, while the stock text around it is the game's serif: the Reviewer's pre-read, October 22nd)
 const EFonts LABEL_FONT = FONT_SMALL;
-/// S554 (K: "make sure the font is about the same tallness as the meter itself"): the time's font is the stock timer box's own (FONT_BIG), its digits 14 pixels
+/// S554 ("make sure the font is about the same tallness as the meter itself"): the time's font is the stock timer box's own (FONT_BIG), its digits 14 pixels
 /// tall at 800x600 beside the 18 pixel frame; it starts TIME_GAP past the right end piece
 const EFonts TIME_FONT = FONT_BIG;
 const int TIME_GAP = 3;
 // S569: between another player's name and its time on their line under the bars
 const int NAME_TIME_GAP = 6;
-// S572 (K, November 27th: "but make the timer font the same height as the \"Player\" font"): the name and the time on that line in one font, the bars' small label font
+// S572 (November 27th: "but make the timer font the same height as the \"Player\" font"): the name and the time on that line in one font, the bars' small label font
 const EFonts LINE_FONT = LABEL_FONT;
 }
 
@@ -100,7 +100,7 @@ TurnProgressBar::TurnProgressBar(const Point & position, PlayerColor player)
 ColorRGBA TurnProgressBar::timeColourFor(PlayerColor seat)
 {
 	ColorRGBA colour = seat.isValidPlayer() && seat.getNum() < 8 ? graphics->playerColors[seat.getNum()] : Colors::WHITE;
-	// S558 (K, November 27th: "i think teal needs to match its in-game color better...it looks grey to me"): the table's teal (9,156,165) has the hue of the
+	// S558 (November 27th: "i think teal needs to match its in-game color better...it looks grey to me"): the table's teal (9,156,165) has the hue of the
 	// game's teal (the flags, the bar's frame and gems: PLAYERS.PAL, about 184 degrees) but less light than the other seven digits, so it reads dull on the dark
 	// ground; the same hue brighter. The other seven are within 8 degrees of their flags' hue and stay as the table has them
 	if(seat.isValidPlayer() && DmbSeatColours::shown(seat).getNum() == 6)
@@ -241,7 +241,7 @@ void TurnProgressBar::update()
 		// a hero hired or freed during the turn joins the bar with the movement it has when first seen
 		if(const PlayerState * state = cb->tryGetPlayerState(player))
 		{
-			// S015 (K, October 31st: "it needs to track all move juice"): movement given during the turn (a stable, a spell) is more to walk, and not a
+			// S015 (October 31st: "it needs to track all move juice"): movement given during the turn (a stable, a spell) is more to walk, and not a
 			// walk taken back
 			std::vector<TurnProgressMath::HeroNow> now;
 			for(const CGHeroInstance * hero : state->getHeroes())
@@ -426,7 +426,7 @@ void TurnProgressBar::drawOutlined(Canvas & to, OutlinedText & kept, const std::
 
 int TurnProgressBar::trimStyle(const PlayerColor & player)
 {
-	// the trim candidates (October 22nd, K: the bar's trim must match the game's own ornate frame): 0 the first trim, 1 the stock red and gold band, 2 the stock gold band;
+	// the trim candidates (October 22nd: the bar's trim must match the game's own ornate frame): 0 the first trim, 1 the stock red and gold band, 2 the stock gold band;
 	// chosen by DMB_BAR_TRIM while the candidates are compared
 	static const char * value = std::getenv("DMB_BAR_TRIM");
 	if(value && std::string(value) == "mix")
@@ -455,7 +455,7 @@ void TurnProgressBar::drawStockTrim(Canvas & to, const Rect & outer, int style)
 	const int srcX = 300;
 	// the gems' size: the screen frame's corner jewel, cut as a disc of this radius and centred a pixel outside each side
 	const int radius = 7;   // the jewel stays inside the frame's 18 pixels (at 8 its ring stood out by a pixel above and below)
-	// the ends (K, October 22nd 17:5x: "the corners of the progress bars look like they need some fill on the corners"): the rails run on to the gems' outer edge
+	// the ends (October 22nd 17:5x: "the corners of the progress bars look like they need some fill on the corners"): the rails run on to the gems' outer edge
 	// and the sides close the frame there, so each gem is set in the frame's metal and the corners above and below it show the rails and the side instead of the
 	// terrain under the bar
 	const int reach = radius + 1;
@@ -492,44 +492,7 @@ void TurnProgressBar::showAll(Canvas & to)
 	show(to);
 }
 
-void TurnProgressBar::setDrawTransform(const Point & anchor, double scale)
-{
-	drawAnchor = anchor;
-	drawScale = scale;
-}
-
-Rect TurnProgressBar::drawnRect() const
-{
-	if(drawScale >= 0.999)
-		return pos;
-	const auto scaled = [this](int v){ return static_cast<int>(std::lround(v * drawScale)); };
-	return Rect(drawAnchor.x + scaled(pos.x - drawAnchor.x), drawAnchor.y + scaled(pos.y - drawAnchor.y), std::max(1, scaled(pos.w)), std::max(1, scaled(pos.h)));
-}
-
 void TurnProgressBar::show(Canvas & to)
-{
-	if(drawScale >= 0.999)
-	{
-		drawBar(to);
-		return;
-	}
-	// S565: drawn smaller where the list is taller than the map left in view. The bar is drawn at its full size over the terrain under its smaller place,
-	// enlarged, so its glass still darkens the map that is there, and the whole is drawn back at the smaller size
-	const Rect target = drawnRect();
-	Canvas under(target.dimensions(), CanvasScalingPolicy::AUTO);
-	under.draw(Canvas(to, target), Point(0, 0));
-	Canvas full(pos.dimensions(), CanvasScalingPolicy::AUTO);
-	full.drawScaled(under, Point(0, 0), pos.dimensions());
-	const Point place = pos.topLeft();
-	pos.x = 0;
-	pos.y = 0;
-	drawBar(full);
-	pos.x = place.x;
-	pos.y = place.y;
-	to.drawScaled(full, target.topLeft(), target.dimensions());
-}
-
-void TurnProgressBar::drawBar(Canvas & to)
 {
 	ColorRGBA base(150, 150, 150, 255);
 	if(player.getNum() >= 0 && player.getNum() < 8)
@@ -571,19 +534,19 @@ void TurnProgressBar::drawBar(Canvas & to)
 	to.drawColorBlended(inner, ColorRGBA(0, 0, 0, 77));
 
 	const double t = clockMs / 1000.0;
-	// the liquid is one colour at every fill and whoever is acting: the dim for a player who waits or has ended the turn made every full bar dark (K, October
+	// the liquid is one colour at every fill and whoever is acting: the dim for a player who waits or has ended the turn made every full bar dark (October
 	// 23rd 15:2x: "oh the bar gets darker the fuller it gets. yeah we need to do away with that")
 	const double dim = 1.0;
 	{
-		// at 100 the liquid is whole: no ripple and no glass showing at the end (the eased fill used to stop short of the end; K, October 23rd 13:2x: "it
+		// at 100 the liquid is whole: no ripple and no glass showing at the end (the eased fill used to stop short of the end; October 23rd 13:2x: "it
 		// shouldn't be visible at all (that is to say, no see-through gaps) when the bar is at 100%")
 		const bool full = percent >= 100 && shown >= 99.0;
 		const int width = full ? inner.w : std::clamp(static_cast<int>(std::lround(inner.w * shown / 100.0)), 0, inner.w);
 		if(width > 0)
 		{
-			// the liquid: lighter at the top, darker at the bottom. Its leading edge is Gen 3 of the edge's history (K, October 24th, picking it from the GIFs of
+			// the liquid: lighter at the top, darker at the bottom. Its leading edge is Gen 3 of the edge's history (October 24th, picking it from the GIFs of
 			// 42f0ba701: "looks the cleanest"): it slants from the top down to the right across the whole height of the bar, a ripple running down it (his October
-			// 23rd words: "the wavy part goes horizontally from the top down and to the right"). Beyond the edge is the plain glass of the empty trough (K, October
+			// 23rd words: "the wavy part goes horizontally from the top down and to the right"). Beyond the edge is the plain glass of the empty trough (October
 			// 23rd 18:5x: "get rid of the player-colorish transparency layer over or behind the bar where the waviness is")
 			const int slant = full ? 0 : std::min(width, std::max(4, inner.h / 2));
 			// brightening mixes toward white, so a colour keeps its hue: multiplied and clamped per channel, tan's highlight turned yellow-green beside the gold
@@ -594,7 +557,7 @@ void TurnProgressBar::drawBar(Canvas & to)
 				return ColorRGBA(mix(c.r), mix(c.g), mix(c.b), 255);
 			};
 			const ColorRGBA highlight = lighten(base, 0.45);
-			// every bar ripples on its own: a phase a golden angle apart and a speed of its own per player, so no two bars bob in step (K, October 24th 08:0x:
+			// every bar ripples on its own: a phase a golden angle apart and a speed of its own per player, so no two bars bob in step (October 24th 08:0x:
 			// "the waviness of the fluid on the different players' bars must not sync up")
 			static constexpr std::array<double, 8> speeds = {1.00, 0.86, 1.13, 0.93, 1.07, 0.81, 1.19, 0.97};
 			const int seed = player.isValidPlayer() ? player.getNum() % 8 : 0;
@@ -681,7 +644,7 @@ void TurnProgressBar::drawBar(Canvas & to)
 			const int nameWidth = static_cast<int>(ENGINE->renderHandler().loadFont(LABEL_FONT)->getStringWidth(playerName)) + 2;
 			drawOutlined(to, nameText, playerName, Point(std::max(outer.x + outer.w / 2, pos.x + 1 + nameWidth / 2), outer.y - NAME_ABOVE), LABEL_FONT, inactive ? ColorRGBA(150, 150, 150, 255) : Colors::WHITE);
 		}
-		// S554: the seat's turn time, its left edge TIME_GAP past the right end piece, centred on the frame's height. S556 (K, November 27th: "The top picture
+		// S554: the seat's turn time, its left edge TIME_GAP past the right end piece, centred on the frame's height. S556 (November 27th: "The top picture
 		// looks correct, only we want the time remaining text in each player's color"): in the seat's own colour, the one the stock timer box gives it
 		// (TurnTimerWidget, graphics->playerColors), with the same black outline as the bar's other text
 		if(showsTime && GAME->interface() && GAME->interface()->cb)
@@ -717,7 +680,7 @@ void TurnBarFoldButton::hover(bool on)
 
 void TurnBarFoldButton::clickPressed(const Point &)
 {
-	// one flash as the click's feedback (K's "blink"), then the fold or unfold. DMB_FOLD_FLASH_MS: test only, a longer flash so a picture can catch it
+	// one flash as the click's feedback (the player's "blink"), then the fold or unfold. DMB_FOLD_FLASH_MS: test only, a longer flash so a picture can catch it
 	static const int flashLength = []()
 	{
 		const char * text = std::getenv("DMB_FOLD_FLASH_MS");
@@ -751,7 +714,7 @@ void TurnBarFoldButton::show(Canvas & to)
 	to.drawColor(pos, face);
 	to.drawBorder(pos, dark, 1);
 	to.drawBorder(Rect(pos.x + 1, pos.y + 1, pos.w - 2, pos.h - 2), gold, 1);
-	// the mark: a bar for fold, a cross for unfold. S164 (K, November 12th: "the plus and minus symbol for the turn progress bars are not symmetrical"): each stroke is
+	// the mark: a bar for fold, a cross for unfold. S164 (November 12th: "the plus and minus symbol for the turn progress bars are not symmetrical"): each stroke is
 	// 2 px thick and 6 px long, even sizes on the even box, so both lie on the box's middle lines, 2 px clear of the gold rim on every side, and the cross's four arms are
 	// 2 px each. The 7 px strokes before had 2 px of face on one side and 1 on the other, and the cross's right and bottom arms were a pixel longer than its left and top
 	static_assert(SIZE % 2 == 0, "the mark is centred only on a box of even size");
@@ -884,7 +847,7 @@ std::vector<PlayerColor> TurnProgressBars::members() const
 		const PlayerState * state = cb->tryGetPlayerState(player);
 		return state && state->status == EPlayerStatus::INGAME;
 	};
-	// a spectator plays no turn of its own (its colour is no player's, and the game holds no state for it), and sees every player's bar (K, November 5th: "Observers should see
+	// a spectator plays no turn of its own (its colour is no player's, and the game holds no state for it), and sees every player's bar (November 5th: "Observers should see
 	// all player bars")
 	if(!viewer.isValidPlayer())
 	{
@@ -958,10 +921,7 @@ void TurnProgressBars::refresh(bool force)
 	// placed by what each draws: the first bar's frame is where the stock turn timer box stands (24, 24). S554: the box no longer sits above the bars; when it is
 	// drawn it goes under them (placeTimer). S015: the minimize button takes that corner, level with the first bar's frame, and the bars start right of it
 	const Point frame = bars.front()->frameOffset();
-	// S565: the stock corner (24, 24), moved right and down by the marble showing at the view's left and top, so the button, the squares and the bars stand on
-	// the map; away from the map's edges no marble shows and nothing moves
-	const Rect covered = coveredArea ? coveredArea() : mapArea;
-	lastCovered = covered;
+	lastDrop = drop ? drop() : 0;
 	const Point corner = stockCorner();
 	const int frameHeight = FRAME_SIZE.y;
 	setShown(*foldButton, true);
@@ -1001,7 +961,7 @@ void TurnProgressBars::refresh(bool force)
 	std::vector<TurnProgressMath::Size> sizes;
 	for(const size_t i : shown)
 		sizes.push_back({bars[i]->pos.w, bars[i]->pos.h});
-	// S563 (K, November 27th: "bars should never get put into two columns"): one column always. The layout no longer starts a second column at half the map's
+	// S563 (November 27th: "bars should never get put into two columns"): one column always. The layout no longer starts a second column at half the map's
 	// height (6ec93c899): eight bars, the most a game has, take about 380 of the map view's 546 pixels at 800x600 and its scaled equivalents
 	const auto places = TurnProgressMath::layout(sizes, {origin.x, origin.y}, 6, std::numeric_limits<int>::max());
 	for(size_t k = 0; k < shown.size(); ++k)
@@ -1011,34 +971,14 @@ void TurnProgressBars::refresh(bool force)
 		if(bars[i]->pos.topLeft() == place)
 			continue;
 		if(kept[i])
-		{
 			vacated.push_back(bars[i]->pos);
-			vacated.push_back(bars[i]->drawnRect());
-		}
 		bars[i]->moveTo(place);
 	}
-	// S565: a column still taller than the map left under it is drawn smaller, about its top left, so its last bar ends 6 pixels above the map's lower edge
-	// in view (eight bars at the top edge at 800x600: about 60 percent); otherwise full size
-	int bottom = origin.y;
-	for(size_t k = 0; k < shown.size(); ++k)
-		bottom = std::max(bottom, places[k].y + sizes[k].h);
-	const int room = covered.y + covered.h - 6;
-	const double scale = bottom > room && bottom > origin.y ? std::clamp(static_cast<double>(room - origin.y) / (bottom - origin.y), 0.3, 1.0) : 1.0;
-	if(std::abs(scale - barScale) > 0.001)
-		logGlobal->info("S565: the turn bars are drawn at %d percent (the map in view ends at y %d, the column at %d)", static_cast<int>(std::lround(scale * 100)), room + 6, bottom);
-	for(const auto & bar : bars)
-	{
-		if(std::abs(scale - barScale) > 0.001)
-			vacated.push_back(bar->drawnRect());
-		bar->setDrawTransform(Point(origin.x, origin.y), scale);
-	}
-	barScale = scale;
 }
 
 Point TurnProgressBars::stockCorner() const
 {
-	const Rect covered = coveredArea ? coveredArea() : mapArea;
-	return Point(24 + std::max(0, covered.x - mapArea.x), 24 + std::max(0, covered.y - mapArea.y));
+	return Point(24, 24 + (drop ? drop() : 0));
 }
 
 int TurnProgressBars::columnWidth()
@@ -1046,21 +986,16 @@ int TurnProgressBars::columnWidth()
 	return 24 + TurnBarFoldButton::SIZE + 4 + END_PIECE + FRAME_SIZE.x + END_PIECE;
 }
 
-void TurnProgressBars::setCoveredArea(std::function<Rect()> area)
+void TurnProgressBars::setDrop(std::function<int()> pixels)
 {
-	coveredArea = std::move(area);
+	drop = std::move(pixels);
 	pendingRefresh = true;
 }
 
 void TurnProgressBars::tick(uint32_t)
 {
-	// S565: the view moved so that the marble at its left or top changed (scrolled to or from an edge): the list is placed again
-	if(coveredArea)
-	{
-		const Rect covered = coveredArea();
-		if(covered.x != lastCovered.x || covered.y != lastCovered.y || covered.w != lastCovered.w || covered.h != lastCovered.h)
-			pendingRefresh = true;
-	}
+	if(drop && drop() != lastDrop)
+		pendingRefresh = true;
 	const bool force = pendingRefresh;
 	pendingRefresh = false;
 	refresh(force);
@@ -1072,7 +1007,7 @@ void TurnProgressBars::placeTimer()
 	if(!GAME->interface() || !GAME->interface()->cb)
 		return;
 	const auto & cb = GAME->interface()->cb;
-	// S558 (K: "the timers should get displayed or hidden based on the state of the associated turn bar and how the player has their ui setup"): a time is drawn with its
+	// S558 ("the timers should get displayed or hidden based on the state of the associated turn bar and how the player has their ui setup"): a time is drawn with its
 	// own bar. S564: the stock box is not drawn any more (it ticks for its end-of-turn sounds); a human seat in the game that has no bar in this player's list (an enemy
 	// human, or this player alone with no ally) has its time in the enemy timers box, while it is taking its turn
 	if(timer && timer->isDrawn())
@@ -1103,9 +1038,8 @@ void TurnProgressBars::placeTimer()
 			bottom = std::max(bottom, square->pos.y + square->pos.h);
 		for(const auto & bar : bars)
 			if(!folded || picked.count(bar->getPlayer()))
-				bottom = std::max(bottom, bar->drawnRect().y + bar->drawnRect().h);
+				bottom = std::max(bottom, bar->pos.y + bar->pos.h);
 	}
-	// S565: at the stock corner moved onto the map as the bars are, so the box is never left on the marble
 	const Point corner = stockCorner();
 	const Point place = bottom < 0 ? corner : Point(corner.x, bottom + 6);
 	enemyBox->update(seats, place);
@@ -1226,7 +1160,7 @@ std::vector<Rect> TurnProgressBars::overMapAreas() const
 	// unfolded every bar shows; folded, the picked ones (S162)
 	for(const auto & bar : bars)
 		if(!folded || picked.count(bar->getPlayer()))
-			areas.push_back(bar->drawnRect());
+			areas.push_back(bar->pos);
 	return areas;
 }
 

@@ -52,7 +52,7 @@
 static const std::string OVERVIEW_BACKGROUND = "OvCast.pcx";
 static const size_t OVERVIEW_SIZE = 4;
 
-// DMB (S070, K 11-07: "review player resources, town states, troops and garrisons, etc."): an observer (a watcher with no player state of
+// DMB (S070, 11-07: "review player resources, town states, troops and garrisons, etc."): an observer (a watcher with no player state of
 // its own) sees any player's kingdom in this window, read-only. A player sees their own, exactly as before.
 namespace
 {

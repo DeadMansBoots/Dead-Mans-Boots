@@ -232,7 +232,7 @@
 					"text": "core.genrltxt.575"
 				},
 				{
-					// DMB (K, November 5th: the hot join controls in the game): the host's switch for new players joining a running game, under Video Subtitles
+					// DMB (November 5th: the hot join controls in the game): the host's switch for new players joining a running game, under Video Subtitles
 					// S009: a plain label in the small font, room for the Host Controls gear beside it (a customType's own font wins over an item's)
 					"type": "label",
 					"font": "small",
@@ -265,7 +265,7 @@
 			]
 		},
 		{
-			// DMB (S009, K, November 5th: "Host controls (to include hotjoin management, player to seat assignments, etc.)"): opens the host's page
+			// DMB (S009, November 5th: "Host controls (to include hotjoin management, player to seat assignments, etc.)"): opens the host's page
 			"name": "hostControlsButton",
 			"type": "buttonGear",
 			"position": {"x": 557, "y": 260},

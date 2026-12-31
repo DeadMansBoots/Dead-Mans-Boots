@@ -22,7 +22,7 @@ class LRClickableAreaWText;
 class IStatusBar;
 class TransparentFilledRectangle;
 
-/// DMB (S009, S011, S612; K, November 5th: "Host controls (to include hotjoin management, player to seat assignments, etc.)"; join permission "changeable
+/// DMB (S009, S011, S612; November 5th: "Host controls (to include hotjoin management, player to seat assignments, etc.)"; join permission "changeable
 /// anytime"; "assign them to a seat long after they join in the host controls"): the host's page during a game. The switch for new players, every seat
 /// with who plays it, a player who dropped and is waited for (S611), and the people who watch, each of whom can be given a seat a computer plays. Nobody but the host can open it.
 class HostControlsWindow : public CWindowObject

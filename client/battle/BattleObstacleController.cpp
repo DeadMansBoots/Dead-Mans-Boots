@@ -64,7 +64,7 @@ void BattleObstacleController::loadObstacleImage(const CObstacleInstance & oi)
 	if(obstacleImages[oi.uniqueID])
 		obstaclePositions[oi.uniqueID] = getObstaclePosition(obstacleImages[oi.uniqueID], oi);
 
-	// DMB (K, October 10th: "plumb in more verbose logging, as apparently you can't see crashes you should"): what each obstacle of the battle is and whether its
+	// DMB (October 10th: "plumb in more verbose logging, as apparently you can't see crashes you should"): what each obstacle of the battle is and whether its
 	// picture loaded, so a report names the obstacle, its mod's entry and its file
 	const auto & shown = obstacleImages[oi.uniqueID];
 	const size_t frames = obstacleAnimations.count(oi.uniqueID) ? obstacleAnimations[oi.uniqueID]->size(0) : (shown ? 1 : 0);
@@ -253,7 +253,7 @@ void BattleObstacleController::tick(uint32_t msPassed)
 
 	for(auto & animation : obstacleAnimations)
 	{
-		// an obstacle animation that did not load (a mod whose picture is missing: Nate's crash, October 10th, "Animation stardust/starAbsH
+		// an obstacle animation that did not load (a mod whose picture is missing: a player's crash, October 10th, "Animation stardust/starAbsH
 		// failed to load") has no frames: nothing is shown for it, and the game goes on
 		const size_t frames = animation.second->size(0);
 		if(frames == 0)

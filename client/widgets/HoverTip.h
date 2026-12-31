@@ -18,14 +18,14 @@
 #include <chrono>
 
 /// DMB: the lobby has no status bar, so the hover text that every button and hover area writes to it showed
-/// nowhere, and the tab's settings had only their right-click popups (K, October 1st: "the mapgen tooltips"). This is
+/// nowhere, and the tab's settings had only their right-click popups (October 1st: "the mapgen tooltips"). This is
 /// the tab's own status bar: a box beside the pointer with the control's name and, where the tab knows one, what it
 /// does. Like CGStatusBar it is the engine's status bar while it is active, which is while the tab is shown.
 /// Also used by a window that lies over the adventure map's status bar (Host Controls).
 class HoverTip : public CIntObject, public IStatusBar, public std::enable_shared_from_this<HoverTip>
 {
 	static constexpr int WRAP_WIDTH = 300;
-	/// K, October 1st: "the tooltip should only show up after a second, if the mouse doesn't move after it stops on a
+	/// October 1st: "the tooltip should only show up after a second, if the mouse doesn't move after it stops on a
 	/// button/text/bar". Any movement hides the box and starts the wait again, so it is never drawn while the pointer moves.
 	static constexpr std::chrono::milliseconds STILL_FOR{1000};
 

@@ -135,10 +135,10 @@ BattleWindow::BattleWindow(BattleInterface & Owner)
 	createStickyHeroInfoWindows();
 	createTimerInfoWindows();
 
-	// DMB (K, chat panel): the chat key and the chip open the panel over the battlefield's bottom left, above the battle console
+	// DMB (chat panel): the chat key and the chip open the panel over the battlefield's bottom left, above the battle console
 	chatChip = std::make_shared<ChatChip>(Rect(pos.x, pos.y, pos.w, console ? console->pos.y - pos.y : pos.h - 44), true);
 
-	// DMB (K, November 7th: "pause anytime"): the watcher's bar, at the bottom of the battlefield above the battle console; it shares the pause with the adventure map's bar and clears nothing
+	// DMB (November 7th: "pause anytime"): the watcher's bar, at the bottom of the battlefield above the battle console; it shares the pause with the adventure map's bar and clears nothing
 	if(settings["session"]["spectate"].Bool())
 		observerBar = std::make_shared<ObserverBar>(Rect(pos.x, (console ? console->pos.y : pos.y + pos.h - 44) - 30, pos.w, 22), false);
 

@@ -17,9 +17,9 @@
 
 class TurnTimerWidget;
 
-/// DMB (K, October 16th and 17th): a bar at the top left of the adventure map showing how much of a player's turn is done, in the player's colour over the game's
+/// DMB (October 16th and 17th): a bar at the top left of the adventure map showing how much of a player's turn is done, in the player's colour over the game's
 /// own marble texture. Display only: it reads the game state the client already holds and changes no rule, timer or AI. Measured against a snapshot taken when the
-/// day starts (the new day resets every player's movement and building at once, whatever the turn order): K, October 23rd 13:0x, "1. Heroes to move 2. Towns
+/// day starts (the new day resets every player's movement and building at once, whatever the turn order): October 23rd 13:0x, "1. Heroes to move 2. Towns
 /// that can be built in": hero movement spent, and a structure built in each town that can build one, a town weighted by what is left on its list
 /// (TurnProgressMath::percent and townWeight); full when neither applies, and when the player has ended the turn this day. One fill colour at every level, for the
 /// acting player and the others alike.
@@ -71,7 +71,7 @@ public:
 private:
 	OutlinedText percentText;
 	OutlinedText nameText;
-	/// S554 (K, November 26th: "A: each player's time at the right end of that player's own bar, the box removed"): a human seat's turn time, right of the
+	/// S554 (November 26th: "A: each player's time at the right end of that player's own bar, the box removed"): a human seat's turn time, right of the
 	/// frame's right end piece, in a font about the frame's height, when the game has a turn timer; timeReserve is the room kept for the widest time
 	bool showsTime = false;
 	OutlinedText timeText;
@@ -95,18 +95,10 @@ private:
 	void tick(uint32_t msPassed) override;
 	void showAll(Canvas & to) override;
 	void show(Canvas & to) override;
-	/// everything the bar draws, at pos
-	void drawBar(Canvas & to);
-	/// S565: the bar is drawn shrunk by drawScale about drawAnchor (the column's top left) when the list is taller than the map left in view; 1 draws at pos
-	Point drawAnchor;
-	double drawScale = 1.0;
 
 public:
 	/// position is the top left of all the bar draws (its pos)
 	TurnProgressBar(const Point & position, PlayerColor player);
-	void setDrawTransform(const Point & anchor, double scale);
-	/// where the bar is drawn on screen: pos, or pos shrunk about the anchor
-	Rect drawnRect() const;
 
 	PlayerColor getPlayer() const;
 	/// the name of who plays the seat, and pos fitted to it; true when it is another name than before
@@ -122,7 +114,7 @@ public:
 	void endTurn();
 };
 
-/// DMB (K, November 5th, S015: "there should be a minimize button (I think we should make it the top-left corner ui button, we can make it light up
+/// DMB (November 5th, S015: "there should be a minimize button (I think we should make it the top-left corner ui button, we can make it light up
 /// when a player hovers over it, and have it blink when a player clicks it as visual feedback)"): a small framed button at the top left of the turn bars, left of
 /// the first bar's frame. A click folds the bars to one line (the button and a square in each listed player's colour) and a second click unfolds them; the choice
 /// is kept in settings (adventure.turnBarFolded, per PC). It lights while the pointer is over it and flashes once when clicked.
@@ -146,7 +138,7 @@ public:
 	void setFolded(bool value);
 };
 
-/// DMB (K, November 14th, S162, Meg's proposal: "in the minimized screen, that you be able to select specific colors to enable their turn progress bars individually.
+/// DMB (November 14th, S162, a player's proposal: "in the minimized screen, that you be able to select specific colors to enable their turn progress bars individually.
 /// hitting + and - again would reset effectively"; S216 "WHY? BUILD IT"): a square of the folded strip in one player's colour. A click picks the player, and that
 /// player's bar shows under the strip while the rest stay folded; a second click on the same square puts the bar away again. Picked squares wear a bright rim.
 class TurnBarColourSquare : public CIntObject
@@ -167,7 +159,7 @@ public:
 	void setPicked(bool value);
 };
 
-/// DMB (S564, K, November 27th: "Enemy timers should indeed show seperately. ... The system should intelligently figure out what enemies are currently taking their
+/// DMB (S564, November 27th: "Enemy timers should indeed show seperately. ... The system should intelligently figure out what enemies are currently taking their
 /// turns, and only display the timers when their turns are being taken. for enemies with timers, or timers for anyone that the player doesn't see bars for that aren't
 /// on the same team, all of the timers should be consolidated in a box below the allied turn meters and timers, and that box the enemy timers get put in should have a
 /// maximize/minimize function similar to the turn bars, and the ability to turn any player's timer on or off from being displayed, similar to the turn bar
@@ -198,13 +190,13 @@ public:
 	std::vector<Rect> vacated;
 };
 
-/// DMB (K, October 18th: "it should show my allies, their names, their colors, their progress"): the viewing player's bar first, then one for each ally in colour order,
+/// DMB (October 18th: "it should show my allies, their names, their colors, their progress"): the viewing player's bar first, then one for each ally in colour order,
 /// AI allies included, stacked downward from the top left of the map, under the turn timer when there is one. Who is listed is read from the game state at every
 /// frame: an ally who is eliminated loses the bar, and in hot seat the list follows the player whose screen it is. Shown when more than one human plays or the
 /// viewer has an ally. One column always (S563).
 class TurnProgressBars : public CIntObject
 {
-	/// the stock turn timer box when the game has a timer. S554 (K, November 26th: "A: each player's time at the right end of that player's own bar, the box
+	/// the stock turn timer box when the game has a timer. S554 (November 26th: "A: each player's time at the right end of that player's own bar, the box
 	/// removed"): each human seat's time is on its bar and the box is not drawn, except while a human seat in the game has no bar showing (an enemy, the bars
 	/// folded, one human with no ally): then it is drawn as stock, under the bars (lead, November 26th: a player never loses a time). It ticks either way
 	std::shared_ptr<TurnTimerWidget> timer;
@@ -213,14 +205,11 @@ class TurnProgressBars : public CIntObject
 	std::shared_ptr<EnemyTimersBox> enemyBox;
 	/// the map view's area
 	Rect mapArea;
-	/// S565 (K, November 27th: "they should always fit in the game adventure map space, or be reduced in pixel size so they can"): the part of the view the map
-	/// covers (the rest shows the marble round the map, up to half the view when it is centred near an edge); the button, squares and bars move by the marble's
-	/// width and height to the map's visible corner, and are drawn smaller when the column is still taller than the map left under it
-	std::function<Rect()> coveredArea;
-	Rect lastCovered;
-	/// the scale the bars are drawn at (1 away from the edges)
-	double barScale = 1.0;
-	/// the stock corner (24, 24) moved by the marble at the view's left and top
+	/// S720: how far down the column starts where the watcher's own bar (Pause, Step) would lie over its first name; 0 for everybody who plays
+	std::function<int()> drop;
+	int lastDrop = 0;
+	/// S964 (December 31st: "THIS STILL ISN'T WHERE THOSE ORIGINALLY WERE BEFORE YOU ALL MOVED THEM"): the corner he accepted in beta 19.7 (S282), 24 pixels
+	/// in from the window's left and top, at every zoom, map size and scroll. It is not moved for the marble round a small map (S565 did; over since his word)
 	Point stockCorner() const;
 	int humans;
 	std::vector<std::shared_ptr<TurnProgressBar>> bars;
@@ -250,10 +239,10 @@ class TurnProgressBars : public CIntObject
 public:
 	TurnProgressBars(std::shared_ptr<TurnTimerWidget> timer, const Rect & mapArea, int humans);
 	~TurnProgressBars();
-	/// how far the column of bars reaches from the map's left edge in view (the stock corner, the minimize button, a frame with its two end pieces)
+	/// how far the column of bars reaches from the map view's left edge (the stock corner, the minimize button, a frame with its two end pieces)
 	static int columnWidth();
-	/// S565: where to read the part of the map view the map covers (AdventureMapInterface: the map view's mapCoveredArea)
-	void setCoveredArea(std::function<Rect()> area);
+	/// S720: where to read how far down the column starts (AdventureMapInterface: under the watcher's bar)
+	void setDrop(std::function<int()> pixels);
 
 	/// the minimize button's area on screen while it is shown, and the folded strip's squares (S162): a click there is theirs, not the map's (MapViewActions::receiveEvent)
 	static std::vector<Rect> clickAreas;

@@ -76,7 +76,7 @@ class MapGenTab : public InterfaceObjectConfigurable
 	/// the hover box (widgets/HoverTip.h): the engine's status bar while the tab is shown
 	std::shared_ptr<IStatusBar> hoverTip;
 	/// a control's name, as it is written to the status bar, to what the control does: the tab's own layout (its page buttons),
-	/// and each page's own, since a page's control can carry the name of its page button (K, October 4th: the Underground
+	/// and each page's own, since a page's control can carry the name of its page button (October 4th: the Underground
 	/// check showed the page button's help)
 	std::map<std::string, std::string> helpBodies;
 	std::vector<std::map<std::string, std::string>> pageHelpBodies;
@@ -97,6 +97,20 @@ class MapGenTab : public InterfaceObjectConfigurable
 	JsonNode inertLevers;
 	/// S414: the "inert" key the chosen template answers to first (its own name), then its kind ("*classic", "*random" or "*named")
 	std::vector<std::string> inertKeys() const;
+	/// DMB (S926, December 30th: "you are supposed to be able to pick from subtemplates in a secondary dropdown if you want to"): the module's
+	/// "shownFor" block { "<lever>": ["*classic" | "*named" | "*random" | "<template name>"] }: the lever is shown for those templates only
+	JsonNode shownFor;
+	bool leverShown(const std::string & lever) const;
+	/// DMB (S931, December 30th: "They would limit the player options if selected by a player (as to keep the spirit of the subtemplate's
+	/// specifics)"): the module's "locks" block { "<lever>": { "<value>": { "params/<key>" | "map/<key>": { "value": v, "text": "<text id>" } } } }:
+	/// while the lever has that value, those settings are the module's: shown grey as "Set by template", sent with its value
+	JsonNode locks;
+	/// what the picks on show lock now: "params/<key>" -> { "value", "text" }
+	std::map<std::string, JsonNode> activeLocks() const;
+	void showLocks() const;
+	template<class Page> void lockLeversOn(const Page & page) const;
+	/// the player's stored settings with the locked ones replaced
+	JsonNode lockedSettings() const;
 	bool refreshQueued = false;
 	/// S320: Classic's lever values for the current map size, from the generator's --listbands (empty off Classic or before they land)
 	std::map<std::string, double> bandValues;
@@ -142,11 +156,11 @@ class MapGenTab : public InterfaceObjectConfigurable
 
 	int mapSetting(const std::string & key) const;
 	std::string templateName() const;
-	/// DMB (K, November 1st): the sentence the module's help text takes for {templatePreference}: the chosen template's own start rule (template-info.json)
+	/// DMB (November 1st): the sentence the module's help text takes for {templatePreference}: the chosen template's own start rule (template-info.json)
 	std::string templatePreferenceSentence() const;
 	/// the chosen template's entry in the module's template-info.json (the open layout's or Random's entry for those choices); null when there is none
 	JsonNode chosenTemplateInfo() const;
-	/// S444 (K 11-21: "every slider here needs to start in the middle, with the template's natural value being that value"): the rule of a
+	/// S444 (11-21: "every slider here needs to start in the middle, with the template's natural value being that value"): the rule of a
 	/// numeric lever's bar with the Template notch: the middle position stores Template and shows the template's value (template-info.json
 	/// neutral, at this size and player count), the left half runs linearly from the lever's minimum to it, the right half from it to the top
 	/// (the template's `max` where it has one); a half with no room is closed (closedHalves, greyed by the page)
@@ -164,11 +178,12 @@ class MapGenTab : public InterfaceObjectConfigurable
 
 public:
 	explicit MapGenTab(const MapGeneratorInfo & generator);
+	~MapGenTab() override { showInstead({}); } // S931: a lock is this tab's
 
-	/// DMB (K, November 2nd): the lobby's "Template Type:" line: the label for a stored template value (empty, "random" or a template's name) of generator module `modID`, as the Template list shows it
+	/// DMB (November 2nd): the lobby's "Template Type:" line: the label for a stored template value (empty, "random" or a template's name) of generator module `modID`, as the Template list shows it
 	static std::string templateTitleFor(const std::string & modID, const std::string & stored);
 
-	/// DMB (K, October 18th: never lock the player out): the notice for a generator whose code DMB's mod catalog does not vouch for
+	/// DMB (October 18th: never lock the player out): the notice for a generator whose code DMB's mod catalog does not vouch for
 	/// (AddonCode::trustProblem gave problem). The check mark runs it anyway (onRun), the cross or Escape cancels (onCancel); each
 	/// of the two is called once. Main thread only.
 	static void askRunAnyway(const MapGeneratorInfo & generator, const std::string & problem, std::function<void()> onRun, std::function<void()> onCancel);
@@ -179,12 +194,12 @@ public:
 		const std::string & problem, std::function<void()> onRun, std::function<void()> onCancel);
 
 	const MapGeneratorInfo & getGenerator() const;
-	/// DMB (K, October 9th): the page of the tab shown now, and a way to show one (the guests' lobby follows the host's page); and who is told
+	/// DMB (October 9th): the page of the tab shown now, and a way to show one (the guests' lobby follows the host's page); and who is told
 	/// when a page is shown
 	size_t currentPage() const;
 	void showPage(size_t index);
 	std::function<void(size_t)> onPageShown;
-	/// the host's settings of this generator as JSON text, for the guests (K, October 10th); told to onSettingsChanged when the host changes them
+	/// the host's settings of this generator as JSON text, for the guests (October 10th); told to onSettingsChanged when the host changes them
 	std::string stateText() const;
 	std::function<void()> onSettingsChanged;
 	/// a guest: shows the host's settings in place of its own (kept in memory, and put back by restoreOwnState when the lobby closes)

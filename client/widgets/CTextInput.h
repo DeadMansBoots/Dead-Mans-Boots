@@ -58,6 +58,7 @@ protected:
 	std::string composedText;
 	ETextAlignment originalAlignment;
 	bool numberInputOnly = false;
+	bool markWhenEmpty = true; // DMB (S935), see hideCursorWhenEmpty()
 
 	std::shared_ptr<CPicture> background;
 	std::shared_ptr<CLabel> label;
@@ -94,6 +95,9 @@ public:
 	const std::string & getText() const;
 
 	void setText(const std::string & nText);
+
+	/// DMB (S935): for a box with its own hint over it ("search..."): no typing mark while it is empty, the mark sat under the hint's letters
+	void hideCursorWhenEmpty();
 
 	/// Set callback that will be called whenever player enters new text
 	void setCallback(const TextEditedCallback & cb);

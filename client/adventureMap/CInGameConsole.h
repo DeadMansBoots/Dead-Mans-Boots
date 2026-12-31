@@ -25,7 +25,7 @@ private:
 		ColorRGBA colour; // DMB (S100): the sender's player colour (ChatConsoleWindow::lineColour)
 	};
 
-	/// DMB (K, October 21st: a team chat mode): the channel the next line goes to; Tab with nothing typed yet cycles it, a prefix a: t: s: picks it for one line and keeps it
+	/// DMB (October 21st: a team chat mode): the channel the next line goes to; Tab with nothing typed yet cycles it, a prefix a: t: s: picks it for one line and keeps it
 	EChatChannel currentChannel = EChatChannel::ALL;
 
 	static std::string channelLabel(EChatChannel channel);

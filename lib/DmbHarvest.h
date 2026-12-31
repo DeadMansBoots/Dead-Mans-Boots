@@ -11,7 +11,7 @@
 
 #include <boost/filesystem/path.hpp>
 
-/// DMB (S093): the gameplay data framework. K, November 7th: "a switch that gets turned on in DMB for data acquisition for various outputs, with the
+/// DMB (S093): the gameplay data framework. November 7th: "a switch that gets turned on in DMB for data acquisition for various outputs, with the
 /// framework supporting any outputs you all can think to build exporters for"; "it covers any and all information you might want to extract from a gameplay
 /// session"; "I want it built into dmb so other devs may use it as well (analytics or whatever)"; November 10th: "switch on whatever you need" and "yes,
 /// output folder on pc". Everything is written to a folder on this PC; nothing is sent anywhere.

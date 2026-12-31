@@ -642,7 +642,7 @@ void CGameState::initDifficulty()
 		// row 19: the guild shows everything it can (five taverns' worth)
 		if(seatNumber("thievesGuild"))
 			seatBonus(BonusType::THIEVES_GUILD_ACCESS, 5);
-		// S495 (K, November 24th, all twenty seat options ticked; S496 "make sure the bonuses among these get put into the bonus settings
+		// S495 (November 24th, all twenty seat options ticked; S496 "make sure the bonuses among these get put into the bonus settings
 		// page"): items 1 to 15, each the bonus the stock skill or artifact it mirrors gives, on the player as above
 		seatAmount(BonusType::SPELL_DAMAGE, seatNumber("spellDamage"), BonusSubtypeID(SpellSchool::ANY)); // Sorcery's
 		seatAmount(BonusType::SPELL_DURATION, seatNumber("spellDuration")); // the Cape of Conjuring's
@@ -840,7 +840,7 @@ void CGameState::initPlayerStates()
 		p.color=elem.first;
 		p.human = elem.second.isControlledByHuman();
 		p.team = map->players[elem.first.getNum()].team;
-		// S495 item 18 (K, November 24th, all twenty seat options ticked: a team per seat): a seat the host put in team N (Seat Settings) plays
+		// S495 item 18 (November 24th, all twenty seat options ticked: a team per seat): a seat the host put in team N (Seat Settings) plays
 		// in team N, the map's own team numbers being the same 1 to 8; 0 keeps the map's team
 		const int chosenTeam = elem.second.handicap.seatValue("team", 0);
 		if(chosenTeam >= 1 && chosenTeam <= PlayerColor::PLAYER_LIMIT_I)
@@ -887,7 +887,7 @@ void CGameState::placeStartingHeroes(vstd::RNG & randomGenerator)
 {
 	logGlobal->debug("\tGiving starting hero");
 
-	// DMB (K, October 14th: "a random hero instead of the hero they pick", on the first start of a game): a hero a player picked in the lobby that
+	// DMB (October 14th: "a random hero instead of the hero they pick", on the first start of a game): a hero a player picked in the lobby that
 	// the map already holds as a prisoner belongs to the player; the prisoner becomes another hero. The lobby cannot know: a map generator makes the map
 	// at Begin, after the picks, and pickNextHeroType below drops a pick that is "used" by any hero object, prisons included.
 	for(auto & playerSettingPair : scenarioOps->playerInfos)
@@ -1162,7 +1162,7 @@ void CGameState::initStartingBonus(IGameRandomizer & gameRandomizer)
 			if(!giveHeroArtifact(elem.second.getHeroes()[0], seat.startArtifact))
 				logGlobal->error("Cannot give the seat's starting artifact - no free slots!");
 		}
-		// S495 item 16 (K, November 24th, all twenty seat options ticked): the war machines the seat's first hero starts with; a hero that
+		// S495 item 16 (November 24th, all twenty seat options ticked): the war machines the seat's first hero starts with; a hero that
 		// already has one keeps it
 		if(!elem.second.getHeroes().empty())
 		{
@@ -1209,7 +1209,7 @@ void CGameState::initStartingBonus(IGameRandomizer & gameRandomizer)
 			else
 				logGlobal->error("Cannot give the seat's creature stack - the hero's army has no free slot");
 		}
-		// S519 (K, November 26th: "lets disable these two for now"): item 17's typed hero name and other hero's portrait have no effect; a seat
+		// S519 (November 26th: "lets disable these two for now"): item 17's typed hero name and other hero's portrait have no effect; a seat
 		// set before keeps the stock hero. The fields stay in the handicap (save format unchanged); the code that applied them is in 23224760f
 		logGlobal->info("Seat bonuses of %s: hero %s level %d, spell %s, skill %s, stack %d %s, %d number rows set", elem.first.toString(),
 			first->getHeroTypeID().toEntity(LIBRARY)->getJsonKey(), static_cast<int>(first->level),
@@ -1250,7 +1250,7 @@ void CGameState::initSeatTownBonuses()
 			continue;
 		}
 
-		// S520 (K, November 26th: "Let's save this ... for later and not turn it on for now"): item 20's typed town name has no effect; the
+		// S520 (November 26th: "Let's save this ... for later and not turn it on for now"): item 20's typed town name has no effect; the
 		// code that applied it (CGTownInstance::setCustomName after initTownNames) is in 23224760f
 
 		// a building comes with what it needs (a Citadel with its Fort, Mage Guild level 3 with levels 1 and 2)
@@ -1483,7 +1483,7 @@ void CGameState::initMapObjects(IGameRandomizer & gameRandomizer)
 	for(auto & obj : map->getObjects())
 		obj->initObj(gameRandomizer);
 
-	// DMB (S632, K, November 29th: "craeture generation structures should also offer the upgrade versions ... with the setting off, the game
+	// DMB (S632, November 29th: "craeture generation structures should also offer the upgrade versions ... with the setting off, the game
 	// behaves as it does in vanilla"): the Extra Option "Dwellings Offer Upgrades", on by default; off leaves every dwelling as stock has it
 	if(scenarioOps && scenarioOps->extraOptionsInfo.dwellingsOfferUpgrades)
 	{
@@ -1829,7 +1829,7 @@ EVictoryLossCheckResult CGameState::checkForVictoryAndLoss(const PlayerColor & p
 	{
 		if(event.effect.type == EventEffect::VICTORY)
 		{
-			// DMB (K, October 17th: "do it how VCMI does it"): a JSON map whose event carries no text (a generator module's map writer wrote none, and the JSON
+			// DMB (October 17th: "do it how VCMI does it"): a JSON map whose event carries no text (a generator module's map writer wrote none, and the JSON
 			// reader drops a missing one) gets what CMapHeader::setupEvents gives an H3M map: genrltxt .659 to the winner and .5 to the others on victory, .7 to the
 			// loser and .8 to the others on defeat. A text the map does carry is used as written
 			if(event.trigger.test(evaluateEvent))

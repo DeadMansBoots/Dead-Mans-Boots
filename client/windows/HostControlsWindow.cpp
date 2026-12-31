@@ -43,7 +43,7 @@
 namespace
 {
 constexpr int WIDTH = 612; // S751: a row can have three buttons beside "lost the connection"
-// S742 (K, December 24th: "OPEN SEAT BUTTON IS OUT OF LINE WITH SEAT UI BAR ELEMENT"): a seat's bar is as high as its buttons (32) with the same space above
+// S742 (December 24th: "OPEN SEAT BUTTON IS OUT OF LINE WITH SEAT UI BAR ELEMENT"): a seat's bar is as high as its buttons (32) with the same space above
 // and below, and what stands in it keeps the same distance to both ends
 constexpr int MARGIN = 20;
 constexpr int BAR = 38;
@@ -195,7 +195,7 @@ void HostControlsWindow::build()
 		}
 		if(info.isControlledByAI() && !inactive)
 		{
-			// S751 (K, December 24th: "there should also be an option to let the seat go cold/inactive (no ai or player)")
+			// S751 (December 24th: "there should also be an option to let the seat go cold/inactive (no ai or player)")
 			auto nobody = std::make_shared<CButton>(Point(0, 0), AnimationPath::builtin("settingsWindow/button80"), CButton::tooltip(text("inactive"), text("inactive.help")),
 				[this, seat]() { leaveInactive(seat); });
 			nobody->setTextOverlay(text("inactive"), FONT_SMALL, Colors::YELLOW);

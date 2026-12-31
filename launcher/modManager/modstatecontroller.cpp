@@ -9,6 +9,7 @@
  */
 #include "StdInc.h"
 #include "modstatecontroller.h"
+#include "dmbpackage.h"
 
 #include "modstatemodel.h"
 
@@ -173,7 +174,7 @@ ModStateController::ModStateController(std::shared_ptr<ModStateModel> modList)
 	// DMB: what an uninstall renamed away but could not delete then, a file being in use (doUninstallMod)
 	const QFileInfoList leftovers = QDir(CLauncherDirs::modsPath()).entryInfoList({"*.removing-*"}, QDir::Dirs | QDir::NoDotAndDotDot);
 	for(const QFileInfo & leftover : leftovers)
-		if(isInUserModsFolder(leftover.absoluteFilePath()) && !QDir(leftover.absoluteFilePath()).removeRecursively())
+		if(isInUserModsFolder(leftover.absoluteFilePath()) && !DmbPackage::removeTree(leftover.absoluteFilePath()))
 			logGlobal->warn("Could not delete %s yet, what an earlier uninstall left", leftover.absoluteFilePath().toStdString());
 }
 
@@ -204,7 +205,7 @@ bool ModStateController::uninstallMod(QString modname)
 
 bool ModStateController::enableMods(QStringList modlist)
 {
-	// DMB (S605, K, November 28th: "we don't need to say "encountered error" when a mod in a list is already enabled"): a mod that is already
+	// DMB (S605, November 28th: "we don't need to say "encountered error" when a mod in a list is already enabled"): a mod that is already
 	// enabled is what was asked for, so it is left as it is with no error (stock reports "Mod is already enabled" in an "Operation failed" box)
 	QStringList toEnable;
 	for (const auto & modname : modlist)
@@ -420,7 +421,7 @@ bool ModStateController::removeModDir(QString path)
 	if(!parentDir.cdUp() || parentDir != QDir(modsPath))
 		return false;
 
-	return QDir(targetPath).removeRecursively();
+	return DmbPackage::removeTree(targetPath);
 }
 
 bool ModStateController::doUninstallMod(QString modname)
@@ -451,7 +452,7 @@ bool ModStateController::doUninstallMod(QString modname)
 	const QString doomed = QDir::cleanPath(modFullDir.absolutePath()) + ".removing-" + QString::number(QDateTime::currentMSecsSinceEpoch());
 	if(!QDir().rename(modFullDir.absolutePath(), doomed))
 		return addError(modname, tr("Some of this mod's files are in use, perhaps by the game or another program. Close it, then uninstall again:\n") + modFullDir.absolutePath());
-	if(!QDir(doomed).removeRecursively())
+	if(!DmbPackage::removeTree(doomed))
 		logGlobal->warn("Mod '%s': some files in %s could not be deleted; the launcher deletes them at its next start", modname.toStdString(), doomed.toStdString());
 
 	return true;
@@ -459,7 +460,7 @@ bool ModStateController::doUninstallMod(QString modname)
 
 bool ModStateController::isInUserModsFolder(QString path)
 {
-	// Only remove direct children of the configured Mods directory (issues 2673 and 2680).
+	// Only direct children of the configured Mods directory count (issues 2673 and 2680).
 	const QDir dir(path);
 	const QString modsPath = QDir(CLauncherDirs::modsPath()).canonicalPath();
 	const QString targetPath = dir.canonicalPath();
@@ -471,5 +472,7 @@ bool ModStateController::isInUserModsFolder(QString path)
 	if(!parentDir.cdUp() || parentDir != QDir(modsPath))
 		return false;
 
-	return QDir(targetPath).removeRecursively();
+	// DMB (D1, found by the Opus Reviewer December 31st): this answers a question and deletes nothing. The 1.8.0 merge
+	// had it delete the folder here, before doUninstallMod's rename, so a mod with a file open was left half deleted.
+	return true;
 }

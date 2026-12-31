@@ -64,7 +64,7 @@ static bool isDrawnBelow(const CMap & map, const CGObjectInstance * object, cons
 	if(isLowerInAnyTile(map, other, object))
 		return false;
 
-	// DMB (S240, K, November 5th: "The further down/toward the player's view, the higher the display priority" and "buildings overriding decorations in the event that
+	// DMB (S240, November 5th: "The further down/toward the player's view, the higher the display priority" and "buildings overriding decorations in the event that
 	// are at the same north-south priority level"): where the layers leave it open, the row further north goes below, and on one row a decoration
 	if(object->anchorPos().y != other->anchorPos().y)
 		return object->anchorPos().y < other->anchorPos().y;

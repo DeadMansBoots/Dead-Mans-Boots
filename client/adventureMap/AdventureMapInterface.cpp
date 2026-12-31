@@ -83,7 +83,7 @@ AdventureMapInterface::AdventureMapInterface():
 	if(GAME->interface()->cb->getStartInfo()->turnTimerInfo.turnTimer != 0)
 		watches = std::make_shared<TurnTimerWidget>(Point(24, 24));
 
-	// DMB (K, October 16th to 18th): the turn progress bars, top left of the map, below the turn timer when there is one: this player's and one per ally, in a game
+	// DMB (October 16th to 18th): the turn progress bars, top left of the map, below the turn timer when there is one: this player's and one per ally, in a game
 	// with more than one human player or where this player has an ally. The list picks its players from the game state and places each bar by all it draws
 	// (TurnProgressBars)
 	{
@@ -93,25 +93,17 @@ AdventureMapInterface::AdventureMapInterface():
 				humans++;
 		// S554: the bars also show or hide the stock turn timer box and place it (TurnProgressBars::placeTimer)
 		turnBars = std::make_shared<TurnProgressBars>(watches, widget->getMapView()->pos, humans);
-		// S565: the bars stand on the map when the view shows the marble round it
-		turnBars->setCoveredArea([this]()
+		// S720: at 800x600 the watcher's bar lay over the first turn bar's name. Where the two would meet, the turn bars start under it
+		turnBars->setDrop([this]()
 		{
-			Rect covered = widget->getMapView()->mapCoveredArea();
-			// S720: at 800x600 the watcher's bar lay over the first turn bar's name. Where the two would meet, the turn bars start under it
-			if(observerBar && observerBar->pos.x < covered.x + TurnProgressBars::columnWidth())
-			{
-				const int top = observerBar->lowerEdge() + 4; // the first bar's name keeps clear of it
-				if(top > covered.y)
-				{
-					covered.h -= top - covered.y;
-					covered.y = top;
-				}
-			}
-			return covered;
+			const Rect view = widget->getMapView()->pos;
+			if(!observerBar || observerBar->pos.x >= view.x + TurnProgressBars::columnWidth())
+				return 0;
+			return std::max(0, observerBar->lowerEdge() + 4 - view.y); // the first bar's name keeps clear of it
 		});
 	}
 	
-	// DMB observer mode (K, October 20th): in a game the client only watches, the bar with Pause, Step and the day, at the top of the map view
+	// DMB observer mode (October 20th): in a game the client only watches, the bar with Pause, Step and the day, at the top of the map view
 	if(settings["session"]["spectate"].Bool())
 		observerBar = std::make_shared<ObserverBar>(widget->getMapView()->pos);
 
@@ -681,7 +673,7 @@ void AdventureMapInterface::onPlayerCameBack(PlayerColor playerID)
 
 	onHeroChanged(nullptr);
 
-	// S613 (K, November 28th: "when a player gets rejoined, the music never transitions back into the game", "it sticks on the main menu track"):
+	// S613 (November 28th: "when a player gets rejoined, the music never transitions back into the game", "it sticks on the main menu track"):
 	// the map's music starts at a turn start (onPlayerTurnStarted, onEnemyTurnStarted), and a player who came back mid-turn gets none, so the
 	// lobby's main menu track played on. The music now starts as the turn in progress calls for: the seat's own turn or another player's
 	const bool ownTurn = GAME->interface()->cb && GAME->interface()->cb->isPlayerMakingTurn(playerID);

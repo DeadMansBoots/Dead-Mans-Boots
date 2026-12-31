@@ -178,7 +178,7 @@ void MapAudioPlayer::updateAmbientSounds()
 
 void MapAudioPlayer::updateMusic()
 {
-	// DMB (K, November 5th: "the music for the adventure map doesn't play ... when the battle is over it continues playing the battle music on the adventure map"): a client
+	// DMB (November 5th: "the music for the adventure map doesn't play ... when the battle is over it continues playing the battle music on the adventure map"): a client
 	// that only watches a game is told no turn of its own (AdventureMapInterface::onEnemyTurnStarted returns at once for it, as in stock 1.7.5), so neither flag below was ever
 	// set: a watched game had no map music, and when a battle closed the resume found nothing to start and the battle track played on. Every turn of a watched game is another
 	// player's turn, so a watcher gets the enemy-turn set, which stock VCMI plays for those

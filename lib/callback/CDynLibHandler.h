@@ -36,7 +36,7 @@ public:
 	/// the engine, its name alone. Empty if neither can play
 	static boost::filesystem::path findAILibrary(const std::string & aiName, bool battle);
 
-	/// DMB (S323, K: "computers should get their ai-type for their name in game"): who really plays when the settings or a seat name `wanted`:
+	/// DMB (S323: "computers should get their ai-type for their name in game"): who really plays when the settings or a seat name `wanted`:
 	/// `wanted` itself, or the first of VCMI's own AIs when it cannot load, and then why
 	struct Playing
 	{

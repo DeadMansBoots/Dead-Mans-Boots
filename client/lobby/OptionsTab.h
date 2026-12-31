@@ -228,7 +228,7 @@ private:
 		/// DMB (S002): a computer seat shows its AI by name with the tier beside it; the host clicks the name to open the seat's AI Settings window
 		std::shared_ptr<LRClickableArea> aiSeatArea;
 		std::shared_ptr<CAnimImage> aiTierIcon;
-		/// S332 (K 11-19: "i should be able to get the seat settings screen by clicking in the red highlighter area"): the "CPU" cell and the
+		/// S332 (11-19: "i should be able to get the seat settings screen by clicking in the red highlighter area"): the "CPU" cell and the
 		/// tier piece open the window too; "When a player sets custom handicaps/cheats, the chess-piece difficulty button should change to a
 		/// wheel cog": a tile with VCMI's gear over the piece
 		std::shared_ptr<LRClickableArea> aiTypeArea;

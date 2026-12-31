@@ -21,7 +21,7 @@ class QLabel;
 class QProgressBar;
 class QToolButton;
 
-/// DMB (S379, K, November 19th: "a preview of each heroes menu screen affected ... dropdowns on the left side for colors should dynamically manipulate the
+/// DMB (S379, November 19th: "a preview of each heroes menu screen affected ... dropdowns on the left side for colors should dynamically manipulate the
 /// various elements in the pre-rendered screenshot set"): the screenshot set, as the launcher sees it. The game draws it on the player's own PC from their
 /// own files (VCMI_client --menuPreviews, MenuPreviewMaker); the launcher ships no picture of the game. A colour is shown by laying the pixels the game
 /// drew in that colour over the base picture, so the launcher has no colour rule of its own that could differ from the game's
@@ -87,7 +87,7 @@ namespace MenuColourLists
 
 class MenuPreviewPicture;
 
-/// DMB (S734, K, December 22nd: "Yes, build it like this", to the picture s379_color_preview_mockup_1222.png): one menu of the game at a time in the chosen
+/// DMB (S734, December 22nd: "Yes, build it like this", to the picture s379_color_preview_mockup_1222.png): one menu of the game at a time in the chosen
 /// colors, with arrows at the top to the others and the two colors at the left. A choice shows at once here, and goes to the game with "Apply". The first
 /// time, and when the player asks for it, the game draws the pictures (MenuPreviewWorker); closing the window stops that
 class MenuPreviewDialog : public QDialog

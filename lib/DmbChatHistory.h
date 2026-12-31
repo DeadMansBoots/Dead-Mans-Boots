@@ -7,7 +7,7 @@
 
 #include "json/JsonNode.h"
 
-/// DMB (S014, K, November 1st: "it would be cool if chat was saved with saves"): the saved chat of one player put together from the pieces a loaded game has. A piece is a list of
+/// DMB (S014, November 1st: "it would be cool if chat was saved with saves"): the saved chat of one player put together from the pieces a loaded game has. A piece is a list of
 /// lines as GameChatHandler::toJson writes them: "s" the sender's name, "t" the text, "d" the time on that PC, "c" the channel (0 is Everyone), "p" the sender's player.
 /// The file beside the save (on the host's PC) has every channel, up to the last save the host made. A player's part of the save has the Everyone lines up to the last thing that player did
 namespace DmbChatHistory

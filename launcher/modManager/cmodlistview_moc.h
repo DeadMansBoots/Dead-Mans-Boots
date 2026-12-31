@@ -41,7 +41,7 @@ class CModListView : public QWidget
 	QString activatingPreset;
 	/// DMB (S764): the list of mods whose import is not finished because a download failed; its settings are written again when a retry brings the mod
 	JsonNode unfinishedImport;
-	/// DMB (S722, K, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"): what was asked for, so that a file that
+	/// DMB (S722, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"): what was asked for, so that a file that
 	/// failed can be asked for again
 	struct DownloadRequest
 	{

@@ -20,7 +20,7 @@ class ChatButton;
 class ChatLog;
 class ChatLineInput;
 
-/// DMB (K, chat console, beta 20 redesign): the console as a small panel on the adventure map, bottom left above the chip, not a window. Nothing about it is modal: the map behind it keeps
+/// DMB (chat console, beta 20 redesign): the console as a small panel on the adventure map, bottom left above the chip, not a window. Nothing about it is modal: the map behind it keeps
 /// redrawing and taking clicks (outside the panel), and the panel stays open until the player closes it. The scrollback (every channel, each in its colour, the mouse wheel goes back in it),
 /// a To: choice (Everyone, Team, Spectators) and the line being typed, which takes the keys while it has the focus. It is a child of the chip (ChatChip), which opens and closes it.
 /// The lines come from GameChatHandler's history, which the save keeps. The older overlay (CInGameConsole) stays as the short lines that fade on the map.
@@ -41,12 +41,12 @@ class ChatConsoleWindow : public CIntObject
 	bool listOpen = false;
 	bool settingsOpen = false;
 	bool closeAsked = false;
-	// the compact panel of a battle (K: "smaller, and not freeze the gamespace"): 300 by 132, the log, the To: row and the line; the Options rows scroll
+	// the compact panel of a battle ("smaller, and not freeze the gamespace"): 300 by 132, the log, the To: row and the line; the Options rows scroll
 	bool compact = false;
 	int margin = 12;
 	int rowH = 22;
 	int topY = 38;
-	// K, November 4th: "resize by dragging the top right corner of the chat box" (bottom left stays in the corner)
+	// November 4th: "resize by dragging the top right corner of the chat box" (bottom left stays in the corner)
 	Rect mapArea;
 	bool resizing = false;
 	Point pressPoint;
@@ -82,7 +82,7 @@ public:
 	/// the colour a channel's lines are drawn in, from the settings general.chatColour* (an index into the palette); the quick overlay uses it too
 	static ColorRGBA channelColour(EChatChannel channel);
 
-	/// the colour a chat line is drawn in (K, November 4th: "the player chats should be colored with their player color by default per individual"; November 5th: "A: true player colours"):
+	/// the colour a chat line is drawn in (November 4th: "the player chats should be colored with their player color by default per individual"; November 5th: "A: true player colours"):
 	/// the sender's own player colour, unchanged; System lines a soft green; a line with no player (a spectator, an observer) its channel's colour.
 	/// A line with no player recorded (saved by a version before 19.4) takes the player whose name it carries in this game's player list
 	static ColorRGBA lineColour(PlayerColor sender, const std::string & senderName, EChatChannel channel);

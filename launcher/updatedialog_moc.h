@@ -9,7 +9,7 @@
  */
 #pragma once
 #include <QDialog>
-#include <QNetworkAccessManager>
+#include "httpsaccess.h"
 
 class QPushButton;
 class QLabel;
@@ -32,7 +32,7 @@ public:
 
 private slots:
     void on_checkOnStartup_stateChanged(int state);
-	/// DMB (K, October 10th: "the launcher still doesn't automatically update from github"): downloads the installer the update notice names,
+	/// DMB (October 10th: "the launcher still doesn't automatically update from github"): downloads the installer the update notice names,
 	/// checks it against the notice's SHA-256 when it gives one, and runs it silently over this install, then the launcher ends and the
 	/// installer starts the new one
 	void on_updateNow_clicked();
@@ -43,7 +43,7 @@ private:
 	std::string currentVersion;
 	std::string platformParameter = "other";
 	
-	QNetworkAccessManager networkManager;
+	HttpsAccess networkManager;
 	
 	bool calledManually;
 	

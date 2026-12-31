@@ -162,7 +162,7 @@ std::shared_ptr<CIntObject> AdventureMapWidget::buildMapButton(const JsonNode & 
 {
 	if(input["hotkey"].String() == "adventureQuickLoad" && HostControlsWindow::canOpen())
 	{
-		// DMB (S750, K, December 24th: "A new button in the side panel, beside everything that is there now", "replace either the quicksave or quickload buttons"):
+		// DMB (S750, December 24th: "A new button in the side panel, beside everything that is there now", "replace either the quicksave or quickload buttons"):
 		// where the layout (a mod's, stock has none) puts Quick Load, the host of the game gets Host Controls, in the place's own size; everybody else gets
 		// Quick Load as the layout has it. The key for quick loading works on without its button
 		const auto place = readTargetArea(input["area"]);

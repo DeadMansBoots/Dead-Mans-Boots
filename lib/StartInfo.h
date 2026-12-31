@@ -64,7 +64,7 @@ enum class PlayerStartingBonus : int8_t
 	ARTIFACT =  0,
 	GOLD     =  1,
 	RESOURCE =  2,
-	// DMB (S065, K 11-07: "as long is it started with the same conditions as nullkiller"): no bonus, so two seats can start alike
+	// DMB (S065, 11-07: "as long is it started with the same conditions as nullkiller"): no bonus, so two seats can start alike
 	NONE     =  3
 };
 
@@ -72,11 +72,11 @@ struct DLL_LINKAGE Handicap {
 	TResources startBonus = TResources();
 	int percentIncome = 100;
 	int percentGrowth = 100;
-	/// DMB (S332, K 11-19: "for ai's that have implicit handicap/cheats, we should dynamically load those (based on the ai and difficulty
+	/// DMB (S332, 11-19: "for ai's that have implicit handicap/cheats, we should dynamically load those (based on the ai and difficulty
 	/// level) and allow the player to adjust them as they see fit"): the host's "Sees map" for a computer seat: -1 as the AI and its tier
 	/// decide (Nullkiller's openMap, with cheats allowed and no human ally), 0 never, 1 always
 	int8_t seesMap = -1;
-	/// DMB (S380, K 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"): the four K ticked: the seat's
+	/// DMB (S380, 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"): the four the player ticked: the seat's
 	/// heroes' movement points (land and sea) and spell points as a percent of normal, the starting heroes' troops as a percent, and an
 	/// artifact for its first hero. 100 and NONE are none; each comes on top of an AI's own bonuses
 	int percentMovement = 100;
@@ -91,7 +91,7 @@ struct DLL_LINKAGE Handicap {
 	SecondarySkill startSkill = SecondarySkill::NONE;
 	std::vector<BuildingID> startBuildings;
 	CreatureID stackCreature = CreatureID::NONE;
-	/// DMB (S495 items 17 and 20, K 11-24: all twenty seat options ticked): the first hero's name and portrait (another hero's), and the home
+	/// DMB (S495 items 17 and 20, 11-24: all twenty seat options ticked): the first hero's name and portrait (another hero's), and the home
 	/// town's name, as the host typed or picked them; empty and NONE keep the game's own
 	std::string heroName;
 	HeroTypeID heroPortrait = HeroTypeID::NONE;
@@ -160,19 +160,19 @@ struct DLL_LINKAGE PlayerSettings
 	std::string name;
 	std::set<PlayerConnectionID> connectedPlayerIDs; //Empty - AI, or connectrd player ids
 	bool compOnly; //true if this player is a computer only player; required for RMG
-	/// DMB (S002, K 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
+	/// DMB (S002, 11-07: "any mix of any ai at any difficulty in any slot"): the seat's own AI, set by the host in the lobby's AI
 	/// Settings. Empty = the launcher's default (Adventure Map Enemies or Allies; Enemy AI in battles). Kept while a human holds the
 	/// seat, so the same AI takes it back (hot join, a dropped player)
 	std::string aiAdventure;
 	std::string aiBattle;
 	/// the seat's AI tier, 0 (Pawn) to 4 (King); -1 = as the map (StartInfo::difficulty)
 	int8_t aiTier = -1;
-	/// DMB (S073, K 11-07: "toggle chat \"thought\" entries per AI slot in the pre-game per-ai config menu"): the seat's AI writes its
+	/// DMB (S073, 11-07: "toggle chat \"thought\" entries per AI slot in the pre-game per-ai config menu"): the seat's AI writes its
 	/// thoughts to the chat; off by default; only an AI whose plugin declares thoughts uses it
 	bool aiThoughts = false;
 	/// DMB (S303, S424): the colour the seat is drawn in, picked in its Seat Settings; CANNOT_DETERMINE = its own (DmbSeatColours.h)
 	PlayerColor shownColor = PlayerColor::CANNOT_DETERMINE;
-	/// DMB (S751, K, December 24th: "there should also be an option to let the seat go cold/inactive (no ai or player)"): nobody plays the seat; its turns are
+	/// DMB (S751, December 24th: "there should also be an option to let the seat go cold/inactive (no ai or player)"): nobody plays the seat; its turns are
 	/// passed over (TurnOrderProcessor), everything it owns stays. Set by the host in Host Controls. The last field: an AI library reads those before it
 	bool inactive = false;
 	PlayerColor shown() const { return shownColor.isValidPlayer() ? shownColor : color; }
@@ -210,7 +210,7 @@ struct DLL_LINKAGE PlayerSettings
 	}
 	/// DMB (S002): the seat's tier when the host set one (0 to 4), else the map's difficulty
 	int aiTierOr(int mapDifficulty) const { return aiTier >= 0 && aiTier <= 4 ? aiTier : mapDifficulty; }
-	/// DMB (S375, K 11-19: "all should first and foremost abide to the general game settings ... ai seat starting resources change based on
+	/// DMB (S375, 11-19: "all should first and foremost abide to the general game settings ... ai seat starting resources change based on
 	/// their own difficulty if it is later changed independently"): the difficulty whose config/difficulty.json row this seat starts from:
 	/// a human seat the game's, a computer seat its own tier (else the game's). The handicap's startBonus comes on top of that row, so a
 	/// later change of the seat's tier re-picks the row and keeps what the host added

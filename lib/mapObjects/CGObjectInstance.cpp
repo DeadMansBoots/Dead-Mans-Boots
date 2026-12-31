@@ -337,7 +337,7 @@ MetaString CGObjectInstance::getHoverText(const CGHeroInstance * hero) const
 	return getHoverText(hero->tempOwner);
 }
 
-/// DMB: the object type's own line under the name ("popupDescription"), for an object whose pop-up said only its name (K, October 23rd: "den of thieves
+/// DMB: the object type's own line under the name ("popupDescription"), for an object whose pop-up said only its name (October 23rd: "den of thieves
 /// needs a description")
 static MetaString withPopupDescription(const CGObjectInstance & object, MetaString text)
 {

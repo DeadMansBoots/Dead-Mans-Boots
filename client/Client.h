@@ -176,7 +176,7 @@ public:
 	void initMapHandler();
 	void initPlayerEnvironments();
 	void initPlayerInterfaces();
-	/// DMB (K, October 31st): the seat of a player who left is played by an AI from this client, the host's, until the player comes back (AiTakeOver)
+	/// DMB (October 31st): the seat of a player who left is played by an AI from this client, the host's, until the player comes back (AiTakeOver)
 	/// battleOnly: the AI fights the seat's battle and gets no turn (AiTakeOver::battleOnly); a later take-over without it makes it play the seat
 	void takeOverByAI(PlayerColor color, bool battleOnly = false);
 	bool fightsOnly(PlayerColor color) const { return battleStandIns.count(color) != 0; }
@@ -193,7 +193,7 @@ public:
 	void showSeatQuestions() const;
 	std::set<PlayerColor> battleStandIns; // S611: seats that wait for their player while an AI here fights their battle
 
-	/// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): the seat of this client's only human, defeated
+	/// DMB (S170, November 12th: "I was defeated and so it just ripped a player out of the game (she wasn't defeated yet)"): the seat of this client's only human, defeated
 	/// while a human on another PC still played. Stock ends a client's game when its last human is defeated, and the host leaving ends the game for everyone
 	/// (CVCMIServer::clientDisconnected), so the host stays and watches (DMB's observer mode) until no human on another PC plays; then its game ends as stock's does
 	std::optional<PlayerColor> watchingAfterDefeat;
@@ -221,7 +221,7 @@ public:
 
 	ThreadSafeVector<int> waitingRequest;
 
-	/// DMB (S236, K 11-15: "ZACH GOT EJECTED, IT TRIED TO REJOIN HIM AUTOMATICALLY, BUT CRASHED MY CLIENT"): the seat each sent request is for, and the seats
+	/// DMB (S236, 11-15: "A PLAYER GOT EJECTED, IT TRIED TO REJOIN HIM AUTOMATICALLY, BUT CRASHED MY CLIENT"): the seat each sent request is for, and the seats
 	/// whose stand-in AI is letting go (releaseAI). A request of such a seat ends its wait with TerminationRequestedException, as stock's finishGameplay ends
 	/// every wait at a game's end, so the AI's turn thread returns before its interface is destroyed. Before this the network thread destroyed the AI while the
 	/// AI's turn thread waited for an answer only that network thread could deliver: the host's client froze

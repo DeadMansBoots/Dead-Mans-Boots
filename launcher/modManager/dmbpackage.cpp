@@ -16,22 +16,41 @@
 #include "../../vcmiqt/convpathqstring.h"
 
 #include <QCryptographicHash>
+#include <QDirIterator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QStorageInfo>
+
+#ifdef VCMI_WINDOWS
+#include <windows.h>
+#endif
 
 namespace DmbPackage
 {
 namespace
 {
 const QString MANIFEST = "dmb-manifest.json";
-const QString MOD_FOLDER = "mod/";
-constexpr int MAX_FILES = 20000;
-constexpr qint64 MAX_FILE_SIZE = 512LL * 1024 * 1024;
-constexpr qint64 MAX_TOTAL_SIZE = 2LL * 1024 * 1024 * 1024;
-constexpr qint64 MAX_MANIFEST_SIZE = 4LL * 1024 * 1024;
-constexpr qint64 MAX_RATIO = 200; // a zip that expands past 200 times its packed size is refused (a zip bomb)
+const QString ONE_MOD = "mod/"; // format 1
+const QString MODS = "mods/";
+const QString MAPS = "maps/";
+
+// Unusual, and asked about: a package may be all of these and be what its maker meant
+constexpr int MANY_FILES = 20000;
+constexpr qint64 BIG_FILE = 512LL * 1024 * 1024;
+constexpr qint64 BIG_PACKAGE = 2LL * 1024 * 1024 * 1024;
+// A zip made to fill a disk expands far beyond its packed size. Small files do that honestly (an all-black picture packs 700 to 1), so only
+// files and packages too large to be that are judged
+constexpr qint64 MAX_RATIO = 200;
+constexpr qint64 RATIO_FILE = 32LL * 1024 * 1024;
+constexpr qint64 RATIO_PACKAGE = 256LL * 1024 * 1024;
+// what an install should leave free on the disk
+constexpr qint64 LEFT_FREE = 2LL * 1024 * 1024 * 1024;
+// bounds on what is read into memory before anything is known about the file
+constexpr int MAX_ENTRIES = 200000;
+constexpr qint64 MAX_MANIFEST_SIZE = 64LL * 1024 * 1024;
+constexpr qint64 MAX_DECLARED = 1LL << 40; // one terabyte: a larger number is a damaged or forged record
 
 /// one entry of the zip as its central directory describes it
 struct ZipEntry
@@ -99,9 +118,9 @@ bool listEntries(unzFile zip, QList<ZipEntry> & out, QString & reason)
 		// a link made on a Unix system keeps its file type in the high half of the external attributes
 		entry.link = ((info.external_fa >> 16) & 0170000) == 0120000;
 		out.push_back(entry);
-		if(out.size() > MAX_FILES + 1)
+		if(out.size() > MAX_ENTRIES)
 		{
-			reason = QObject::tr("The package has more than %1 files.").arg(MAX_FILES);
+			reason = QObject::tr("The package has more than %1 files.").arg(MAX_ENTRIES);
 			return false;
 		}
 		result = unzGoToNextFile(zip);
@@ -181,78 +200,152 @@ QString caseKey(const QString & name)
 	return name.normalized(QString::NormalizationForm_C).toCaseFolded();
 }
 
-bool readManifest(const QByteArray & bytes, Manifest & manifest, QString & reason)
+bool validId(const QString & id)
 {
+	static const QRegularExpression idPattern("^[a-z0-9][a-z0-9_-]{0,63}$");
+	return idPattern.match(id).hasMatch();
+}
+
+bool isMapName(const QString & name)
+{
+	for(const char * ending : {".h3m", ".h3c", ".vmap", ".vcmp"})
+		if(name.endsWith(QLatin1String(ending), Qt::CaseInsensitive))
+			return true;
+	return false;
+}
+
+/// one line of text: no line break, no control character and nothing that turns the reading direction, so a name can't write lines of its own into the
+/// box that asks whether to install
+bool oneLine(const QString & text)
+{
+	return std::none_of(text.cbegin(), text.cend(), [](const QChar c)
+	{
+		const ushort code = c.unicode();
+		return c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line || c.category() == QChar::Separator_Paragraph
+			|| code == 0x200E || code == 0x200F || (code >= 0x202A && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069);
+	});
+}
+
+bool checkMod(const ModEntry & mod, QString & reason)
+{
+	if(!validId(mod.id))
+	{
+		reason = QObject::tr("The package's mod id \"%1\" is not allowed: lowercase letters, digits, - and _ only.").arg(mod.id);
+		return false;
+	}
+	if(mod.id == "vcmi" || mod.id == "core")
+	{
+		reason = QObject::tr("The package would replace the game's own core mod \"%1\".").arg(mod.id);
+		return false;
+	}
+	if(mod.name.trimmed().isEmpty() || mod.name.size() > 100 || !oneLine(mod.name))
+	{
+		reason = QObject::tr("The package has no usable mod name.");
+		return false;
+	}
+	if(!validVersion(mod.version))
+	{
+		reason = QObject::tr("The package's version numbers are not valid.");
+		return false;
+	}
+	return true;
+}
+
+bool readManifest(const QByteArray & bytes, Manifest & manifest, Header & header, QString & reason)
+{
+	// what has to be there before anything else in the header can be believed
+	auto wrong = [&header, &reason](const QString & part) { header = Header::WRONG; reason = QObject::tr("This file has a header, but the header is wrong: %1.").arg(part); return false; };
 	QJsonParseError error;
 	const auto document = QJsonDocument::fromJson(bytes, &error);
 	if(error.error != QJsonParseError::NoError || !document.isObject())
-	{
-		reason = QObject::tr("The package's manifest is not valid.");
-		return false;
-	}
+		return wrong(QObject::tr("%1 cannot be read").arg(MANIFEST));
 	const auto root = document.object();
-	if(root.value("format").toInt() != 1)
+	manifest.format = root.value("format").toInt();
+	if(manifest.format < 1)
+		return wrong(QObject::tr("it gives no format number"));
+	if(manifest.format != 1 && manifest.format != 2)
 	{
 		reason = QObject::tr("The package was made for a newer Dead Man's Boots (manifest format %1).").arg(root.value("format").toVariant().toString());
 		return false;
 	}
-	manifest.kind = root.value("kind").toString();
-	manifest.id = root.value("id").toString();
+	const QString kind = root.value("kind").toString();
+	if(kind.isEmpty() || kind.size() > 40 || !oneLine(kind))
+		return wrong(QObject::tr("it does not say what the package contains"));
+	if(kind != (manifest.format == 1 ? "mod" : "pack"))
+	{
+		reason = QObject::tr("This package contains a %1, which this version of Dead Man's Boots does not install.").arg(kind);
+		return false;
+	}
 	manifest.name = root.value("name").toString();
 	manifest.version = root.value("version").toString();
 	const auto range = root.value("dmbVersion").toObject();
 	manifest.dmbMin = range.value("min").toString();
 	manifest.dmbMax = range.value("max").toString();
 	manifest.signature = root.contains("signature") && !root.value("signature").isNull();
-	if(manifest.kind != "mod")
-	{
-		reason = QObject::tr("This package contains a %1; this version of Dead Man's Boots installs mods only.").arg(manifest.kind.isEmpty() ? QObject::tr("thing of no named kind") : manifest.kind);
-		return false;
-	}
-	static const QRegularExpression idPattern("^[a-z0-9][a-z0-9_-]{0,63}$");
-	if(!idPattern.match(manifest.id).hasMatch())
-	{
-		reason = QObject::tr("The package's mod id \"%1\" is not allowed: lowercase letters, digits, - and _ only.").arg(manifest.id);
-		return false;
-	}
-	if(manifest.id == "vcmi" || manifest.id == "core")
-	{
-		reason = QObject::tr("The package would replace the game's own core mod \"%1\".").arg(manifest.id);
-		return false;
-	}
-	if(manifest.name.trimmed().isEmpty() || manifest.name.size() > 100)
-	{
-		reason = QObject::tr("The package has no usable mod name.");
-		return false;
-	}
+	if(manifest.name.trimmed().isEmpty() || manifest.name.size() > 100 || !oneLine(manifest.name))
+		return wrong(QObject::tr("it has no usable name"));
 	if(!validVersion(manifest.version) || !validVersion(manifest.dmbMin) || (!manifest.dmbMax.isEmpty() && !validVersion(manifest.dmbMax)))
+		return wrong(QObject::tr("its version numbers are not valid"));
+	if(manifest.format == 1)
+		manifest.mods.push_back({root.value("id").toString(), manifest.name, manifest.version});
+	else
+		for(const auto & value : root.value("mods").toArray())
+		{
+			const auto mod = value.toObject();
+			manifest.mods.push_back({mod.value("id").toString(), mod.value("name").toString(), mod.value("version").toString()});
+		}
+	QSet<QString> ids;
+	for(const auto & mod : manifest.mods)
 	{
-		reason = QObject::tr("The package's version numbers are not valid.");
-		return false;
+		if(!checkMod(mod, reason))
+			return false;
+		if(ids.contains(mod.id))
+		{
+			reason = QObject::tr("The package names the mod \"%1\" twice.").arg(mod.id);
+			return false;
+		}
+		ids.insert(mod.id);
 	}
+
 	QSet<QString> seen;
 	for(const auto & value : root.value("files").toArray())
 	{
 		const auto file = value.toObject();
 		FileEntry entry;
-		entry.path = file.value("path").toString();
+		const QString listed = file.value("path").toString();
 		entry.size = static_cast<qint64>(file.value("size").toDouble(-1));
 		entry.sha256 = file.value("sha256").toString().toLatin1();
 		static const QRegularExpression hashPattern("^[0-9a-f]{64}$");
-		const QString problem = nameProblem(entry.path);
+		const QString problem = nameProblem(listed);
 		if(!problem.isEmpty())
 		{
-			reason = QObject::tr("The manifest lists \"%1\": %2").arg(entry.path, problem);
+			reason = QObject::tr("The manifest lists \"%1\": %2").arg(listed, problem);
 			return false;
 		}
-		if(entry.size < 0 || entry.size > MAX_FILE_SIZE || !hashPattern.match(QString::fromLatin1(entry.sha256)).hasMatch())
+		if(entry.size < 0 || entry.size > MAX_DECLARED || !hashPattern.match(QString::fromLatin1(entry.sha256)).hasMatch())
 		{
-			reason = QObject::tr("The manifest's entry for \"%1\" is not valid.").arg(entry.path);
+			reason = QObject::tr("The manifest's entry for \"%1\" is not valid.").arg(listed);
 			return false;
+		}
+		if(manifest.format == 1)
+		{
+			entry.stored = ONE_MOD + listed;
+			entry.path = MODS + manifest.mods.front().id + "/" + listed;
+		}
+		else
+		{
+			entry.stored = entry.path = listed;
+			const bool inMod = listed.startsWith(MODS) && ids.contains(listed.section('/', 1, 1)) && listed.section('/', 2) != "";
+			const bool isMap = listed.startsWith(MAPS) && isMapName(listed);
+			if(!inMod && !isMap)
+			{
+				reason = QObject::tr("The package lists \"%1\", which is neither a file of a mod it names nor a map.").arg(listed);
+				return false;
+			}
 		}
 		if(seen.contains(caseKey(entry.path)))
 		{
-			reason = QObject::tr("The manifest lists \"%1\" twice (letter case aside).").arg(entry.path);
+			reason = QObject::tr("The manifest lists \"%1\" twice (letter case aside).").arg(listed);
 			return false;
 		}
 		seen.insert(caseKey(entry.path));
@@ -263,8 +356,104 @@ bool readManifest(const QByteArray & bytes, Manifest & manifest, QString & reaso
 		reason = QObject::tr("The package's manifest lists no files.");
 		return false;
 	}
+	for(const auto & mod : manifest.mods)
+		if(!seen.contains(caseKey(MODS + mod.id + "/mod.json")))
+		{
+			reason = QObject::tr("The mod \"%1\" in the package has no mod.json.").arg(mod.id);
+			return false;
+		}
 	return true;
 }
+
+QByteArray hashOfFile(const QString & path)
+{
+	QFile file(path);
+	QCryptographicHash hash(QCryptographicHash::Sha256);
+	if(!file.open(QIODevice::ReadOnly) || !hash.addData(&file))
+		return {};
+	return hash.result().toHex();
+}
+
+/// the folder a path leads to in the end, every link on the way followed; empty when there is none. Windows is asked itself: Qt 5's canonicalPath()
+/// leaves a junction as it stands, so a folder behind one passed for a folder inside (December 31st)
+QString resolvedPath(const QString & path)
+{
+#ifdef VCMI_WINDOWS
+	const HANDLE handle = CreateFileW(QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString().c_str(), 0,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if(handle == INVALID_HANDLE_VALUE)
+		return {};
+	std::vector<wchar_t> buffer(32768);
+	const DWORD length = GetFinalPathNameByHandleW(handle, buffer.data(), static_cast<DWORD>(buffer.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+	CloseHandle(handle);
+	if(length == 0 || length >= buffer.size())
+		return {};
+	QString resolved = QString::fromWCharArray(buffer.data(), static_cast<int>(length));
+	if(resolved.startsWith("\\\\?\\UNC\\"))
+		resolved = "\\\\" + resolved.mid(8);
+	else if(resolved.startsWith("\\\\?\\"))
+		resolved = resolved.mid(4);
+	return QDir::fromNativeSeparators(resolved);
+#else
+	return QFileInfo(path).canonicalFilePath();
+#endif
+}
+
+/// true when `folder`, as Windows resolves it, is `root` or inside it
+bool inside(const QString & folder, const QString & root)
+{
+	const QString resolved = resolvedPath(folder);
+	const QString base = resolvedPath(root);
+	return !resolved.isEmpty() && !base.isEmpty()
+		&& (resolved.compare(base, Qt::CaseInsensitive) == 0 || resolved.startsWith(base + "/", Qt::CaseInsensitive));
+}
+
+QString gigabytes(qint64 bytes)
+{
+	return QString::number(bytes / 1073741824.0, 'f', 1);
+}
+
+bool isLink(const QFileInfo & info)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+	if(info.isJunction())
+		return true;
+#endif
+	return info.isSymLink();
+}
+
+QString linkTarget(const QFileInfo & info)
+{
+	const QString target = resolvedPath(info.filePath());
+	return target.isEmpty() ? QObject::tr("a folder that is not there") : QDir::toNativeSeparators(target);
+}
+}
+
+bool removeTree(const QString & path)
+{
+	const QFileInfo info(path);
+	if(isLink(info))
+		return QFile::remove(path) || QDir().rmdir(path); // the link itself; what it points to is not ours
+	if(!info.isDir())
+	{
+		if(!info.exists() || QFile::remove(path))
+			return true;
+		QFile::setPermissions(path, QFile::permissions(path) | QFile::WriteUser);
+		return QFile::remove(path);
+	}
+	bool removed = true;
+	for(const auto & entry : QDir(path).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+		removed = removeTree(QDir::toNativeSeparators(path + "/" + entry)) && removed;
+	return QDir().rmdir(path) && removed;
+}
+
+QStringList Manifest::maps() const
+{
+	QStringList found;
+	for(const auto & file : files)
+		if(file.path.startsWith(MAPS))
+			found.push_back(file.path.mid(MAPS.size()));
+	return found;
 }
 
 QString nameProblem(const QString & name)
@@ -280,6 +469,8 @@ QString nameProblem(const QString & name)
 		return QObject::tr("a drive letter or a stream (\":\") in the name");
 	if(name.startsWith('/'))
 		return QObject::tr("an absolute path");
+	if(name.contains(".dmb-old-", Qt::CaseInsensitive) || name.contains(".dmb-staging-", Qt::CaseInsensitive))
+		return QObject::tr("a mark that Dead Man's Boots uses for its own leftovers"); // the next sweep would take the file for one
 	QString trimmed = name;
 	if(trimmed.endsWith('/'))
 		trimmed.chop(1);
@@ -303,32 +494,44 @@ QString nameProblem(const QString & name)
 	return {};
 }
 
-Inspection inspect(const QString & packagePath, const QString & runningDmbVersion)
+Inspection inspect(const QString & packagePath, const QString & runningDmbVersion, const QString & roomFolder)
 {
 	Inspection result;
 	auto refuse = [&result](const QString & reason) { result.ok = false; result.reason = reason; return result; };
+	auto foreign = [&result, &refuse](const QString & reason) { result.header = Header::NONE; return refuse(reason); };
+	const QString noHeader = QObject::tr("This file has no Dead Man's Boots header, so it is not a mod or map package.");
+	const QString damaged = QObject::tr("This is a Dead Man's Boots package, but it is damaged: part of it is missing or changed. Download it or copy it again.");
 
 	QFile raw(packagePath);
 	if(!raw.open(QIODevice::ReadOnly))
 		return refuse(QObject::tr("The file cannot be opened."));
-	if(raw.read(4) != QByteArray("PK\x03\x04", 4))
-		return refuse(QObject::tr("This is not a Dead Man's Boots package."));
+	const QByteArray head = raw.read(64 * 1024);
 	raw.close();
+	if(head.isEmpty())
+		return foreign(QObject::tr("This file is empty."));
+	if(!head.startsWith(QByteArray("PK\x03\x04", 4)))
+		return foreign(noHeader);
+	// our own maker writes the header first: its name stands in the first bytes of a package even when the rest was cut off
+	const bool named = head.contains(MANIFEST.toUtf8());
 
 	Zip zip(packagePath);
 	if(!zip.get())
-		return refuse(QObject::tr("This is not a Dead Man's Boots package."));
+		return named ? refuse(damaged) : foreign(noHeader);
 
 	QList<ZipEntry> entries;
 	QString reason;
-	if(!listEntries(zip.get(), entries, reason))
+	const bool listable = listEntries(zip.get(), entries, reason);
+	if(std::none_of(entries.cbegin(), entries.cend(), [](const ZipEntry & entry) { return entry.name == MANIFEST; }))
+		return named ? refuse(damaged) : foreign(noHeader);
+	if(!listable)
 		return refuse(reason);
 
 	// every name, before anything else: one bad name refuses the whole package
 	QSet<QString> keys;
-	QMap<QString, ZipEntry> files; // by the path inside mod/
+	QMap<QString, ZipEntry> files; // by the name in the zip
 	qint64 packedTotal = 0;
-	bool hasManifest = false;
+	bool expandsFar = false;
+	bool bigFile = false;
 	for(const auto & entry : entries)
 	{
 		const QString problem = nameProblem(entry.name);
@@ -340,65 +543,89 @@ Inspection inspect(const QString & packagePath, const QString & runningDmbVersio
 		if(keys.contains(key))
 			return refuse(QObject::tr("The package contains \"%1\" twice (letter case aside).").arg(entry.name));
 		keys.insert(key);
-		if(entry.size > MAX_FILE_SIZE)
-			return refuse(QObject::tr("\"%1\" is larger than %2 MB.").arg(entry.name).arg(MAX_FILE_SIZE / 1024 / 1024));
-		if(entry.packed > 0 && entry.size / entry.packed > MAX_RATIO)
-			return refuse(QObject::tr("\"%1\" expands far beyond its packed size; the package is refused.").arg(entry.name));
-		if(entry.packed == 0 && entry.size > 0)
-			return refuse(QObject::tr("\"%1\" expands far beyond its packed size; the package is refused.").arg(entry.name));
+		if(entry.size < 0 || entry.size > MAX_DECLARED || (entry.packed == 0 && entry.size > 0))
+			return refuse(QObject::tr("The package is damaged (\"%1\" has no believable size).").arg(entry.name));
+		bigFile = bigFile || entry.size > BIG_FILE;
+		expandsFar = expandsFar || (entry.size > RATIO_FILE && entry.size / entry.packed > MAX_RATIO);
 		result.totalSize += entry.size;
 		packedTotal += entry.packed;
-		if(result.totalSize > MAX_TOTAL_SIZE)
-			return refuse(QObject::tr("The package unpacks to more than %1 GB.").arg(MAX_TOTAL_SIZE / 1024 / 1024 / 1024));
-		if(entry.name == MANIFEST)
-		{
-			hasManifest = true;
-			continue;
-		}
-		if(!entry.name.startsWith(MOD_FOLDER))
-			return refuse(QObject::tr("The package contains \"%1\", outside its mod folder.").arg(entry.name));
-		if(!entry.directory)
-			files.insert(entry.name.mid(MOD_FOLDER.size()), entry);
+		if(result.totalSize > MAX_DECLARED)
+			return refuse(QObject::tr("The package is damaged (its sizes add up to more than any disk)."));
+		if(entry.name != MANIFEST && !entry.directory)
+			files.insert(entry.name, entry);
 	}
-	if(packedTotal > 0 && result.totalSize / packedTotal > MAX_RATIO)
-		return refuse(QObject::tr("The package expands far beyond its packed size; it is refused."));
-	if(!hasManifest)
-		return refuse(QObject::tr("This is not a Dead Man's Boots package (it has no %1).").arg(MANIFEST));
 
 	QByteArray manifestBytes;
 	if(!readEntry(zip.get(), MANIFEST, MAX_MANIFEST_SIZE, manifestBytes, reason))
-		return refuse(reason);
-	if(!readManifest(manifestBytes, result.manifest, reason))
+		return refuse(damaged);
+	if(!readManifest(manifestBytes, result.manifest, result.header, reason))
 		return refuse(reason);
 
 	// the manifest is the authority: every file in it, nothing more, at the size it says
 	QSet<QString> listed;
 	for(const auto & file : result.manifest.files)
 	{
-		listed.insert(file.path);
-		if(!files.contains(file.path))
-			return refuse(QObject::tr("The manifest lists \"%1\", which is not in the package.").arg(file.path));
-		if(files.value(file.path).size != file.size)
-			return refuse(QObject::tr("\"%1\" is not the size the manifest says.").arg(file.path));
+		listed.insert(file.stored);
+		if(!files.contains(file.stored))
+			return refuse(QObject::tr("The manifest lists \"%1\", which is not in the package.").arg(file.stored));
+		if(files.value(file.stored).size != file.size)
+			return refuse(QObject::tr("\"%1\" is not the size the manifest says.").arg(file.stored));
 	}
-	for(const auto & path : files.keys())
-		if(!listed.contains(path))
-			return refuse(QObject::tr("The package contains \"%1\", which its manifest does not list.").arg(path));
-	if(!listed.contains("mod.json"))
-		return refuse(QObject::tr("The package's mod folder has no mod.json."));
+	for(const auto & name : files.keys())
+		if(!listed.contains(name))
+			return refuse(QObject::tr("The package contains \"%1\", which its manifest does not list.").arg(name));
 
 	if(compareVersions(runningDmbVersion, result.manifest.dmbMin) < 0)
-		return refuse(QObject::tr("This mod needs Dead Man's Boots %1 or newer; this is %2.").arg(result.manifest.dmbMin, runningDmbVersion));
+		return refuse(QObject::tr("This package needs Dead Man's Boots %1 or newer; this is %2.").arg(result.manifest.dmbMin, runningDmbVersion));
 	if(!result.manifest.dmbMax.isEmpty() && compareVersions(runningDmbVersion, result.manifest.dmbMax) > 0)
-		return refuse(QObject::tr("This mod works with Dead Man's Boots up to %1; this is %2.").arg(result.manifest.dmbMax, runningDmbVersion));
+		return refuse(QObject::tr("This package works with Dead Man's Boots up to %1; this is %2.").arg(result.manifest.dmbMax, runningDmbVersion));
+
+	// nothing can fill the disk: a file is never written past its declared size (install), and the declared total is held against the free room
+	if(!roomFolder.isEmpty())
+	{
+		const qint64 free = QStorageInfo(roomFolder).bytesAvailable();
+		if(free >= 0 && result.totalSize >= free)
+			return refuse(QObject::tr("The package unpacks to %1 GB and this disk has %2 GB free. Free some space and open the package again.")
+				.arg(gigabytes(result.totalSize), gigabytes(free)));
+		if(free >= 0 && result.totalSize > free - LEFT_FREE)
+			result.warnings.push_back(QObject::tr("It unpacks to %1 GB and this disk has %2 GB free: less than %3 GB would be left.")
+				.arg(gigabytes(result.totalSize), gigabytes(free), gigabytes(LEFT_FREE)));
+	}
+	if(expandsFar || (result.totalSize > RATIO_PACKAGE && result.totalSize / std::max<qint64>(packedTotal, 1) > MAX_RATIO))
+		result.warnings.push_back(QObject::tr("It unpacks to far more than its own size, as a file made to fill a disk would."));
+	if(bigFile)
+		result.warnings.push_back(QObject::tr("It contains a file larger than %1 MB.").arg(BIG_FILE / 1024 / 1024));
+	if(result.totalSize > BIG_PACKAGE)
+		result.warnings.push_back(QObject::tr("It unpacks to more than %1 GB.").arg(BIG_PACKAGE / 1024 / 1024 / 1024));
+	if(result.manifest.files.size() > MANY_FILES)
+		result.warnings.push_back(QObject::tr("It contains more than %1 files.").arg(MANY_FILES));
 
 	result.ok = true;
 	return result;
 }
 
-bool install(const QString & packagePath, const QString & modsDir, const QString & runningDmbVersion, QString & reason)
+MapState compareMaps(const Manifest & manifest, const QString & mapsDir)
 {
-	const Inspection inspection = inspect(packagePath, runningDmbVersion);
+	MapState state;
+	for(const auto & file : manifest.files)
+	{
+		if(!file.path.startsWith(MAPS))
+			continue;
+		const QString name = file.path.mid(MAPS.size());
+		const QString there = mapsDir + "/" + name;
+		if(!QFileInfo::exists(there))
+			state.fresh.push_back(name);
+		else if(hashOfFile(there) == file.sha256)
+			state.same.push_back(name);
+		else
+			state.different.push_back(name);
+	}
+	return state;
+}
+
+bool install(const QString & packagePath, const QString & modsDir, const QString & mapsDir, const QString & runningDmbVersion, bool replaceMaps, QString & reason)
+{
+	const Inspection inspection = inspect(packagePath, runningDmbVersion, modsDir);
 	if(!inspection.ok)
 	{
 		reason = inspection.reason;
@@ -412,74 +639,73 @@ bool install(const QString & packagePath, const QString & modsDir, const QString
 		return false;
 	}
 	// a folder that differs from the id only by letter case would be a second copy Windows cannot tell apart
-	for(const auto & existing : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-		if(existing != manifest.id && existing.compare(manifest.id, Qt::CaseInsensitive) == 0)
-		{
-			reason = QObject::tr("A mod folder \"%1\" is already installed; it differs from \"%2\" only by letter case.").arg(existing, manifest.id);
-			return false;
-		}
-
-	const QString tag = QString::number(QRandomGenerator::global()->generate64(), 16);
-	const QString staging = mods.filePath(".dmb-staging-" + tag);
-	const QString stagedMod = staging + "/" + manifest.id;
-	auto cleanStaging = [&staging]() { QDir(staging).removeRecursively(); };
-	if(!QDir().mkpath(stagedMod))
+	for(const auto & mod : manifest.mods)
+		for(const auto & existing : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+			if(existing != mod.id && existing.compare(mod.id, Qt::CaseInsensitive) == 0)
+			{
+				reason = QObject::tr("A mod folder \"%1\" is already installed; it differs from \"%2\" only by letter case.").arg(existing, mod.id);
+				return false;
+			}
+	// a link in the mods folder is somebody's own working folder: replacing it would take that folder's place, and its files are not ours to touch
+	for(const auto & mod : manifest.mods)
 	{
-		reason = QObject::tr("A staging folder cannot be made in the mods folder.");
+		const QFileInfo installed(mods.filePath(mod.id));
+		if(!isLink(installed))
+			continue;
+		reason = QObject::tr("The mod folder \"%1\" is a link to %2, so this package does not replace it. To install the package, remove the link from the mods folder and open the package again.")
+			.arg(mod.id, linkTarget(installed));
 		return false;
 	}
-	const QString stagedRoot = QDir(stagedMod).canonicalPath();
+	const MapState maps = compareMaps(manifest, mapsDir);
+	QStringList mapsToWrite = maps.fresh;
+	if(replaceMaps)
+		mapsToWrite += maps.different;
+	if(!manifest.maps().isEmpty() && !QDir().mkpath(mapsDir))
+	{
+		reason = QObject::tr("The maps folder cannot be made.");
+		return false;
+	}
+
+	// mods are staged as <staging>/<id>/..., maps as <staging>/.maps/... (no mod id begins with a dot)
+	const QString tag = QString::number(QRandomGenerator::global()->generate64(), 16);
+	const QString staging = mods.filePath(".dmb-staging-" + tag);
+	auto stagedPath = [&staging](const QString & path)
+	{
+		return path.startsWith(MODS) ? staging + "/" + path.mid(MODS.size()) : staging + "/.maps/" + path.mid(MAPS.size());
+	};
+	auto cleanStaging = [&staging]() { removeTree(staging); };
+	auto fail = [&cleanStaging, &reason](const QString & why) { cleanStaging(); reason = why; return false; };
+
+	// every target must fit Windows' path limit before anything is written (a deep path refused half way left its staging folders behind, the Reviewer's R4)
+	const QString longestStaging = mods.filePath(".dmb-staging-" + QString(16, 'f'));
+	for(const auto & file : manifest.files)
+	{
+		const QString staged = longestStaging + (file.path.startsWith(MODS) ? "/" + file.path.mid(MODS.size()) : "/.maps/" + file.path.mid(MAPS.size()));
+		const QString final = file.path.startsWith(MODS) ? mods.filePath(file.path.mid(MODS.size())) : mapsDir + "/" + file.path.mid(MAPS.size());
+		if(QDir::toNativeSeparators(staged).size() >= 250 || QDir::toNativeSeparators(final).size() >= 228) // 228: room for the name a replaced map waits under
+			return fail(QObject::tr("\"%1\" would be too long a path for Windows in this folder.").arg(file.path));
+	}
+	if(!QDir().mkpath(staging))
+		return fail(QObject::tr("A staging folder cannot be made in the mods folder."));
 
 	Zip zip(packagePath);
 	if(!zip.get())
-	{
-		cleanStaging();
-		reason = QObject::tr("The package cannot be opened.");
-		return false;
-	}
+		return fail(QObject::tr("The package cannot be opened."));
 	std::array<char, 65536> buffer;
-	// every target must fit Windows' path limit before anything is written (a deep path refused half way left its staging folders behind, the Reviewer's R4)
-	const QString longestPossible = mods.filePath(".dmb-staging-" + QString(16, 'f') + "/" + manifest.id + "/");
-	for(const auto & file : manifest.files)
-		if(QDir::toNativeSeparators(longestPossible + file.path).size() >= 250)
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" would be too long a path for Windows in this mods folder.").arg(file.path);
-			return false;
-		}
 	for(const auto & file : manifest.files)
 	{
-		const QString target = stagedMod + "/" + file.path;
+		const QString target = stagedPath(file.path);
 		const QString folder = QFileInfo(target).absolutePath();
 		if(!QDir().mkpath(folder))
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" cannot be written.").arg(file.path);
-			return false;
-		}
-		// the folder it lands in must be inside the staged mod, resolved as Windows resolves it
-		const QString canonicalFolder = QDir(folder).canonicalPath();
-		if(canonicalFolder.isEmpty() || !(canonicalFolder.compare(stagedRoot, Qt::CaseInsensitive) == 0
-			|| canonicalFolder.startsWith(stagedRoot + "/", Qt::CaseInsensitive)))
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" would land outside the mod's folder.").arg(file.path);
-			return false;
-		}
+			return fail(QObject::tr("\"%1\" cannot be written.").arg(file.path));
+		// the folder it lands in must be inside the staging folder, resolved as Windows resolves it
+		if(!inside(folder, staging))
+			return fail(QObject::tr("\"%1\" would land outside its folder.").arg(file.path));
 		QFile out(target);
 		if(QFileInfo::exists(target) || !out.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" cannot be written.").arg(file.path);
-			return false;
-		}
-		const QString entryName = MOD_FOLDER + file.path;
-		if(unzLocateFile(zip.get(), entryName.toUtf8().constData(), 1) != UNZ_OK || unzOpenCurrentFile(zip.get()) != UNZ_OK)
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" cannot be read from the package.").arg(file.path);
-			return false;
-		}
+			return fail(QObject::tr("\"%1\" cannot be written.").arg(file.path));
+		if(unzLocateFile(zip.get(), file.stored.toUtf8().constData(), 1) != UNZ_OK || unzOpenCurrentFile(zip.get()) != UNZ_OK)
+			return fail(QObject::tr("\"%1\" cannot be read from the package.").arg(file.path));
 		QCryptographicHash hash(QCryptographicHash::Sha256);
 		qint64 written = 0;
 		bool failed = false;
@@ -504,42 +730,80 @@ bool install(const QString & packagePath, const QString & modsDir, const QString
 		const bool closedClean = unzCloseCurrentFile(zip.get()) == UNZ_OK;
 		out.close();
 		if(failed || !closedClean || written != file.size || hash.result().toHex() != file.sha256)
-		{
-			cleanStaging();
-			reason = QObject::tr("\"%1\" does not match its manifest (size or SHA-256); nothing was installed.").arg(file.path);
-			return false;
-		}
+			return fail(QObject::tr("\"%1\" does not match its manifest (size or SHA-256), or the disk is full; nothing was installed.").arg(file.path));
 	}
 
-	// the swap: the installed copy moves aside, the staged one moves in, and the old one goes only after that worked
-	const QString destination = mods.filePath(manifest.id);
-	const QString aside = mods.filePath(".dmb-old-" + manifest.id + "-" + tag);
-	const bool hadOld = QFileInfo::exists(destination);
-	if(hadOld && !QDir().rename(destination, aside))
+	// The swap. Everything is unpacked and checked; now each mod and map moves into place, what was there moving aside first. `moves` is what was
+	// done, so that one failure puts all of it back.
+	QList<QPair<QString, QString>> moves; // from, to
+	QStringList asideFolders;
+	QStringList asideFiles;
+	auto moveTo = [&moves](const QString & from, const QString & to, bool folder)
 	{
-		cleanStaging();
-		reason = QObject::tr("The installed copy of \"%1\" is in use; close Dead Man's Boots and try again.").arg(manifest.id);
-		return false;
-	}
-	if(!QDir().rename(stagedMod, destination))
+		const bool moved = folder ? QDir().rename(from, to) : QFile::rename(from, to);
+		if(moved)
+			moves.push_back({from, to});
+		return moved;
+	};
+	auto undo = [&](const QString & why)
 	{
-		if(hadOld && !QDir().rename(aside, destination))
+		QStringList stuck;
+		for(int i = moves.size() - 1; i >= 0; --i)
 		{
-			reason = QObject::tr("The mod could not be moved into place, and the installed copy could not be moved back: it is in %1. Close Dead Man's Boots and "
-				"rename that folder to %2.").arg(QDir::toNativeSeparators(aside), manifest.id);
+			const bool folder = QFileInfo(moves[i].second).isDir();
+			if(!(folder ? QDir().rename(moves[i].second, moves[i].first) : QFile::rename(moves[i].second, moves[i].first)))
+				stuck.push_back(QDir::toNativeSeparators(moves[i].second));
+		}
+		if(!stuck.isEmpty())
+		{
+			// the staging folder stays: it may hold the only copy of something
+			reason = why + " " + QObject::tr("These could not be put back; close Dead Man's Boots and look at them: %1").arg(stuck.join(", "));
 			return false;
 		}
-		cleanStaging();
-		reason = QObject::tr("The mod could not be moved into place; the installed copy is unchanged.");
-		return false;
+		return fail(why + " " + QObject::tr("Nothing was changed."));
+	};
+
+	for(const auto & mod : manifest.mods)
+	{
+		const QString destination = mods.filePath(mod.id);
+		if(QFileInfo::exists(destination))
+		{
+			const QString aside = mods.filePath(".dmb-old-" + mod.id + "-" + tag);
+			if(!moveTo(destination, aside, true))
+				return undo(QObject::tr("The installed copy of \"%1\" is in use; close Dead Man's Boots and try again.").arg(mod.id));
+			asideFolders.push_back(aside);
+		}
+		if(!moveTo(staging + "/" + mod.id, destination, true))
+			return undo(QObject::tr("The mod \"%1\" could not be moved into place.").arg(mod.id));
 	}
+	for(const auto & name : mapsToWrite)
+	{
+		const QString destination = mapsDir + "/" + name;
+		const QString folder = QFileInfo(destination).absolutePath();
+		if(!QDir().mkpath(folder) || !inside(folder, mapsDir))
+			return undo(QObject::tr("\"%1\" would land outside the maps folder (a link in it?).").arg(name));
+		if(QFileInfo::exists(destination))
+		{
+			const QString aside = destination + ".dmb-old-" + tag;
+			if(!moveTo(destination, aside, false))
+				return undo(QObject::tr("The map \"%1\" is in use; close Dead Man's Boots and try again.").arg(name));
+			asideFiles.push_back(aside);
+		}
+		if(!moveTo(staging + "/.maps/" + name, destination, false))
+			return undo(QObject::tr("The map \"%1\" could not be moved into place.").arg(name));
+	}
+
 	cleanStaging();
-	if(hadOld && !QDir(aside).removeRecursively())
-		logGlobal->warn("DMB package: the old copy of %s stays in %s until the next install sweeps it", manifest.id.toStdString(), aside.toStdString());
+	for(const auto & aside : asideFolders)
+		if(!removeTree(aside))
+			logGlobal->warn("DMB package: the old copy in %s stays until the next install sweeps it", aside.toStdString());
+	for(const auto & aside : asideFiles)
+		if(!QFile::remove(aside))
+			logGlobal->warn("DMB package: the old map %s stays until the next install sweeps it", aside.toStdString());
 	return true;
 }
 
-int sweep(const QString & modsDir)
+int sweep(const QString & modsDir, const QString & mapsDir)
 {
 	int removed = 0;
 	QDir mods(modsDir);
@@ -559,7 +823,21 @@ int sweep(const QString & modsDir)
 			}
 		}
 		// the long-path form reaches folders deeper than Windows' usual limit
-		if(QDir(path).removeRecursively() || QDir("\\\\?\\" + path).removeRecursively())
+		if(removeTree(path) || removeTree("\\\\?\\" + path))
+			removed++;
+	}
+	QStringList asides;
+	QDirIterator walk(mapsDir, {"*.dmb-old-*"}, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+	while(walk.hasNext())
+	{
+		const QString aside = walk.next();
+		if(inside(QFileInfo(aside).absolutePath(), mapsDir)) // not through a link in the maps folder
+			asides.push_back(aside);
+	}
+	for(const auto & aside : asides)
+	{
+		const QString original = aside.left(aside.lastIndexOf(".dmb-old-"));
+		if(QFileInfo::exists(original) ? QFile::remove(aside) : QFile::rename(aside, original))
 			removed++;
 	}
 	return removed;
@@ -567,15 +845,6 @@ int sweep(const QString & modsDir)
 
 namespace
 {
-bool isLink(const QFileInfo & info)
-{
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-	if(info.isJunction())
-		return true;
-#endif
-	return info.isSymLink();
-}
-
 /// the personal information a file must not carry: the user name, the computer name, a path into a user's folder (not Public or Default)
 QString personalInformation(const QByteArray & bytes)
 {
@@ -604,9 +873,49 @@ QString personalInformation(const QByteArray & bytes)
 		return QObject::tr("a path into a Windows user's folder");
 	return {};
 }
-}
 
-bool make(const QString & modFolder, const QString & outPath, const QString & dmbMin, QString & reason)
+/// what goes into a package: the name each file is stored under, and its bytes
+struct Content
+{
+	QStringList names;
+	QList<QByteArray> bytes;
+	QJsonArray listed;
+
+	/// reads one file in as `stored`, listed in the manifest as `listedAs`
+	bool add(const QString & source, const QString & stored, const QString & listedAs, QString & reason)
+	{
+		const QString problem = nameProblem(stored);
+		if(!problem.isEmpty())
+		{
+			reason = QObject::tr("\"%1\": %2.").arg(stored, problem);
+			return false;
+		}
+		QFile file(source);
+		if(!file.open(QIODevice::ReadOnly) || file.size() > BIG_PACKAGE)
+		{
+			reason = QObject::tr("\"%1\" cannot be read, or is larger than %2 GB.").arg(listedAs).arg(BIG_PACKAGE / 1024 / 1024 / 1024);
+			return false;
+		}
+		const QByteArray data = file.readAll();
+		const QString personal = personalInformation(data);
+		if(!personal.isEmpty())
+		{
+			reason = QObject::tr("\"%1\" carries %2; nothing was written.").arg(listedAs, personal);
+			return false;
+		}
+		QJsonObject entry;
+		entry["path"] = listedAs;
+		entry["size"] = static_cast<double>(data.size());
+		entry["sha256"] = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+		listed.append(entry);
+		names.push_back(stored);
+		bytes.push_back(data);
+		return true;
+	}
+};
+
+/// a mod's folder into the content under `prefix`; format 1 lists paths inside the mod, format 2 the stored names
+bool addMod(const QString & modFolder, const QString & prefix, bool listStored, Content & content, ModEntry & mod, QString & reason)
 {
 	const QFileInfo folder(modFolder);
 	if(!folder.isDir() || isLink(folder))
@@ -614,9 +923,8 @@ bool make(const QString & modFolder, const QString & outPath, const QString & dm
 		reason = QObject::tr("The mod's folder cannot be read, or it is a link.");
 		return false;
 	}
-	const QString id = folder.fileName().toLower();
-	static const QRegularExpression idPattern("^[a-z0-9][a-z0-9_-]{0,63}$");
-	if(!idPattern.match(id).hasMatch() || id == "vcmi" || id == "core")
+	mod.id = folder.fileName().toLower();
+	if(!validId(mod.id) || mod.id == "vcmi" || mod.id == "core")
 	{
 		reason = QObject::tr("The folder's name \"%1\" is not a mod id a package can carry.").arg(folder.fileName());
 		return false;
@@ -631,6 +939,8 @@ bool make(const QString & modFolder, const QString & outPath, const QString & dm
 	jsonText.remove(QRegularExpression("^\\s*//[^\\n]*$", QRegularExpression::MultilineOption));
 	const auto meta = QJsonDocument::fromJson(jsonText.toUtf8()).object();
 	modJson.close();
+	mod.name = meta.value("name").toString(mod.id);
+	mod.version = meta.value("version").toString("1.0");
 
 	static const QSet<QString> junkFolders = {".git", ".svn", "__pycache__"};
 	static const QSet<QString> junkFiles = {"thumbs.db", "desktop.ini", ".ds_store"};
@@ -656,46 +966,14 @@ bool make(const QString & modFolder, const QString & outPath, const QString & dm
 		}
 	}
 	files.sort();
-
-	QJsonArray listed;
-	QList<QByteArray> contents;
 	for(const auto & path : files)
-	{
-		const QString problem = nameProblem(path);
-		if(!problem.isEmpty())
-		{
-			reason = QObject::tr("\"%1\": %2.").arg(path, problem);
+		if(!content.add(folder.absoluteFilePath() + "/" + path, prefix + path, listStored ? prefix + path : path, reason))
 			return false;
-		}
-		QFile file(folder.absoluteFilePath() + "/" + path);
-		if(!file.open(QIODevice::ReadOnly) || file.size() > MAX_FILE_SIZE)
-		{
-			reason = QObject::tr("\"%1\" cannot be read, or is larger than %2 MB.").arg(path).arg(MAX_FILE_SIZE / 1024 / 1024);
-			return false;
-		}
-		const QByteArray bytes = file.readAll();
-		const QString personal = personalInformation(bytes);
-		if(!personal.isEmpty())
-		{
-			reason = QObject::tr("\"%1\" carries %2; nothing was written.").arg(path, personal);
-			return false;
-		}
-		QJsonObject entry;
-		entry["path"] = path;
-		entry["size"] = static_cast<double>(bytes.size());
-		entry["sha256"] = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
-		listed.append(entry);
-		contents.push_back(bytes);
-	}
-	QJsonObject manifest;
-	manifest["format"] = 1;
-	manifest["kind"] = "mod";
-	manifest["id"] = id;
-	manifest["name"] = meta.value("name").toString(id);
-	manifest["version"] = meta.value("version").toString("1.0");
-	manifest["dmbVersion"] = QJsonObject{{"min", dmbMin}};
-	manifest["files"] = listed;
+	return true;
+}
 
+bool write(const QJsonObject & manifest, const Content & content, const QString & outPath, QString & reason)
+{
 	const QString partial = outPath + ".part";
 	QFile::remove(partial);
 	try
@@ -706,10 +984,10 @@ bool make(const QString & modFolder, const QString & outPath, const QString & dm
 			auto stream = saver.addFile(MANIFEST.toStdString());
 			stream->write(reinterpret_cast<const ui8 *>(bytes.constData()), bytes.size());
 		}
-		for(int i = 0; i < files.size(); ++i)
+		for(int i = 0; i < content.names.size(); ++i)
 		{
-			auto stream = saver.addFile((MOD_FOLDER + files[i]).toUtf8().toStdString());
-			stream->write(reinterpret_cast<const ui8 *>(contents[i].constData()), contents[i].size());
+			auto stream = saver.addFile(content.names[i].toUtf8().toStdString());
+			stream->write(reinterpret_cast<const ui8 *>(content.bytes[i].constData()), content.bytes[i].size());
 		}
 	}
 	catch(const std::exception & e)
@@ -726,5 +1004,59 @@ bool make(const QString & modFolder, const QString & outPath, const QString & dm
 		return false;
 	}
 	return true;
+}
+}
+
+bool make(const QString & modFolder, const QString & outPath, const QString & dmbMin, QString & reason)
+{
+	Content content;
+	ModEntry mod;
+	if(!addMod(modFolder, ONE_MOD, false, content, mod, reason))
+		return false;
+	QJsonObject manifest;
+	manifest["format"] = 1;
+	manifest["kind"] = "mod";
+	manifest["id"] = mod.id;
+	manifest["name"] = mod.name;
+	manifest["version"] = mod.version;
+	manifest["dmbVersion"] = QJsonObject{{"min", dmbMin}};
+	manifest["files"] = content.listed;
+	return write(manifest, content, outPath, reason);
+}
+
+bool makePack(const QStringList & sources, const QString & outPath, const QString & dmbMin, QString & reason)
+{
+	Content content;
+	QJsonArray mods;
+	for(const auto & source : sources)
+	{
+		const QFileInfo info(source);
+		if(info.isDir())
+		{
+			ModEntry mod;
+			if(!addMod(source, MODS + info.fileName().toLower() + "/", true, content, mod, reason))
+				return false;
+			mods.append(QJsonObject{{"id", mod.id}, {"name", mod.name}, {"version", mod.version}});
+		}
+		else if(isMapName(info.fileName()) && !isLink(info))
+		{
+			if(!content.add(info.absoluteFilePath(), MAPS + info.fileName(), MAPS + info.fileName(), reason))
+				return false;
+		}
+		else
+		{
+			reason = QObject::tr("\"%1\" is neither a mod's folder nor a map or campaign.").arg(info.fileName());
+			return false;
+		}
+	}
+	QJsonObject manifest;
+	manifest["format"] = 2;
+	manifest["kind"] = "pack";
+	manifest["name"] = QFileInfo(outPath).completeBaseName().left(100);
+	manifest["version"] = "1.0";
+	manifest["dmbVersion"] = QJsonObject{{"min", dmbMin}};
+	manifest["mods"] = mods;
+	manifest["files"] = content.listed;
+	return write(manifest, content, outPath, reason);
 }
 }

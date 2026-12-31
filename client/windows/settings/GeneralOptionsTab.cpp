@@ -206,8 +206,8 @@ GeneralOptionsTab::GeneralOptionsTab()
 		setBoolSetting("gameTweaks", "compactTownCreatureInfo", value);
 	});
 
-	// DMB hot join control (K, November 2nd; in the game since November 5th): the host opens or closes the running game to new players. It was on the "other" tab, which has no button,
-	// so no one could see it; a dropped player can always come back (K, November 4th), so only allowJoin is the host's choice
+	// DMB hot join control (November 2nd; in the game since November 5th): the host opens or closes the running game to new players. It was on the "other" tab, which has no button,
+	// so no one could see it; a dropped player can always come back (November 4th), so only allowJoin is the host's choice
 	addCallback("allowJoinChanged", [](bool value)
 	{
 		setBoolSetting("server", "allowJoin", value);

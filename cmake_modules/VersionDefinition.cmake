@@ -7,10 +7,10 @@ set(VCMI_PROJECT_NAME "Dead Man's Boots")
 # Dead Man's Boots' own release number, beside the VCMI version it is built on. The launcher's
 # update check and the window titles use it; saves, mods and bug reports keep VCMI's.
 set(DMB_VERSION "0.1.0")
-# The name this release goes by (K, October 9th: "Straker Beta"). The release job reads it for the installer's file name and the release's title;
+# The name this release goes by (October 9th: "Straker Beta"). The release job reads it for the installer's file name and the release's title;
 # the text the windows show is lib/DmbRelease.h. The number above stays the one the AI plugins' builtFor check, the update notice and the tag use.
 set(DMB_RELEASE_NAME "Straker Beta")
-set(DMB_RELEASE_LABEL "beta.19.16")
+set(DMB_RELEASE_LABEL "beta.19.17")
 
 if(NOT CMAKE_SCRIPT_MODE_FILE)
 	add_definitions(

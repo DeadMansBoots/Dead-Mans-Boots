@@ -17,7 +17,7 @@ class CMapInfo;
 
 class CLobbyScreen;
 
-/// DMB (S379, K, November 19th: "I want a menu that opens up a preview of each heroes menu screen affected ... dropdowns on the left side for colors should
+/// DMB (S379, November 19th: "I want a menu that opens up a preview of each heroes menu screen affected ... dropdowns on the left side for colors should
 /// dynamically manipulate the various elements in the pre-rendered screenshot set"): the screenshot set. The launcher starts the game with
 /// --menuPreviews FOLDER: no window is shown, nothing of the player's settings is saved, and the game draws each screen the colours change with its own
 /// code, once in every menu colour and once in every colour of the metal buttons DMB adds, so the preview shows what the game draws. The base (blue, gold) is a whole picture;

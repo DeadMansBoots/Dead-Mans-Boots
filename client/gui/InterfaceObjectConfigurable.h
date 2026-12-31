@@ -47,6 +47,10 @@ public:
 	InterfaceObjectConfigurable(int used=0, Point offset=Point());
 	InterfaceObjectConfigurable(const JsonNode & config, int used=0, Point offset=Point());
 
+	/// DMB (S931): from now on every widget bound to one of these settings ("persistent:a/b") shows the value given here and writes nothing; the
+	/// stored value stays as the player left it. An empty map: back to the stored values
+	static void showInstead(const std::map<std::string, JsonNode> & values);
+
 protected:
 	/// DMB: every widget the layout named, by its name (a map generator page widens its help areas)
 	std::vector<std::pair<std::string, std::shared_ptr<CIntObject>>> namedWidgets() const;
@@ -67,11 +71,11 @@ protected:
 	/// the widget's "setting" as written in the layout. Set it before build().
 	std::function<void(const std::string &)> onSettingChanged;
 
-	/// DMB (K, November 3rd, item 18: a picture and a description for each water layout): a chooser's list is opened by this first when it is set; it returns true when it opened a window
+	/// DMB (November 3rd, item 18: a picture and a description for each water layout): a chooser's list is opened by this first when it is set; it returns true when it opened a window
 	/// of its own (the setting as written in the layout, the option texts, their values, the index of the stored one, the title, the help, and what to call with the index picked)
 	std::function<bool(const std::string &, const std::vector<std::string> &, const std::vector<JsonNode> &, size_t, const std::string &, const std::string &, std::function<void(int)>)> chooserOverride;
 
-	/// DMB (S444, K 11-21: "every slider here needs to start in the middle, with the template's natural value being that value"): a slider bound
+	/// DMB (S444, 11-21: "every slider here needs to start in the middle, with the template's natural value being that value"): a slider bound
 	/// to a setting may get its own rule from position to stored value (the generator's bars: the middle is the template's value, each half
 	/// linear in its own span). Asked once per settings-bound slider while the layout is built; no value keeps the linear stock rule
 	struct SliderMapping

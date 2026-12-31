@@ -54,7 +54,7 @@
 
 namespace
 {
-/// DMB (S191, K November 13th: "do you have a skill or tool to figure out what map i've been playing recently? so you can get that info and log it?"): a random map
+/// DMB (S191, November 13th: "do you have a skill or tool to figure out what map i've been playing recently? so you can get that info and log it?"): a random map
 /// has no file name in the start info, so the play log's "map" was empty. It names the generated map (OmniMapGen names it after its file: size, players, seed)
 /// and, on the PC that made it, the generator's sidecar beside that file (Maps/RandomMaps/<name>.vmap.zones.json) gives its template, preset, size and seed;
 /// on another PC (a guest's), or for VCMI's own generator, the lobby's generator options stand in

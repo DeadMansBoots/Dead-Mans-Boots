@@ -46,7 +46,7 @@ void AssetGenerator::initialize()
 	if(boost::filesystem::is_directory(VCMIDirs::get().userDataPath() / "Generated"))
 		boost::filesystem::remove_all(VCMIDirs::get().userDataPath() / "Generated");
 
-	// DMB: the pictures the launcher's pictures step made are used only when the current pipeline made them (K, October 6th: his first look
+	// DMB: the pictures the launcher's pictures step made are used only when the current pipeline made them (October 6th: his first look
 	// at a new build showed the buttons of his run of the day before, so he judged old art); an older set stays unused, and the launcher's
 	// pictures button says an update is ready, until the step is run again
 	static bool folderAdded = false; // the pictures' folders are added once; the art below can be made again in another menu colour (S379)
@@ -195,6 +195,8 @@ void AssetGenerator::initialize()
 	// DMB: lobby-style buttons for mods' layouts (docs/modders/DMB_UI_Modding.md)
 	animationFiles[AnimationPath::builtin("SPRITES/MapGenButton64")] = createMapGenButton(64);
 	animationFiles[AnimationPath::builtin("SPRITES/MapGenButton80")] = createMapGenButton(80);
+	animationFiles[AnimationPath::builtin("SPRITES/MapGenTemplateRow")] = createMapGenTemplateRow();
+	animationFiles[AnimationPath::builtin("SPRITES/MapGenCancelButton")] = createMapGenCancelButton();
 	// DMB: the Random Map Setup's own buttons without their words, for layouts that write their own:
 	// RANWEAK's blue bevelled button at the widths of 2, 3, 4 and 5 to a row, and RANSHOW's gold bar
 	// at its full width and at half of it (docs/modders/DMB_UI_Modding.md). RANWEAK's middle comes from
@@ -206,9 +208,9 @@ void AssetGenerator::initialize()
 		const std::string name = "RanButton" + std::to_string(width);
 		animationFiles[AnimationPath::builtin("SPRITES/" + name)] = createBlankButton(name, "RANWEAK", width, 6, {6, 15}, {70, 77});
 	}
-	// 120: the saved settings dialog's Delete button (K, September 29th: black lettering on gold, like the
+	// 120: the saved settings dialog's Delete button (September 29th: black lettering on gold, like the
 	// rest of the menus); 360: AI Settings' two buttons in the lobby's big lettering (S312)
-	// S329 (K, November 19th: "ensure the button gold itself looks exactly like the originals...i feel like ours are too bright the originals had a
+	// S329 (November 19th: "ensure the button gold itself looks exactly like the originals...i feel like ours are too bright the originals had a
 	// semi-tarnished gradient applied to them"): the bar's middle is the lobby's own BEGIN button (SCNRBEG), its word-free columns 24 to 27
 	// between the scrollwork and the B, repeated; RANSHOW's column 110 was a pale cream (luminance about 205 against BEGIN's 140, sampled on
 	// an 800x600 game picture). The scrollwork ends are BEGIN's too
@@ -217,7 +219,7 @@ void AssetGenerator::initialize()
 		const std::string name = "RanShowButton" + std::to_string(width);
 		animationFiles[AnimationPath::builtin("SPRITES/" + name)] = createPlateButton(name, "SCNRBEG", width, 22);
 	}
-	// S319 (K, November 17th: "the gold buttons are WAYYYYY TOO BIG"): the same gold bar as tall as the check mark button beside it (32)
+	// S319 (November 17th: "the gold buttons are WAYYYYY TOO BIG"): the same gold bar as tall as the check mark button beside it (32)
 	// S611: 340, the host's question when a player drops ("LET THE COMPUTER PLAY" in the engraved capitals needs about 300)
 	for(int width : {340, 280, 250})
 	{
@@ -225,9 +227,9 @@ void AssetGenerator::initialize()
 		animationFiles[AnimationPath::builtin("SPRITES/" + name)] = createPlateButton(name, "SCNRBEG", width, 22, 32);
 	}
 	animationFiles[AnimationPath::builtin("SPRITES/MapGenButton190")] = createMapGenButton(190);
-	// DMB: map size buttons for generators with sizes past XL (K, September 27th: lettered to match the
+	// DMB: map size buttons for generators with sizes past XL (September 27th: lettered to match the
 	// game's own), every size from the one XL frame with its letters drawn in the game's own lettering.
-	// K, September 29th, looking at S, M, L and XL in the row: "the icons for the map sized under H look like
+	// September 29th, looking at S, M, L and XL in the row: "the icons for the map sized under H look like
 	// trash. AGAIN, WE GENERATED H AND ABOVE, IT SHOULD BE FUCKING SIMPLE TO GENERATE THE ONES BELOW IT BASED
 	// ON THE SAME PROCEDURE". The first cuts kept the game's own S, M and L frames (stripes and corner marks
 	// behind the letter) and gave the real letter shadow passes, which doubled it; all eight are now the one
@@ -385,7 +387,7 @@ AssetGenerator::CanvasPtr AssetGenerator::createAdventureOptionsCleanBackground(
 
 AssetGenerator::CanvasPtr AssetGenerator::createMapGenBackground() const
 {
-	// DMB, the map generator tab's background (K, October 22nd 17:4x: the size and player buttons "ride too low on their bounding ui boxes and
+	// DMB, the map generator tab's background (October 22nd 17:4x: the size and player buttons "ride too low on their bounding ui boxes and
 	// should be given a tad more breathing room...all the buttons should have a unified margin with their containing bounding box"). The tab
 	// draws on VCMI Extras' lobby background (RanMapBk_new, 575 by 585), whose six boxes leave a row of 32 high buttons 32 rows between a
 	// box's divider and its bottom edge, so a row touches one line or the other. This copy moves each box's bottom edge (its inner bevel and
@@ -1491,6 +1493,89 @@ AssetGenerator::AnimationLayoutMap AssetGenerator::createMapGenButton(int width)
 	return layout;
 }
 
+AssetGenerator::AnimationLayoutMap AssetGenerator::createMapGenTemplateRow()
+{
+	// DMB (S939/S968: "add a "..." button to the right margin of the template listing"): the Template row of the map
+	// generator tab as one button. VCMI Extras' drop-down strip (DrDoCoBk) without its arrow, ended inside the panel's
+	// frame, and at its right end an 80 wide button in the column of the page buttons above (the tab writes the dots).
+	auto baseImg = ENGINE->renderHandler().loadAnimation(AnimationPath::builtin("GSPBUT2"), EImageBlitMode::OPAQUE);
+	static constexpr int rowW = 230; // x 158 to 388 on the tab
+	static constexpr int fieldW = 150; // the name's field, up to the button
+	static constexpr int buttonW = 80;
+	static constexpr int height = 20;
+	static constexpr int capW = 4;
+	static constexpr int buttonSrcW = 128;
+	static constexpr int tileW = 16;
+
+	AnimationLayoutMap layout;
+	for(int i = 0; i < 4; i++)
+	{
+		ImagePath spriteName = ImagePath::builtin("MapGenTemplateRow_" + std::to_string(i) + ".png");
+
+		imageFiles[spriteName] = [baseImg, i](){
+			auto strip = ENGINE->renderHandler().loadImage(ImageLocator(ImagePath::builtin("DrDoCoBk"), EImageBlitMode::OPAQUE));
+			auto frame = baseImg->getImage(i);
+			auto newImg = ENGINE->renderHandler().createImage(Point(rowW, height), CanvasScalingPolicy::IGNORE);
+			auto canvas = newImg->getCanvas();
+
+			canvas.draw(strip, Point(0, 0), Rect(0, 0, fieldW - 1, height));
+			canvas.draw(strip, Point(fieldW - 1, 0), Rect(strip->dimensions().x - 1, 0, 1, height));
+			// Extras draws its field's top line near black with a red cast, which reads as a red line on the blue panel
+			canvas.drawColor(Rect(0, 0, fieldW, 1), ColorRGBA(12, 18, 36));
+
+			canvas.draw(frame, Point(fieldW, 0), Rect(0, 0, capW, height));
+			for(int drawn = 0; drawn < buttonW - 2 * capW; drawn += tileW)
+				canvas.draw(frame, Point(fieldW + capW + drawn, 0), Rect(capW, 0, std::min(tileW, buttonW - 2 * capW - drawn), height));
+			canvas.draw(frame, Point(rowW - capW, 0), Rect(buttonSrcW - capW, 0, capW, height));
+			// the three dots, gold with a one pixel shadow, sunk one pixel while the button is down
+			const int down = i == 1 ? 1 : 0;
+			for(int dot : {-8, 0, 8})
+			{
+				const Point at(fieldW + buttonW / 2 - 1 + dot + down, 10 + down);
+				canvas.drawColor(Rect(at + Point(1, 1), Point(3, 3)), Colors::BLACK);
+				canvas.drawColor(Rect(at, Point(3, 3)), Colors::YELLOW);
+			}
+			return newImg;
+		};
+
+		layout[0].push_back(ImageLocator(spriteName, EImageBlitMode::SIMPLE));
+	}
+
+	return layout;
+}
+
+AssetGenerator::AnimationLayoutMap AssetGenerator::createMapGenCancelButton()
+{
+	// DMB (S943/S969): the loading screen's "Cancel" button, in the look of the common load bar beside it: a gold line in a dark
+	// edge round a dark teal field, 120 by 25 (the bar's height). Drawn, so it needs no picture of the game's.
+	AnimationLayoutMap layout;
+	for(int i = 0; i < 4; i++)
+	{
+		ImagePath spriteName = ImagePath::builtin("MapGenCancelButton_" + std::to_string(i) + ".png");
+
+		imageFiles[spriteName] = [i](){
+			auto newImg = ENGINE->renderHandler().createImage(Point(120, 25), CanvasScalingPolicy::IGNORE);
+			auto canvas = newImg->getCanvas();
+			const auto box = [&canvas](int inset, const ColorRGBA & color)
+			{
+				canvas.drawColor(Rect(inset, inset, 120 - 2 * inset, 25 - 2 * inset), color);
+			};
+			box(0, ColorRGBA(16, 4, 16));
+			box(1, ColorRGBA(240, 220, 120));
+			box(2, ColorRGBA(136, 124, 96));
+			box(3, ColorRGBA(0, 0, 0));
+			// frames: resting, pressed (darker), blocked (grey), under the pointer (lighter)
+			const std::array<ColorRGBA, 4> field = {ColorRGBA(16, 64, 66), ColorRGBA(8, 40, 42), ColorRGBA(48, 56, 56), ColorRGBA(28, 96, 98)};
+			box(5, field[i]);
+			return newImg;
+		};
+
+		layout[0].push_back(ImageLocator(spriteName, EImageBlitMode::SIMPLE));
+	}
+
+	return layout;
+}
+
 AssetGenerator::AnimationLayoutMap AssetGenerator::createPlateButton(const std::string & name, const std::string & source, int finalWidth, int cap, int height)
 {
 	auto baseImg = ENGINE->renderHandler().loadAnimation(AnimationPath::builtin(source), EImageBlitMode::OPAQUE);
@@ -1646,7 +1731,7 @@ AssetGenerator::AnimationLayoutMap AssetGenerator::createPlateButton(const std::
 					}
 				for(int ch = 0; ch < 3; ++ch)
 					tone[ch] /= count;
-				// S362 (K, November 19th, on BEGIN: "see how there's almost a "grain" to the background where the text is?"): BEGIN's grain is thin
+				// S362 (November 19th, on BEGIN: "see how there's almost a "grain" to the background where the text is?"): BEGIN's grain is thin
 				// streaks along the bar, each row lighter or darker than the next (on an 800x600 game picture a plate pixel differs from the one
 				// below it by 7.9 on average and from the one beside it by 2.8; ours was 3.5 and 2.4). So the row's clear pixels, in order, each
 				// less the shading under it and the row's smoothed colour, are put back whole: the row's own streak against its neighbours and
@@ -1671,7 +1756,7 @@ AssetGenerator::AnimationLayoutMap AssetGenerator::createPlateButton(const std::
 					canvas.drawPoint(Point(x, y), ColorRGBA(value(0), value(1), value(2), 255));
 				}
 			}
-			// S382 (K, November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the user
+			// S382 (November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the user
 			// wants with the same affects"): the whole bar, ends and plate, in the metal colour the player set (general.metalColour), by the one
 			// rule the launcher uses (lib/MetalTint.h): each pixel keeps its lightness, so the bevel, the shading and the grain stay. Gold, the
 			// default, leaves the art as it is
@@ -1820,7 +1905,7 @@ std::vector<std::vector<bool>> sizeLetters(const std::string & text, int widest)
 /// own edges (their colours blended across it, the dotted border's dots smoothed out), then the letters
 /// embossed as the game's are; a pressed frame's letters sit a pixel lower and to the right. `narrower`:
 /// how many columns the frame lost out of its middle. `enhanceOnly`: keep the frame's own real letter and
-/// only add the shadow/highlight passes on top. Nothing asks for it now: S/M/L/XL were made so and K
+/// only add the shadow/highlight passes on top. Nothing asks for it now: S/M/L/XL were made so and the player
 /// rejected them (September 29th: "IT SHOULD BE FUCKING SIMPLE"), and are lettered like H/XH/G/C.
 void letterSizeButton(Canvas & canvas, const std::string & text, bool pressed, int narrower = 0, bool enhanceOnly = false)
 {
@@ -1943,7 +2028,7 @@ void letterSizeButton(Canvas & canvas, const std::string & text, bool pressed, i
 AssetGenerator::AnimationLayoutMap AssetGenerator::createSizeButton(const std::string & name, const std::string & source, const std::string & text, int width, bool enhanceOnly, int iconFrame)
 {
 	auto baseImg = ENGINE->renderHandler().loadAnimation(AnimationPath::builtin(source), EImageBlitMode::OPAQUE);
-	// DMB: K, October 3rd, on the map size icons: "B. idk why we didn't do this to begin with. it's the best icon set": the game's own
+	// DMB: October 3rd, on the map size icons: "B. idk why we didn't do this to begin with. it's the best icon set": the game's own
 	// map size icon of the scenario panel (SCNRMPSZ, one frame a size) on the button's face, drawn once. Where the game has no such
 	// frame (H, XH and G come with VCMI Extras) the lettering stays.
 	decltype(baseImg) icons;

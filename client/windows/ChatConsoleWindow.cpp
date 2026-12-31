@@ -271,7 +271,7 @@ public:
 		}
 		else if(key == EShortcut::GLOBAL_CANCEL)
 		{
-			// K, November 4th: "chat should close after a message is sent, or a player hits escape after clicking in there or after a message" (this replaces VCMI's and the beta 19.1 rule that Escape only gave the keys back)
+			// November 4th: "chat should close after a message is sent, or a player hits escape after clicking in there or after a message" (this replaces VCMI's and the beta 19.1 rule that Escape only gave the keys back)
 			unfocusLine();
 			onClose();
 		}
@@ -306,14 +306,14 @@ ChatConsoleWindow::ChatConsoleWindow(const Rect & area, bool compactPanel)
 	const double savedH = settings["general"]["chatPanelH"].Float();
 	const int w = compact ? COMPACT_W : clampWidth(savedW > 0 ? static_cast<int>(savedW) : WIN_W, area);
 	const int h = compact ? COMPACT_H : clampHeight(savedH > 0 ? static_cast<int>(savedH) : WIN_H, area);
-	// K, November 4th: "nestled into the bottom left corner, with the chat window's ui border perfectly/seamlessly overlapping with the first set of delineation/ui lines bounding the main adventure map window":
-	// K, on the picture: "its too far to the left, its correct on the bottom": the left edge is the map window's own left edge (the frame's strip, 7 pixels, stays visible to its left), the bottom edge the map view's bottom (the frame's lines under it)
+	// November 4th: "nestled into the bottom left corner, with the chat window's ui border perfectly/seamlessly overlapping with the first set of delineation/ui lines bounding the main adventure map window":
+	// on the picture: "its too far to the left, its correct on the bottom": the left edge is the map window's own left edge (the frame's strip, 7 pixels, stays visible to its left), the bottom edge the map view's bottom (the frame's lines under it)
 	// in a battle (no such frame) the compact panel is at the field's bottom left with a band on all four sides
 	pos = Rect(area.x, area.y + area.h - h, w, h);
 	background = std::make_shared<CFilledTexture>(ImagePath::builtin("DIBOXBCK"), Rect(0, 0, pos.w, pos.h));
 	glass = std::make_shared<TransparentFilledRectangle>(Rect(0, 0, pos.w, pos.h), ColorRGBA(18, 10, 4, 120));
 
-	// K, October 22nd mockup: the title sits a little down and to the right; Options and the x top right, their text inside their boxes
+	// October 22nd mockup: the title sits a little down and to the right; Options and the x top right, their text inside their boxes
 	const int buttonY = 9;
 	const int buttonH = compact ? 16 : 20;
 	title = std::make_shared<CLabel>(margin + 34, compact ? 17 : 22, FONT_MEDIUM, ETextAlignment::CENTER, Colors::YELLOW, LIBRARY->generaltexth->translate("vcmi.chat.window.title"));
@@ -401,7 +401,7 @@ void ChatConsoleWindow::clickPressed(const Point & cursorPosition)
 	if(!pos.isInside(cursorPosition) && !(chipArea.w > 0 && chipArea.isInside(cursorPosition)))
 		input->unfocusLine();
 	else if(pos.isInside(cursorPosition) && !resizing && !settingsOpen)
-		input->focusLine(); // K: "escape after clicking in there": a click on the panel's log gives the line the keys, so Escape closes the panel
+		input->focusLine(); // "escape after clicking in there": a click on the panel's log gives the line the keys, so Escape closes the panel
 }
 
 void ChatConsoleWindow::clickReleased(const Point &)
@@ -700,7 +700,7 @@ void ChatConsoleWindow::send(const std::string & text)
 	else
 		GAME->server().getGameChat().sendMessageGameplay(text, channel);
 	log->toBottom();
-	// K, November 4th: the panel closes after a message is sent (the chip's next tick closes it; the next opening keeps the channel)
+	// November 4th: the panel closes after a message is sent (the chip's next tick closes it; the next opening keeps the channel)
 	closeAsked = true;
 	redraw();
 }

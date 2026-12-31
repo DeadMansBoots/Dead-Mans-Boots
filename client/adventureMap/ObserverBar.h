@@ -12,7 +12,7 @@
 class CLabel;
 class TransparentFilledRectangle;
 
-/// DMB observer mode (K, October 20th: "in these tests I need the ability to stop time, examine heroes, look in towns, etc."): a bar at the top of the adventure map in a
+/// DMB observer mode (October 20th: "in these tests I need the ability to stop time, examine heroes, look in towns, etc."): a bar at the top of the adventure map in a
 /// game the client only watches (settings session.spectate: a game with no human player). Pause / Resume holds the whole game: the server in this client holds every player's request
 /// and its timers (DmbObserverPause); Step lets one request through. It also writes the PAUSE and STEP flag files in OmniAI's folder, which OmniAI polls
 /// (roster\NOTE-OmniAI-Observer-Contract-for-DMB-Dev.md), and follows the PAUSE file, so the watch console's p and Enter pause the game as well. The bar
@@ -36,7 +36,7 @@ class ObserverBar : public CIntObject
 	bool paused = false;
 	/// the bar of the adventure map owns the PAUSE and STEP flags (it clears them when it is made and when it goes); the bar on a battle window shares them and clears nothing
 	bool ownsFlags = true;
-	/// only the host's machine runs the AI: the flag files are read on that machine, so only the host's bar writes them (K, October 22nd). S704 (K, December 10th:
+	/// only the host's machine runs the AI: the flag files are read on that machine, so only the host's bar writes them (October 22nd). S704 (December 10th:
 	/// "the host can change the speed, but the other can't"): every observer's bar controls the time, through the server, and every bar follows the server's state
 	bool isHost = false;
 	/// DmbObserverPause::mayPause and maySetSpeed: whether this observer's Pause and Step, and its Speed, work (they are grey and say why when not)

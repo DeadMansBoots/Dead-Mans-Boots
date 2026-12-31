@@ -43,7 +43,7 @@ public:
 	HeroInfoWindow(const InfoAboutHero & hero, const Point * position);
 };
 
-/// DMB (S167, K November 12th: "i want the ability to right-click my character inventory and see what i have equipped during battles"): beside the stock
+/// DMB (S167, November 12th: "i want the ability to right-click my character inventory and see what i have equipped during battles"): beside the stock
 /// hero popup of a battle, the artifacts the player's own hero wears, while the right button is held
 class HeroArtifactsPopup : public CWindowObject
 {

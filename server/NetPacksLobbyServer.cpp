@@ -175,7 +175,7 @@ void ApplyOnServerNetPackVisitor::visitLobbyRequestQuickLoadInfo(LobbyRequestQui
 void ClientPermissionsCheckerNetPackVisitor::visitLobbyClientConnected(LobbyClientConnected & pack)
 {
 	result = srv.getState() == EServerState::LOBBY;
-	// DMB (S095 row 95.6; S077, K 11-07: "make sure it doesn't cause incompatability for me and the others in our multiplayer games though"): the observer
+	// DMB (S095 row 95.6; S077, 11-07: "make sure it doesn't cause incompatability for me and the others in our multiplayer games though"): the observer
 	// suite and the per-seat AI settings change what the lobby and the game send, so a player whose game writes another format cannot play in this one.
 	// Stock VCMI talks down to an older client; here the player is told in one line, and the connection ends
 	if(result && srv.refuseOtherVersion(connection, pack))
@@ -218,7 +218,7 @@ void ApplyOnServerAfterAnnounceNetPackVisitor::visitLobbyClientConnected(LobbyCl
 			connection->sendPack(lumi);
 
 	srv.updateAndPropagateLobbyState();
-	srv.replayLobbyView(pack.clientId); // the page the host is on (K, October 9th)
+	srv.replayLobbyView(pack.clientId); // the page the host is on (October 9th)
 }
 
 void ClientPermissionsCheckerNetPackVisitor::visitLobbyClientDisconnected(LobbyClientDisconnected & pack)
@@ -713,7 +713,7 @@ void ApplyOnServerNetPackVisitor::visitLobbySetPlayerAI(LobbySetPlayerAI & pack)
 
 void ApplyOnServerNetPackVisitor::visitLobbySetSeatColor(LobbySetSeatColor & pack)
 {
-	// DMB (S303, S424; K's S376 B mockup, "a taken colour swaps the two seats"): the seat is drawn in the picked colour; a seat that was
+	// DMB (S303, S424; the player's S376 B mockup, "a taken colour swaps the two seats"): the seat is drawn in the picked colour; a seat that was
 	// drawn in it takes the picker's old colour. Only the host gets here (visitForLobby's check). A seat drawn in its own colour stores none
 	auto seat = srv.si->playerInfos.find(pack.color);
 	if(seat == srv.si->playerInfos.end() || !pack.shown.isValidPlayer())
@@ -948,7 +948,7 @@ void ClientPermissionsCheckerNetPackVisitor::visitLobbyDelete(LobbyDelete & pack
 
 void ClientPermissionsCheckerNetPackVisitor::visitLobbyRequestScenarioList(LobbyRequestScenarioList & pack)
 {
-	// DMB (K, November 4th: "can't see regular scenarios on client pc's in a multiplayer lobby"): a guest may ask for the list of maps, to look at
+	// DMB (November 4th: "can't see regular scenarios on client pc's in a multiplayer lobby"): a guest may ask for the list of maps, to look at
 	result = srv.isClientHost(connection->connectionID) || pack.type == ScenarioListEntry::EType::MAP;
 
 	const bool validLoadMode = pack.loadMode == ELoadMode::SINGLE || pack.loadMode == ELoadMode::MULTI || pack.loadMode == ELoadMode::CAMPAIGN || pack.loadMode == ELoadMode::TUTORIAL;

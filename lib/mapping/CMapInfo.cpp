@@ -106,7 +106,7 @@ void CMapInfo::randomMapInit(const CMapGenOptions & options)
 	mapHeader->name = options.getMapName();
 	mapHeader->description.appendTextID("core.genrltxt.741");
 
-	// DMB (K, November 16th: "Senario description should be the template's description"): a map generator's lobby tab chose the card's name and words
+	// DMB (November 16th: "Senario description should be the template's description"): a map generator's lobby tab chose the card's name and words
 	// and put them in its settings ("dmbCard"; MapGenTab::updateMapInfoByHost). The generator itself is not handed them.
 	const JsonNode & card = options.getExternalSettings()["dmbCard"];
 	if(card["name"].isString())

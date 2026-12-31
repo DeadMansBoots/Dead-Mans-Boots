@@ -7,9 +7,9 @@
  */
 #pragma once
 
-/// DMB (S380, K 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"): the number rows of the S330 seat
+/// DMB (S380, 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"): the number rows of the S330 seat
 /// bonus table that a seat stores by name (Handicap::seatValues). The lobby's More Bonuses window shows them and the game start
-/// (CGameState) applies them; both read the limits from here. The ranges are the S330 table's, which K approved with it.
+/// (CGameState) applies them; both read the limits from here. The ranges are the S330 table's, which the player approved with it.
 struct DmbSeatBonusRow
 {
 	const char * key;
@@ -53,7 +53,7 @@ inline const std::vector<DmbSeatBonusRow> & dmbSeatBonusRows()
 		{"extraHeroes", 25, 0, 2, 0},
 		{"garrisonWeeks", 27, 0, 2, 0},
 		{"stackCount", 29, 0, 9999, 0},
-		// S495 (K, November 24th, ticked all twenty of the seat options list; S496: "make sure the bonuses among these get put into the bonus
+		// S495 (November 24th, ticked all twenty of the seat options list; S496: "make sure the bonuses among these get put into the bonus
 		// settings page"): items 1 to 15, the "row" is the item's number on that list; ranges chosen by DMB Dev from the stock skills they mirror
 		{"spellDamage", 101, 0, 100, 0}, // percent, Sorcery gives 5, 10, 15
 		{"spellDuration", 102, 0, 10, 0}, // rounds, the Cape of Conjuring gives 3

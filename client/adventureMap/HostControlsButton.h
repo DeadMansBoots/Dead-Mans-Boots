@@ -8,7 +8,7 @@
 #include "../widgets/Buttons.h"
 #include "../../lib/constants/EntityIdentifiers.h"
 
-/// DMB (S750, S756): the host's button in the side panel that opens Host Controls. K, December 24th: "i think that you all should generate a different character
+/// DMB (S750, S756): the host's button in the side panel that opens Host Controls. December 24th: "i think that you all should generate a different character
 /// for every color, and the character a player gets on their host options is the character that wears the color corresponding to their player color, with up to
 /// two other player color characters in the background, depending on what other colors are in the game". The picture follows the game by itself: it looks at the
 /// seats while the map is in front, so a player who goes, comes back, takes another seat or is beaten needs no call from anywhere

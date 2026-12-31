@@ -20,6 +20,7 @@ set(launcher_SRCS
 		modManager/chroniclesextractor.cpp
 		modManager/hdextractor.cpp
 		modManager/dmbpackage.cpp
+		modManager/dmbhandover.cpp
 		settingsView/csettingsview_moc.cpp
 		settingsView/legacypictures.cpp
 		settingsView/menupreviews.cpp
@@ -39,6 +40,7 @@ set(launcher_SRCS
 		languages.cpp
 		updatedialog_moc.cpp
 		bugreport.cpp
+		httpsaccess.cpp
 		prepare.cpp
 		updates/UpdateChecker.cpp
 		updates/UpdateInstaller.cpp
@@ -73,6 +75,7 @@ set(launcher_HEADERS
 		modManager/chroniclesextractor.h
 		modManager/hdextractor.h
 		modManager/dmbpackage.h
+		modManager/dmbhandover.h
 		settingsView/configeditordialog_moc.h
 		settingsView/csettingsview_moc.h
 		settingsView/legacypictures.h
@@ -88,6 +91,7 @@ set(launcher_HEADERS
 		languages.h
 		updatedialog_moc.h
 		bugreport.h
+		httpsaccess.h
 		demo.h
 		main.h
 		helper.h
@@ -310,6 +314,14 @@ if(ENABLE_STATIC_LIBS OR NOT (ENABLE_EDITOR AND ENABLE_LAUNCHER))
 endif()
 
 target_link_libraries(vcmilauncher PRIVATE vcmi vcmiqt Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+if(WIN32)
+	# DMB: modManager/dmbhandover.cpp reads a program's own name from its file (version) and shows Windows' "Open with" (shell32)
+	target_link_libraries(vcmilauncher PRIVATE version shell32)
+	# DMB (S972): httpsaccess.cpp sends https through libcurl, since the prebuilt Qt has no SSL
+	if(ENABLE_LIBCURL)
+		target_link_libraries(vcmilauncher PRIVATE CURL::libcurl)
+	endif()
+endif()
 
 # DMB: the bug reporter holds no key and no address (a key in a public program is public): it reads the address of the developers' report relay from the
 # update feed (dmb-updates.json, "reportEndpoint"); with no address there, or no connection, it saves the report and opens a prefilled issue page.

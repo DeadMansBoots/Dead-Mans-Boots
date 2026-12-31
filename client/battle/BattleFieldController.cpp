@@ -1289,7 +1289,7 @@ void BattleFieldController::show(Canvas & to)
 
 bool BattleFieldController::receiveEvent(const Point & position, int eventType) const
 {
-	// DMB (K, chat panel): the battlefield under the chat panel and its chip takes no clicks or hovers
+	// DMB (chat panel): the battlefield under the chat panel and its chip takes no clicks or hovers
 	if(ChatConsoleWindow::coversPoint(position))
 		return false;
 	if (eventType == HOVER)

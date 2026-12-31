@@ -150,7 +150,7 @@ void CSelectionBase::toggleTab(std::shared_ptr<CIntObject> tab)
 		curTab.reset();
 	}
 
-	// DMB (S466, K 11-22: "only one of these has the actual advanced options screen behind it, and that's the only time the hero pick menu
+	// DMB (S466, 11-22: "only one of these has the actual advanced options screen behind it, and that's the only time the hero pick menu
 	// should be visible"): a town, hero or bonus picker closes whenever Advanced Options is not the tab shown (the player's own tab change,
 	// or a guest's that follows the host's page)
 	if(curTab != tabOpt)
@@ -267,7 +267,7 @@ void InfoCard::changeSelection()
 
 	labelSaveDate->setText(mapInfo->date);
 	mapName->setText(mapInfo->getNameTranslated(&GAME->translator()));
-	// DMB (K, November 2nd): a map generator's lobby card says what the player chose, "Template Type:" and the template's name (Classic, Coldshadow's Fantasy, Random), where it
+	// DMB (November 2nd): a map generator's lobby card says what the player chose, "Template Type:" and the template's name (Classic, Coldshadow's Fantasy, Random), where it
 	// read "Scenario Name:" and the generator's name. Only what the card shows: the map's own name, saved with the game, is untouched. The host's settings name the template,
 	// so a guest's card follows the host's choice too.
 	if(labelScenarioName)
@@ -281,7 +281,7 @@ void InfoCard::changeSelection()
 		}
 		labelScenarioName->setText(heading);
 	}
-	// DMB (K, November 4th, S035: "a preview of what the map the user's currently selected settings will generate (approximately)"): a generator mod's
+	// DMB (November 4th, S035: "a preview of what the map the user's currently selected settings will generate (approximately)"): a generator mod's
 	// random map whose generator takes "layout" gets its picture beside the description, asked for again at every change of the settings (every client
 	// draws its own, from the host's settings)
 	int previewLevels = 0;
@@ -306,7 +306,7 @@ void InfoCard::changeSelection()
 	std::string mapSizeText = std::to_string(header->width) + "x" + std::to_string(header->height);
 	if(header->levels() > 1)
 		mapSizeText += "x" + std::to_string(header->levels());
-	// a map generator's size left on Random is rolled when the game begins: the card says so (K, October 4th)
+	// a map generator's size left on Random is rolled when the game begins: the card says so (October 4th)
 	if(mapInfo->isRandomMap && GAME->server().si && GAME->server().si->mapGenOptions && !GAME->server().si->mapGenOptions->getExternalGenerator().empty())
 	{
 		const JsonNode & chosen = GAME->server().si->mapGenOptions->getExternalSettings()["map"];
@@ -357,7 +357,7 @@ void InfoCard::changeSelection()
 		else
 			labelPosition = Point(193, 285 + (slotsUsed - 4) * font->getLineHeight()); // right column
 
-		// DMB (K, November 7th: "other unseated players should also be able to be brought in as observers"): a connected player who holds no seat is an observer, and the list says so
+		// DMB (November 7th: "other unseated players should also be able to be brought in as observers"): a connected player who holds no seat is an observer, and the list says so
 		bool seated = false;
 		for(const auto & seat : SEL->getStartInfo()->playerInfos)
 			seated = seated || seat.second.connectedPlayerIDs.count(p.first) != 0;

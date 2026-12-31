@@ -70,11 +70,11 @@ std::string seatText(const std::string & id)
 	return LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatBonuses." + id);
 }
 
-/// S380 (K 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"; S396 K 11-19: "yes, should implement this
+/// S380 (11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"; S396 11-19: "yes, should implement this
 /// in the per seat settings menu"): the seat's bonuses, opened from Seat Settings. It edits the Seat Settings window's copy of the seat's
 /// handicap; its OK sends that copy through the Seat Settings window.
-/// S472 (K, November 22nd: "lets just put all the bonuses on one page (an external page)"): every seat bonus on this one page.
-/// S495, S496 (K, November 24th, all twenty options ticked: "make sure the bonuses among these get put into the bonus settings page, and as
+/// S472 (November 22nd: "lets just put all the bonuses on one page (an external page)"): every seat bonus on this one page.
+/// S495, S496 (November 24th, all twenty options ticked: "make sure the bonuses among these get put into the bonus settings page, and as
 /// needed, give that page a scrollbar. group like-settings together thematically"): the rows in groups (hero at the start, hero skills,
 /// spells, movement and the map, battle, creatures, home town, resources and trade), two to a line, 18 lines on show with a scrollbar (the
 /// mouse wheel works over the list). Every value is kept in this window while its lines are rebuilt on a scroll.
@@ -135,7 +135,7 @@ class SeatBonusesWindow final : public CWindowObject
 		return Line{"", std::move(cells)};
 	}
 
-	/// S380's percent rows (the S330 table's ranges, approved by K with it): typeable, the top while typing, the bottom on OK
+	/// S380's percent rows (the S330 table's ranges, approved by the player with it): typeable, the top while typing, the bottom on OK
 	struct PercentRange
 	{
 		int bottom;
@@ -521,7 +521,7 @@ class SeatBonusesWindow final : public CWindowObject
 			heading("heroStart"),
 			line({n("heroLevel"), n("extraHeroes")}),
 			line({pick("skill")}),
-			// S519 (K, November 26th, on item 17's Hero name and Hero portrait: "I see, i ticked every option you had and i didn't know what this
+			// S519 (November 26th, on item 17's Hero name and Hero portrait: "I see, i ticked every option you had and i didn't know what this
 			// meant....lets disable these two for now"): both lines are off the page and OK clears them; the code is in history (23224760f)
 			line({pick("artifact")}),
 			line({p("army")}),
@@ -554,7 +554,7 @@ class SeatBonusesWindow final : public CWindowObject
 			line({n("stackCount"), n("legionGrowth")}),
 			line({n("necromancy"), n("creatureExperience")}),
 			heading("town"),
-			// S520 (K, November 26th: "Let's save this and the hero renaming/picture selection thing for later and not turn it on for now"):
+			// S520 (November 26th: "Let's save this and the hero renaming/picture selection thing for later and not turn it on for now"):
 			// item 20's Town name line is off the page and OK clears it; the code is in history (23224760f)
 			line({pick("buildings")}),
 			line({n("garrisonWeeks"), t("thievesGuild")}),
@@ -609,7 +609,7 @@ public:
 		slider = std::make_shared<CSlider>(Point(pos.w - 32, TOP), listHeight, [this](int to) { first = to; showLines(); }, VISIBLE,
 			static_cast<int>(lines.size()), 0, Orientation::VERTICAL, menuColour() == PlayerColor(1) ? CSlider::BLUE : CSlider::BROWN);
 		slider->setScrollBounds(Rect(LEFT - slider->pos.x + pos.x, 0, pos.w - LEFT - 8, listHeight)); // the wheel scrolls over the whole list
-		// S501, S509 (K, November 24th: "the scroll bar should not match the seat's color, but the player's main ui background color (the blue
+		// S501, S509 (November 24th: "the scroll bar should not match the seat's color, but the player's main ui background color (the blue
 		// behind the omni menu and whatnot)"): the scrollbar follows the main UI colour (general.menuColour, the lobby's and menus' own):
 		// stock's blue bar for the stock blue, else the brown art through that colour's filter, whatever the seat's window colour
 		if(menuColour() != PlayerColor(1))
@@ -786,7 +786,7 @@ std::vector<PlayerColor> seatsInTeam(int team, PlayerColor windowSeat, const Han
 }
 
 /// the words of a team entry: "Team N" for 1 to 8; 0 (a random map before Begin, whose teams come with the map) "No team yet".
-/// S517 (K, November 26th: "I don't know what "The Map's" means, this is ambiguous ... Get rid of "The Map's""): no entry names the map
+/// S517 (November 26th: "I don't know what "The Map's" means, this is ambiguous ... Get rid of "The Map's""): no entry names the map
 std::string teamEntryText(int team)
 {
 	if(team < 1)
@@ -817,7 +817,7 @@ int sevenFlagsWidth()
 	return 6 * TEAM_FLAG_STEP + teamFlagWidth();
 }
 
-/// S521 (K, November 26th: "either make the selection dropdown rows are actually tall enought to accomodate the flags, or shrink the flags"):
+/// S521 (November 26th: "either make the selection dropdown rows are actually tall enought to accomodate the flags, or shrink the flags"):
 /// a flag is drawn as the top TEAM_FLAG_HEIGHT pixels of its ITGFLAGS picture (the whole cloth and the top of the pole, unscaled), so it
 /// stays inside a 20 pixel list row and the 18 pixel bar; the full picture's pole ran past both
 constexpr int TEAM_FLAG_HEIGHT = 12;
@@ -841,7 +841,7 @@ void addTeamFlags(std::vector<std::shared_ptr<CPicture>> & into, const std::vect
 	}
 }
 
-/// S517 (K: "If need be, put a brief explanation in a hover tooltip that explains how it works"): the Team bar's area; the mouse over it
+/// S517 ("If need be, put a brief explanation in a hover tooltip that explains how it works"): the Team bar's area; the mouse over it
 /// shows the explanation, a right click shows it too (the game's own help click)
 class HoverClickArea final : public LRClickableArea
 {
@@ -863,10 +863,10 @@ public:
 };
 }
 
-/// S513 (K, November 24th, on the Team box: "the team dropdown should be the same as the seat color, and we should show the flags that are on
+/// S513 (November 24th, on the Team box: "the team dropdown should be the same as the seat color, and we should show the flags that are on
 /// each team in the dropdown"): the Team list, opened under its bar and drawn as the Seat Color list: Team 1 to 8, each entry with the flags
 /// of the seats in that team now; the seat's own team marked gold. The host's click picks (OK in Seat Settings sends it, as before); any
-/// other click closes the list. S517 (K, November 26th: "Get rid of "The Map's"" and "Make sure up to 7 flags can fit on any one team bar,
+/// other click closes the list. S517 (November 26th: "Get rid of "The Map's"" and "Make sure up to 7 flags can fit on any one team bar,
 /// or expand the bar if need be"): no map's-team entry; the seat's team from the map is simply its marked team; every row has room for
 /// seven flags at the full step
 class SeatTeamList final : public CWindowObject
@@ -1014,13 +1014,13 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 	buildChoices(true, battleChoices, 340);
 
 	// the tier: "Game Difficulty", then the five chess pieces of the lobby's own difficulty row
-	// S312 (K, November 17th, on the S306 buttons: "COME ON GUYS, DID YOU EVEN TRY?!", ""As the Map" is also terribly worded", "the buttons look
+	// S312 (November 17th, on the S306 buttons: "COME ON GUYS, DID YOU EVEN TRY?!", ""As the Map" is also terribly worded", "the buttons look
 	// awful"): the lobby's own RESET widget, the RANSHOW gold bar with its word engraved in the big font (OmniMapGen's mapGenTab.json
 	// defaultsButton: RanShowButton166, "font": "big", "style": "engraved"), which draws the lobby buttons' lettering; at 360 pixels for these words.
 	// The chess pieces' gold mark shows round it when chosen
-	// S313 (K, November 17th: "Game Difficulty is a better wording, but the button needs a pass with our actual font, and probably to shrink it's
+	// S313 (November 17th: "Game Difficulty is a better wording, but the button needs a pass with our actual font, and probably to shrink it's
 	// size"): the same lettering with 16-pixel capitals on a 310-pixel bar; "Reset This Seat" keeps the lobby's 22 ("looks about right")
-	// S319 (K, November 17th: "the gold buttons are WAYYYYY TOO BIG"): the bar as tall as the check mark button (32) and the lettering at
+	// S319 (November 17th: "the gold buttons are WAYYYYY TOO BIG"): the bar as tall as the check mark button (32) and the lettering at
 	// 14-pixel capitals, both buttons alike
 	tierMarks.push_back(std::make_shared<TransparentFilledRectangle>(Rect(17, TIER_TOP - 1, 286, 38), GOLD_FILL, GOLD_LINE, 1));
 	auto asMap = std::make_shared<CButton>(Point(20, TIER_TOP), AnimationPath::builtin("SPRITES/RanShowButtonSmall280"), CButton::tooltip(), [this]()
@@ -1034,7 +1034,7 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 	asMap->setOverlay(asMapWords);
 	buttons.push_back(asMap);
 
-	// S377 (K, November 19th: "for these, the buttons backgrounds should match the main background"), S498 (K, November 24th, the cut accepted:
+	// S377 (November 19th: "for these, the buttons backgrounds should match the main background"), S498 (November 24th, the cut accepted:
 	// "No, nothing is wrongly cut now"): each piece cut from its blue tile at run time (RenderHandler, "DmbChessPiece<n>"), so the window's own
 	// colour shows round it; a click picks the tier, a right click shows the stock help
 	for(int i = 0; i < 5; i++)
@@ -1048,7 +1048,7 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 				send(ps->aiAdventure, ps->aiBattle, i);
 		}, [help](){ CRClickPopup::createAndPush(help); }));
 	}
-	// S505 (K, November 24th: "where's the button part? ... these need to look identical to the blue versions (original) and seamlessly
+	// S505 (November 24th: "where's the button part? ... these need to look identical to the blue versions (original) and seamlessly
 	// adapt to whatever seat color is being displayed"): the whole buttons, in the window's colour (RenderHandler, "DmbChessButton")
 	showTierPieces();
 
@@ -1087,7 +1087,7 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 		colourList = list;
 		ENGINE->windows().pushWindow(list);
 	}, [](){ CRClickPopup::createAndPush(LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatColour.help")); });
-	// S472 (K, November 22nd: "lets just put all the bonuses on one page (an external page)"): Seat Settings keeps one button, "Bonuses",
+	// S472 (November 22nd: "lets just put all the bonuses on one page (an external page)"): Seat Settings keeps one button, "Bonuses",
 	// which opens the page with every seat bonus (the S380 percents and artifact included); the page edits this copy of the seat's handicap
 	// and its OK sends it
 	if(const auto * ps = seat())
@@ -1103,12 +1103,12 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 			ENGINE->windows().createAndPushWindow<SeatBonusesWindow>(color, pendingBonuses, seatNow ? seatNow->castle : FactionID::RANDOM, [this]() { sendBonuses(); });
 		}, [](){ CRClickPopup::createAndPush(seatText("moreHelp")); });
 
-		// S495 item 18 (K, November 24th, all twenty seat options ticked: a team per seat on a scenario map): the seat's team under its colour;
-		// OK sends it. S513 (K, November 24th: "the team dropdown should be the same as the seat color, and we should show the flags that are on
+		// S495 item 18 (November 24th, all twenty seat options ticked: a team per seat on a scenario map): the seat's team under its colour;
+		// OK sends it. S513 (November 24th: "the team dropdown should be the same as the seat color, and we should show the flags that are on
 		// each team in the dropdown"): the lobby's dropdown bar under a "Team" title, as Seat Color has it, with the chosen entry's words and
 		// its seats' flags; a click opens the Team list under it
 		bonusParts.push_back(std::make_shared<CLabel>(340, 200, FONT_MEDIUM, ETextAlignment::TOPLEFT, Colors::YELLOW, seatText("team")));
-		// S517 (K: "Make sure up to 7 flags can fit on any one team bar, or expand the bar if need be"): the bar is the lobby's dropdown
+		// S517 ("Make sure up to 7 flags can fit on any one team bar, or expand the bar if need be"): the bar is the lobby's dropdown
 		// picture, longer by `extra` when the longest "Team N" and seven flags at the full step do not fit before its arrow: a second copy
 		// of the picture drawn `extra` further right over the first (the first's left end and the second's arrow show)
 		int widestTeamText = 0;

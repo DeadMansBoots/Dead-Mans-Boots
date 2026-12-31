@@ -96,7 +96,7 @@ StartGameTab::StartGameTab(QWidget * parent)
 void StartGameTab::clipboardDataChanged()
 {
 	// reset the "copied" check mark. A carved button (the dark and leather looks) shows its word as its icon, so clearing the icon
-	// blanked the button ("Export to Clipboard" had no word when nothing valid was in the clipboard, K, October 9th): its word is carved again
+	// blanked the button ("Export to Clipboard" had no word when nothing valid was in the clipboard, October 9th): its word is carved again
 	{
 		const QVariant carvedWord = ui->buttonPresetExport->property("dmbCarvedFrom");
 		if(carvedWord.isValid())
@@ -344,7 +344,8 @@ QStringList StartGameTab::selectImportFiles()
 {
 #ifndef VCMI_MOBILE
 	QString filter =
-		tr("All supported files") + " (*.h3m *.vmap *.h3c *.vcmp *.vsgm1 *.zip *.json *.exe);;" +
+		tr("All supported files") + " (*.h3m *.vmap *.h3c *.vcmp *.vsgm1 *.zip *.json *.exe *.dmb);;" +
+		tr("Dead Man's Boots packages") + " (*.dmb);;" +
 		tr("Maps") + " (*.h3m *.vmap);;" +
 		tr("Campaigns") + " (*.h3c *.vcmp);;" +
 		tr("Saves") + " (*.vsgm1);;" +

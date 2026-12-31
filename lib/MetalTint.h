@@ -18,7 +18,7 @@
 #include <set>
 #include <string>
 
-/// DMB (S382, K, November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the user wants
+/// DMB (S382, November 19th: "do all the metal buttons in DMB in this grain style, but remember it needs to handle any color the user wants
 /// with the same affects"): one colour rule for the metal of every DMB button, the launcher's and the game's. A pixel of art keeps its lightness
 /// (so the bevel, the shading and BEGIN's grain stay) and takes the colour: a hero colour through the game's own range for that player
 /// (gameConfig.json settings.interface.playerColoredBackground, the numbers the game stretches its brown leather with), softened a tenth of the
@@ -107,7 +107,7 @@ namespace MetalTint
 	}
 }
 
-/// DMB (S379; S339, K, November 19th: "the color under the gold/the outline should follow whatever background menu color the player is using. this is
+/// DMB (S379; S339, November 19th: "the color under the gold/the outline should follow whatever background menu color the player is using. this is
 /// blue by default"; S509, November 24th: "the player's main ui background color (the blue behind the omni menu and whatnot)"): the original menus' blue
 /// leather in another player's colour. The game makes its coloured windows from one brown leather and a range for each player (heroRanges); the menus'
 /// blue pictures are that leather in the blue range, so a pixel goes back through the blue range to the leather and out through the colour's own.

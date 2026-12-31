@@ -183,7 +183,7 @@ bool CVCMIServer::joinOpen() const
 
 bool CVCMIServer::rejoinOpen() const
 {
-	// DMB (K, November 4th: "Resync never fired apparently"): a dropped player can always come back to their own seat; the host's lobby checkbox and the in-game switch are for new players
+	// DMB (November 4th: "Resync never fired apparently"): a dropped player can always come back to their own seat; the host's lobby checkbox and the in-game switch are for new players
 	// (joinOpen). Only a policy that says no (an older client's) closes it; the saved setting server.allowRejoin no longer decides, so a settings file that says false does not
 	return getState() == EServerState::GAMEPLAY && gh && (rejoinPolicy ? *rejoinPolicy : true);
 }
@@ -363,7 +363,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	}
 	// DMB (R12, October 31st: a client that came back with its battle open got no battle window, only a black screen): a seat that is in a battle cannot come back
 	// until the battle ends. The seat stays kept for its secret, the player is told why in one line, and the connection waits (closed by the 20 second purge)
-	// S619 (K, November 28th: "new crash on attempted rejoin"): any battle, not only the seat's. The game state the client is sent carries no battle
+	// S619 (November 28th: "new crash on attempted rejoin"): any battle, not only the seat's. The game state the client is sent carries no battle
 	// (CGameState::serialize has no currentBattles), so a client let back in while another player's battle was ending crashed on that battle's
 	// BattleResultsApplied (restorePreBattleState found no battle). It waits for every battle to end
 	if(anyBattleRunning())
@@ -385,7 +385,7 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 		pendingRejoin.push_back(again);
 		return true;
 	}
-	// K, October 31st: "rejoins should be a prompt to the player that dropped": the client is asked before it takes its seats back
+	// October 31st: "rejoins should be a prompt to the player that dropped": the client is asked before it takes its seats back
 	RejoinOffer offer;
 	for(const PlayerColor & seat : rejoinSeats.at(shown))
 		offer.colours.push_back(DmbSeatColours::name(seat)); // S335
@@ -1003,7 +1003,7 @@ bool CVCMIServer::anyHumanSeated() const
 
 bool CVCMIServer::observerPauseHolds(const PlayerColor & player) const
 {
-	// S704 (K, November 5th: "time only controls the speed of the AI players"): the pause holds a computer player on its turn. A person's requests, the
+	// S704 (November 5th: "time only controls the speed of the AI players"): the pause holds a computer player on its turn. A person's requests, the
 	// answers a computer owes during a person's turn (and neutral creatures), and every request while a person fights a battle go through
 	if(!gh || !si->playerInfos.count(player) || humanHasSeat(player) || !gh->turnOrder->isPlayerMakingTurn(player))
 		return false;
@@ -1094,7 +1094,7 @@ void CVCMIServer::setState(EServerState value)
 }
 void CVCMIServer::startDiscoveryListener()
 {
-	// DMB (S248, S255, November 15th: Meg's search found a hidden test lobby, which also held the port K's own host needed, "port 3030 already in use,
+	// DMB (S248, S255, November 15th: a player's search found a hidden test lobby, which also held the port the player's own host needed, "port 3030 already in use,
 	// skipping"): a host with settings server.lanDiscovery off, or started with DMB_NO_LAN_DISCOVERY=1, does not answer LAN search
 	const char * noDiscovery = std::getenv("DMB_NO_LAN_DISCOVERY");
 	if((noDiscovery && std::string(noDiscovery) == "1") || !settings["server"]["lanDiscovery"].Bool())
@@ -1250,7 +1250,7 @@ StartInfo CVCMIServer::startInfoForRestart(const StartInfo & atStart)
 
 void CVCMIServer::askAboutSeatsWithoutPlayer()
 {
-	// S611 (K, November 28th: "The host needs to be prompted"): stock restarts with the number of a player who is gone, and the game stands still at a seat nobody plays
+	// S611 (November 28th: "The host needs to be prompted"): stock restarts with the number of a player who is gone, and the game stands still at a seat nobody plays
 	for(auto & [color, seat] : si->playerInfos)
 	{
 		if(seat.connectedPlayerIDs.empty() || vstd::contains_if(seat.connectedPlayerIDs, [this](PlayerConnectionID id) { return vstd::contains(playerNames, id); }))
@@ -1294,7 +1294,7 @@ void CVCMIServer::prepareToRestart()
 
 void CVCMIServer::nameComputerSeats()
 {
-	// S323 (K, November 17th: "computers should get their ai-type for their name in game (color will infer the rest), but their ai type would at
+	// S323 (November 17th: "computers should get their ai-type for their name in game (color will infer the rest), but their ai type would at
 	// least be better than generic "Computer""): each computer seat is named after its adventure AI, the seat's own choice or the launcher's
 	// default for an ally or an enemy of the humans, as the host's client picks it (CClient::aiNameForPlayer). Stock names them all
 	// "Computer" (allTexts[468], setPlayerConnectedId); every place that draws a player's name reads this one
@@ -1491,7 +1491,7 @@ bool CVCMIServer::prepareToStartGame()
 		}
 	}
 
-	// DMB (K, October 24th: a random map made with two human allies and no other player announced the victory on day 1): a new game whose players are all
+	// DMB (October 24th: a random map made with two human allies and no other player announced the victory on day 1): a new game whose players are all
 	// in one team has nothing to win, so it does not start; every player in the lobby is told, and the lobby stays as it was. A loaded game starts as stock.
 	if(si->mode == EStartMode::NEW_GAME)
 	{
@@ -1715,7 +1715,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 {
 	assert(vstd::contains(activeConnections, connection));
 	logGlobal->trace("Received disconnection request");
-	// DMB (K, October 31st): the seats this connection plays, taken before its players are erased below: an AI takes them over from the host's client
+	// DMB (October 31st): the seats this connection plays, taken before its players are erased below: an AI takes them over from the host's client
 	const auto seatsOfLeaver = getAllClientPlayers(connection->connectionID);
 	seatOffers.erase(connection->connectionID); // S009
 	// DMB: the seats this connection had are kept for its client session to come back to (setting server.allowRejoin); the host never comes back (the server ends with it)
@@ -1794,7 +1794,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 			const auto * state = gh->gameInfo().tryGetPlayerState(seat);
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
-			// S611 (K, November 28th: "BUT THE AI PLAYED A TURN FOR EACH OF US AND NOW WE HAVE TO RESTART ANYWAY", then "The host needs to be prompted"):
+			// S611 (November 28th: "BUT THE AI PLAYED A TURN FOR EACH OF US AND NOW WE HAVE TO RESTART ANYWAY", then "The host needs to be prompted"):
 			// the computer no longer takes the seat at once. The seat waits with no player, as in stock 1.7.5, and the host is asked: wait for the
 			// player, or let the computer play it (S013's takeover). Nothing decides for the host; the question comes again with !waiting
 			droppedSeats[seat] = leaverName;
@@ -1856,7 +1856,7 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 
 void CVCMIServer::makeSeatInactive(const std::shared_ptr<GameConnection> & host, const PlayerColor & seat)
 {
-	// S751 (K, December 24th: "oh! and there should also be an option to let the seat go cold/inactive (no ai or player)")
+	// S751 (December 24th: "oh! and there should also be an option to let the seat go cold/inactive (no ai or player)")
 	const auto info = si->playerInfos.find(seat);
 	const auto plays = [this](const PlayerColor & which)
 	{
@@ -2035,7 +2035,7 @@ void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host
 
 void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & from, const ObserverControl & control)
 {
-	// S704 (K, December 10th: "games are getting desynced with two players in spectator mode, the host can change the speed, but the other can't. theres no
+	// S704 (December 10th: "games are getting desynced with two players in spectator mode, the host can change the speed, but the other can't. theres no
 	// sync of speed or pause state for observers, so that needs fixed"): an observer sets the pause, the steps and the speed, here, where the game holds its
 	// requests (DmbObserverPause), and every connection is told what they are now, so every bar shows the same. A request that changes nothing is a bar
 	// asking for the state as it is made (the start of the game, a player who joins later); anyone gets that answer
@@ -2044,7 +2044,7 @@ void CVCMIServer::applyObserverControl(const std::shared_ptr<GameConnection> & f
 	observerHumanSeated = anyHumanSeated();
 	const bool fromHost = isClientHost(from->connectionID);
 	const bool mayPause = DmbObserverPause::mayPause(fromHost, observerHumanSeated);
-	// S720 (K, December 22nd: "anyone can pause, but only the host can change the speed"): the two are decided apart, so a request that has both keeps the part it may
+	// S720 (December 22nd: "anyone can pause, but only the host can change the speed"): the two are decided apart, so a request that has both keeps the part it may
 	const bool maySetSpeed = DmbObserverPause::maySetSpeed(fromHost);
 	if(!mayPause && (control.pause >= 0 || control.steps > 0))
 		logNetwork->info("S704: a pause or a step is refused: a person has a seat and the asker is not the host");
@@ -2181,11 +2181,11 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 		return;
 
 	auto namesIt = playerNames.cbegin();
-	// DMB (K, October 8th): a random map whose settings change keeps the players' own choices (town, hero, bonus, handicap,
+	// DMB (October 8th): a random map whose settings change keeps the players' own choices (town, hero, bonus, handicap,
 	// who sits where); only a choice the new map cannot hold is reset, with a message saying which
 	const auto previousInfos = si->playerInfos;
 	const bool keepChoices = si->mode == EStartMode::NEW_GAME && si->mapGenOptions && mi->isRandomMap && mapGenOpts && !previousInfos.empty();
-	// DMB (S627, K, November 29th: "Also, the advanced settings (seat settings) need to persist until the map generation settings are significantly
+	// DMB (S627, November 29th: "Also, the advanced settings (seat settings) need to persist until the map generation settings are significantly
 	// changed"): a seat keeps its Seat Settings (the handicap with its team, the colour it is drawn in, its own AI, tier and thoughts) through a
 	// change of the generator's settings; a change of the player count, the template or the map size resets them, and the chat says so
 	const bool seatSettingsReset = keepChoices
@@ -2199,7 +2199,7 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 	std::vector<PlayerColor> resetTown;
 	std::vector<PlayerColor> resetHero;
 	std::vector<PlayerColor> removedSeats;
-	// S322 (K, November 17th: "moving to some of the mapgen menus puts me back in the redslot after removing myself"): a player who left the seat to
+	// S322 (November 17th: "moving to some of the mapgen menus puts me back in the redslot after removing myself"): a player who left the seat to
 	// watch gets none from another map or save; every change of the generator's settings sends the map again, and this seated every connected player in the
 	// first free human seat. Q1225A: with a scenario too, so that two players and a watcher can go to a map for two and the two have the seats
 	const auto nextSeatable = [&]()
@@ -2512,7 +2512,7 @@ void CVCMIServer::setPlayer(PlayerColor clickedColor)
 
 	PlayerConnectionID newPlayer; //which player will take clicked position
 
-	// DMB (K, November 7th: "click my (the host's) slot color to remove myself (and then be unslotted)"): the seat of the host's own client, when that client plays one seat
+	// DMB (November 7th: "click my (the host's) slot color to remove myself (and then be unslotted)"): the seat of the host's own client, when that client plays one seat
 	// only (a hotseat client keeps stock's cycle between its own players), is given up to the AI, not passed on to the next connected player
 	bool hostLeavesSeat = false;
 	if(clickedNameID > PlayerConnectionID::PLAYER_AI)
@@ -2546,7 +2546,7 @@ void CVCMIServer::setPlayer(PlayerColor clickedColor)
 		// a person alone in the lobby moves to the clicked seat with one click, as in stock: nobody else is seated who could be moved by it
 		if(newPlayer == PlayerConnectionID::PLAYER_AI && playerNames.size() == 1)
 			newPlayer = playerNames.begin()->first;
-		// DMB (S606, K, November 28th: "when a host is moving players, players that are already seated should not be moved. right now it is almost
+		// DMB (S606, November 28th: "when a host is moving players, players that are already seated should not be moved. right now it is almost
 		// impossible to move players to the right size"): stock takes the first player here when nobody is free, pulling that player out of a seat;
 		// with nobody free the seat stays the computer's
 	}
@@ -2808,7 +2808,7 @@ void CVCMIServer::optionNextCastle(PlayerColor player, int dir)
 	{
 		s.hero = HeroTypeID::RANDOM;
 	}
-	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock resets Resource on a Random town
+	// DMB (S017, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock resets Resource on a Random town
 	if(!cur.isValid() && cur != FactionID::RANDOM && s.bonus == PlayerStartingBonus::RESOURCE)
 		s.bonus = PlayerStartingBonus::RANDOM;
 }
@@ -2968,7 +2968,7 @@ void CVCMIServer::optionNextBonus(PlayerColor player, int dir)
 	if(s.bonus < PlayerStartingBonus::RANDOM)
 		s.bonus = PlayerStartingBonus::NONE;
 
-	// DMB (S017, K, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock skips Resource on a Random town here;
+	// DMB (S017, November 4th: "Yes, offer Resource on a Random town and roll it with the town"): stock skips Resource on a Random town here;
 	// the game rolls the town (initRandomFactionsForPlayers) before it gives the bonus (initStartingBonus), so the resource is the rolled town's
 }
 

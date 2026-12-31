@@ -63,7 +63,7 @@ public:
 	}
 };
 
-/// S377 (K, November 19th: "for these, the buttons backgrounds should match the main background"), S461 and S498 (K, November 24th, on the
+/// S377 (November 19th: "for these, the buttons backgrounds should match the main background"), S461 and S498 (November 24th, on the
 /// cut: "No, nothing is wrongly cut now"): the five difficulty chess pieces (GSPBUT3 to GSPBUT7, frame 0) cut from their blue tile, made here
 /// from the player's own art each time (Heroes III art is never shipped). The rule is the accepted one (skill heroes3-art-extraction, tool
 /// ! LLM Files\Tools\art_extract\s461_pieces.py): the tile is the palette indices read where only the tile is (inside the 2-pixel frame
@@ -182,7 +182,7 @@ std::array<std::shared_ptr<ISharedImage>, 5> cutChessPieces(const DmbMenuArt::De
 	return pieces;
 }
 
-/// S505 (K, November 24th: "where's the button part? the edged outline is missing from the chest pieces, keep in mind, these need to look
+/// S505 (November 24th: "where's the button part? the edged outline is missing from the chest pieces, keep in mind, these need to look
 /// identical to the blue versions (original) and seamlessly adapt to whatever seat color is being displayed"): the whole button (tile, bevelled
 /// frame and piece, every original pixel) in a window colour. Blue is the original frame, unchanged. For another colour only the button's own
 /// pixels change, the tile and the frame: the pixels cutChessPieces' rule finds as the tile (the 2-pixel bevelled band and the flood from it).

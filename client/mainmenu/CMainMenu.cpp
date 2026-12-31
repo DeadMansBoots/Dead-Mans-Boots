@@ -368,8 +368,8 @@ const JsonNode & CMainMenuConfig::getCampaigns() const
 /// DMB: the leather round the main menu window and the loading screen is the base game's own, "backgroundAround" of the game's own
 /// mainmenu.json (the brown DiBoxBck), whichever picture or menu mod is on screen. The merged config handed it to the last mod that
 /// sets one: the Horn of the Abyss main menu mod sets "around.png", a dark grey leather, so every picture of the pool (the releases'
-/// own, the dropped-in files, the Tides of War menu) stood on grey leather while that mod was on (K, November 7th: "WHY IS THE LEATHER
-/// IN THE MAIN MENU BACKGROUND AREA BLACK AND WHITE NOW?"; the same pictures with that mod off have the brown leather). K, November 10th: "hota doesn't
+/// own, the dropped-in files, the Tides of War menu) stood on grey leather while that mod was on (November 7th: "WHY IS THE LEATHER
+/// IN THE MAIN MENU BACKGROUND AREA BLACK AND WHITE NOW?"; the same pictures with that mod off have the brown leather). November 10th: "hota doesn't
 /// have a grey leather background that i am aware of....it should remain brown, and in version 20, the user will be able to specify their own colors".
 /// Stock VCMI honours a mod's backgroundAround; DMB does not (roster\PARITY-DMB-1028.md, row S090). Version 20's own colour choice (S101) is set here.
 ImagePath CMainMenuConfig::surroundPicture() const
@@ -382,7 +382,7 @@ ImagePath CMainMenuConfig::surroundPicture() const
 	return picture;
 }
 
-/// DMB: the main menu window, with the picture behind it chosen from a pool (K, September 26th and October 1st: the real
+/// DMB: the main menu window, with the picture behind it chosen from a pool (September 26th and October 1st: the real
 /// splash screens of the game's release eras, a mod's own menu art included, "cycling randomly on each startup by default
 /// or set manually"). The pool is
 ///  - "default": the window as the active mods configure it (the base game's, or a mod's own main menu, buttons and all);
@@ -518,7 +518,7 @@ static JsonNode mainMenuWindow()
 		window["background"] = std::move(picture);
 	}
 	// the release's own buttons, from its own sprite archive, where it has them (the buttons of the one set the game resolves carry a
-	// pink glow made for the Shadow of Death picture, which shows as a halo on any other picture: K, October 3rd)
+	// pink glow made for the Shadow of Death picture, which shows as a halo on any other picture: October 3rd)
 	// (a dropped or mod-listed picture has no release of its own: it takes the first release's buttons)
 	// every picture, a release's own main picture included, has the buttons with their glow, which was made to match one picture only,
 	// turned into a soft shadow (and the sharpened, HotA-sized set the launcher makes where it has run): the release's own sprites were
@@ -545,7 +545,7 @@ static JsonNode mainMenuWindow()
 				return;
 			// a release's own button is used on its own picture only where it is a cut-out: Armageddon's Blade's buttons (main and sub
 			// menu) have a piece of its 800x600 picture drawn round them, which shows as a box on any other size or sharpening of that
-			// picture (K, October 4th: "hella fucked up"). The Complete release's buttons, cut out and made neutral, are drawn instead;
+			// picture (October 4th: "hella fucked up"). The Complete release's buttons, cut out and made neutral, are drawn instead;
 			// that release's glow is dark on dark pictures and made neutral on every other
 			std::string prefix = buttonsPrefix;
 			std::string source = era.id;
@@ -1057,9 +1057,9 @@ static std::string customLoadingPicture;
 /// DMB: the loading pictures of the game's releases carry their own bar, a dark or gold frame painted into the picture, and the game's
 /// progress blocks (config "loadbar", x 395 y 548 in the 800x600 layout) are meant to fill it: that is where it stands in Armageddon's Blade,
 /// Shadow of Death, Heroes III Complete and Horn of the Abyss (the frame at x 392 y 546). The Restoration of Erathia picture has its frame
-/// higher and further left (x 330 y 524), so the blocks and the stage text hung below it and the text stood on its edge (K, October 10th:
+/// higher and further left (x 330 y 524), so the blocks and the stage text hung below it and the text stood on its edge (October 10th:
 /// "this is still an issue"). By picture: how far the frame is from that usual place. Any other picture keeps the usual place.
-/// DMB (Meg's 2560x1440 picture, November 1st): the picture says where its bar is. The slot (a dark or teal bar about 365 pixels wide and 20 high in the 800x600
+/// DMB (a player's 2560x1440 picture, November 1st): the picture says where its bar is. The slot (a dark or teal bar about 365 pixels wide and 20 high in the 800x600
 /// layout) is looked for in the picture's own file, whichever picture it is: two different images have carried the name of the Restoration of Erathia one, one
 /// with its slot at x 330 y 524 and a remastered one with a gold frame at x 392 y 545, and a table by name was right for only one of them. Returns where the
 /// progress blocks' first block goes (in 800x600 units), or nothing when no slot is found (the usual place then).
@@ -1143,7 +1143,7 @@ static Point loadBarShift(const std::string & pictureName)
 }
 
 /// DMB: a loading picture with a gold frame round its bar (the Horn of the Abyss one, and the pictures made like it) has an ornament standing above the
-/// middle of the frame, and the stage text sat on it (K, October 6th, and again November 7th: "regression: text is back over the load bar for certain
+/// middle of the frame, and the stage text sat on it (October 6th, and again November 7th: "regression: text is back over the load bar for certain
 /// mods": the Horn of the Abyss main menu mod's own loading picture, which the pool draws as the game's own loading screen). The first answer lifted the
 /// text for the player's own pictures only. This looks for the frame in the picture as the game draws it (800x600 layout units), whichever picture it is
 /// (a mod's, the game's, a dropped-in file): a thin line of gold (a yellow-gold hue, not the orange or brown of a picture's own colours) across the bar's width
@@ -1265,7 +1265,7 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 	// DMB: the bar's settings sit under "loadbar" in the game's mainmenu.json, and straight under "loading" in
 	// the older form, with "name" one word. Tides of War's main menu mod has only that, and its file stands in
 	// for the game's whole (the file system gives the last mod's copy, no merge): the bar drew no block and
-	// the phase text sat at the window's centre (K, September 29th: "load screen text font is still not
+	// the phase text sat at the window's centre (September 29th: "load screen text font is still not
 	// centered, and there was no load bar action")
 	const JsonNode & loadbarConfig = (!conf["loadbar"].isStruct() && conf["amount"].isNumber()) ? conf : conf["loadbar"];
 	Point barShift = customPicture ? loadBarShift(customLoadingPicture) : Point(0, 0);
@@ -1306,7 +1306,7 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 		phasePos = Point(conf["phase"]["x"].Integer(), conf["phase"]["y"].Integer());
 	else if(loadbarConfig.isStruct())
 		phasePos = Point(loadbarConfig["x"].Integer() + loadbarConfig["size"].Integer() * loadbarConfig["amount"].Integer() / 2, loadbarConfig["y"].Integer() - 12) + barShift;
-	// a picture with a gold frame round its bar has an ornament standing above its middle, and the stage text sat on that ornament (K, October
+	// a picture with a gold frame round its bar has an ornament standing above its middle, and the stage text sat on that ornament (October
 	// 6th: "our map generation/loading screen text overlaps with their cool bar"; November 7th: "regression: text is back over the load bar for
 	// certain mods"): the text goes above the ornament wherever the picture is found, a mod's own, the game's or the player's
 	if(loadbarConfig.isStruct() && !conf["phase"].isStruct())
@@ -1314,10 +1314,10 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 			phasePos.y = std::min(phasePos.y, *ornament - 11);
 	phaseLabel = std::make_shared<CLabel>(phasePos.x, phasePos.y, FONT_MEDIUM, ETextAlignment::CENTER, Colors::YELLOW, "");
 
-	// S699, S701, S702 (K: the 10 minute limit on map generation is gone): a "Cancel" button under the load bar while a generator is making
-	// the map in this game (MapGenerators::isRunning, so the host's screen only); it ends the generator and its whole tree, the server tells
-	// every player the map was not made, and the lobby stays as it was. Shown by tick, hidden otherwise.
-	cancelButton = std::make_shared<CButton>(Point(0, 0), AnimationPath::builtin("GSPBUT2.DEF"),
+	// S699, S701, S702 (the 10 minute limit on map generation is gone): a "Cancel" button at the lower left, level with the load bar, while a
+	// generator is making the map in this game (MapGenerators::isRunning, so the host's screen only); it ends the generator and its whole tree,
+	// the server tells every player the map was not made, and the lobby stays as it was. Shown by tick, hidden otherwise.
+	cancelButton = std::make_shared<CButton>(Point(0, 0), AnimationPath::builtin("MapGenCancelButton"),
 		CButton::tooltip(LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancel"), LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancelHelp")),
 		[this]()
 		{
@@ -1325,13 +1325,21 @@ CLoadingScreen::CLoadingScreen(ImagePath background)
 			cancelPressed = true; // tick hides the button
 			MapGenerators::cancel();
 		});
-	cancelButton->setTextOverlay(LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancel"), FONT_SMALL, Colors::WHITE);
+	cancelButton->setTextOverlay(LIBRARY->generaltexth->translate("vcmi.dmb.mapGenerator.loading.cancel"), FONT_MEDIUM, Colors::YELLOW);
 	{
-		int barBottom = static_cast<int>(phasePos.y) + 36;
-		if(!progressBlocks.empty())
-			barBottom = progressBlocks.front()->pos.y - pos.y + progressBlocks.front()->pos.h;
-		const int y = std::min(barBottom + 8, std::max(pos.h - cancelButton->pos.h - 6, 0));
-		cancelButton->moveBy(Point((pos.w - cancelButton->pos.w) / 2, y));
+		// DMB (S943/S969, on the picture of it, December 31st: "MUCH BETTER"): as far from the left edge as the bar's frame ends from the right
+		// one, and as high as the bar. The frame is 5 pixels round the blocks and its end pieces stand 25 past the last one (the loading pictures'
+		// common bar). A picture whose bar leaves no room there gets the button in the lower left corner.
+		Point at(20, pos.h - cancelButton->pos.h - 20);
+		if(loadbarConfig.isStruct() && !progressBlocks.empty())
+		{
+			const int barLeft = static_cast<int>(loadbarConfig["x"].Integer()) + barShift.x;
+			const int barRight = barLeft + static_cast<int>(loadbarConfig["size"].Integer() * loadbarConfig["amount"].Integer());
+			const int gap = std::max(pos.w - barRight - 25, 14);
+			if(gap + cancelButton->pos.w + 14 <= barLeft - 27)
+				at = Point(gap, static_cast<int>(loadbarConfig["y"].Integer()) + barShift.y - 5);
+		}
+		cancelButton->moveBy(at);
 	}
 	cancelButton->setEnabled(false);
 }

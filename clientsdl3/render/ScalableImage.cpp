@@ -246,7 +246,7 @@ void ScalableImageParameters::adjustPalette(const SDL_Palette * originalPalette,
 
 	// Note: here we skip first colors in the palette that are predefined in H3 images
 	// DMB (S117): stop at the last colour the original picture has. Our copy always has 256 colours, and a mod's
-	// paletted picture can have fewer (6 in K's crash of November 10th): reading past its end crashed the castle
+	// paletted picture can have fewer (6 in the player's crash of November 10th): reading past its end crashed the castle
 	// screen while a new building's outline faded in. Colours past that end are never used by the picture's pixels.
 	const int colorsToAdjust = std::min(palette->ncolors, originalPalette->ncolors);
 	for(int i = 0; i < colorsToAdjust; i++)

@@ -92,7 +92,7 @@ public:
 	/// Amount modifier
 	void setAmount(int to);
 	void setTrackColor(const ColorRGBA & color) { trackColor = color; }
-	/// DMB (S501, K November 24th: "scrollbar and the arrow colors should match the colors of the background, make sure they are dynamically
+	/// DMB (S501, November 24th: "scrollbar and the arrow colors should match the colors of the background, make sure they are dynamically
 	/// linked"): a BROWN slider whose arrows, thumb and track take this window colour, by the same filter the window's player-coloured
 	/// background is drawn with
 	void setColour(PlayerColor windowColour);

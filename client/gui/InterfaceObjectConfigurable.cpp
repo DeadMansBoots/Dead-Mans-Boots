@@ -82,9 +82,14 @@ namespace
 		return !path.empty() && path.front() == PERSISTENT_MARK;
 	}
 
+	/// DMB (S931): settings whose widgets show another value than the stored one, and write nothing (showInstead)
+	std::map<std::vector<std::string>, JsonNode> shownInsteadOf;
+
 	const JsonNode & settingValue(const std::vector<std::string> & path)
 	{
 		static const JsonNode nullNode;
+		if(const auto found = shownInsteadOf.find(path); found != shownInsteadOf.end())
+			return found->second;
 		const size_t first = isPersistent(path) ? 1 : 0;
 		if(path.size() <= first)
 			return nullNode;
@@ -109,8 +114,8 @@ namespace
 	{
 		const bool persistent = isPersistent(path);
 		const std::vector<std::string> rest(path.begin() + (persistent ? 1 : 0), path.end());
-		if(rest.empty())
-			return;
+		if(rest.empty() || shownInsteadOf.count(path))
+			return; // S931: a locked setting keeps the player's own value
 		Settings entry = (persistent ? persistentStorage : settings).write(rest);
 		*entry.operator->() = value;
 	}
@@ -121,6 +126,13 @@ namespace
 			return std::abs(a.Float() - b.Float()) < 1e-6;
 		return a == b;
 	}
+}
+
+void InterfaceObjectConfigurable::showInstead(const std::map<std::string, JsonNode> & values)
+{
+	shownInsteadOf.clear();
+	for(const auto & [spec, value] : values)
+		shownInsteadOf.emplace(settingPath(JsonNode(spec)), value);
 }
 
 InterfaceObjectConfigurable::InterfaceObjectConfigurable(const JsonNode & config, int used, Point offset):
@@ -894,7 +906,7 @@ std::shared_ptr<CSlider> InterfaceObjectConfigurable::buildSlider(const JsonNode
 		};
 		result = std::make_shared<CSlider>(position, length, moved, 0, total, start, orientation, style);
 		if(!labelName.empty())
-			boundLabels.push_back({labelName, path, format});
+			boundLabels.push_back({labelName, path, format, {}});
 		}
 	}
 	else if (config["items"].isNull())
@@ -1026,7 +1038,7 @@ std::shared_ptr<CTextInput> InterfaceObjectConfigurable::buildTextInput(const Js
 	// DMB: this constructor always grabs keyboard focus on creation (CTextInput::createLabel); a page
 	// with more than one, or any single-key lobby shortcut (Begin, Advanced Options), stops working the
 	// moment the page opens, silently, since a digit-only field just swallows a non-digit key and does
-	// nothing visible. Found building the custom-size fields (K, September 27th/28th): the width field's
+	// nothing visible. Found building the custom-size fields (September 27th/28th): the width field's
 	// own focus alone stopped "B" for Begin. A player still gets it by clicking into the field, same as
 	// any other text box.
 	result->removeFocus();
@@ -1039,7 +1051,7 @@ std::shared_ptr<CTextInput> InterfaceObjectConfigurable::buildTextInput(const Js
 	if(!config["setting"].isNull())
 	{
 		// DMB: a whole number, written to the setting as it's typed, kept within valueMin..valueMax on
-		// the way in (K, September 27th/28th: "custom size should just be a type entry box", no popup).
+		// the way in (September 27th/28th: "custom size should just be a type entry box", no popup).
 		// The box's own live filter (CTextInput::numberFilter) is given 0 as its floor regardless of
 		// valueMin: it snaps an out-of-range value to the floor on every keystroke, so a real floor
 		// above 0 (a map's real minimum width) turns typing a multi-digit number from empty into a

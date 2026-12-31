@@ -489,7 +489,7 @@ void ApplyClientNetPackVisitor::visitPlayerEndsGame(PlayerEndsGame & pack)
 	bool localHumanWinsGame = localHuman && pack.victoryLossCheckResult.victory();
 	bool lastHumanEndsGame = GAME->server().howManyPlayerInterfaces() == 1 && localHuman && !settings["session"]["spectate"].Bool();
 
-	// DMB (S170, K November 12th: "I was defeated and so it just ripped Meg out of the game (she wasn't defeated yet)"): stock ends this client's game when its only
+	// DMB (S170, November 12th: "I was defeated and so it just ripped a player out of the game (she wasn't defeated yet)"): stock ends this client's game when its only
 	// human is defeated, and when this client is the host, its leaving ends the game for everyone (CVCMIServer::clientDisconnected). The host stays and watches
 	// while a human on another PC still plays
 	if(lastHumanEndsGame && pack.victoryLossCheckResult.loss() && !pack.silentEnd && cl.hostStaysToWatch(pack.player))
@@ -879,7 +879,7 @@ void ApplyClientNetPackVisitor::visitAiTakeOver(AiTakeOver & pack)
 
 namespace
 {
-/// DMB (S611, K, November 28th: "The host needs to be prompted"): a human's connection dropped; the host chooses whether the seat waits for them or the computer
+/// DMB (S611, November 28th: "The host needs to be prompted"): a human's connection dropped; the host chooses whether the seat waits for them or the computer
 /// plays it. Either button closes the window (the host is never held in it); "!waiting" in the chat brings the question back while the seat still waits
 class SeatDroppedWindow : public CWindowObject
 {
@@ -921,7 +921,7 @@ public:
 			"They can come back by themselves, even after their program ended or their PC was off:\nthey are asked when they start it again.\n"
 			"To choose again later, type !waiting in the chat or press F7.";
 		text = std::make_shared<CTextBox>(message, Rect(20, 20, pos.w - 40, 126), 0, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE);
-		// DMB's own buttons, as AI Settings' and Seat Settings' are (K, S381, S382, S445: the grain on every DMB metal button): the generated plate
+		// DMB's own buttons, as AI Settings' and Seat Settings' are (S381, S382, S445: the grain on every DMB metal button): the generated plate
 		// (AssetGenerator's RanShowButtonSmall, 32 pixels tall) with its words engraved at 14-pixel capitals
 		const auto plateButton = [](const Point & at, const std::string & words, const std::function<void()> & onClick)
 		{

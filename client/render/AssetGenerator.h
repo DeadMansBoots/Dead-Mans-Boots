@@ -96,6 +96,8 @@ private:
 	AnimationLayoutMap createGSPButtonClear();
 	AnimationLayoutMap createGSPButton2Arrow();
 	AnimationLayoutMap createMapGenButton(int width);
+	AnimationLayoutMap createMapGenTemplateRow();
+	AnimationLayoutMap createMapGenCancelButton();
 	/// DMB: a stock button without its baked-in word, at any width: `source`'s end caps as they are, and
 	/// between them two word-free column ranges of its middle, repeated in turn. A layout draws its own
 	/// text over it. `name` is the generated animation's name.

@@ -331,7 +331,7 @@ void InputHandler::preprocessEvent(const SDL_Event & ev)
 	{
 		std::scoped_lock interfaceLock(ENGINE->interfaceMutex);
 		// DMB: closing the window (Alt+F4, the close button) ends the game at once, with no "Are you sure you want to exit" question
-		// (Nate, October 10th playtest); the Quit buttons of the menus keep theirs
+		// (a player, October 10th playtest); the Quit buttons of the menus keep theirs
 		ENGINE->user().onShutdownRequested(false);
 		return;
 	}

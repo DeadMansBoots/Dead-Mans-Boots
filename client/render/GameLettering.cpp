@@ -231,7 +231,7 @@ std::shared_ptr<IImage> GameLettering::carved(EFonts font, const std::string & t
 namespace
 {
 /// DMB's own button face (Data/DMBButtonFace.ttf in the vcmi mod: an open-licence heavy serif cut and renamed by DMB/release/make_button_face.py, licence
-/// text beside it), the same face the launcher draws its buttons' words in (launcher/theme.cpp). K, October 12th 2026, on the game's letters taken
+/// text beside it), the same face the launcher draws its buttons' words in (launcher/theme.cpp). October 12th 2026, on the game's letters taken
 /// from the player's files and patched: "WHAT PART OF BUILD OUR OWN FONT SET DID YOU NOT UNDERSTAND". Loaded once for the screen's scale; its
 /// capitals are as tall as the game's own on a 40 pixel bar.
 struct ButtonFace
@@ -399,7 +399,7 @@ GameLettering::ButtonWords GameLettering::buttonWords(const std::string & text, 
 		for(int col = 0; col < imageW; ++col)
 		{
 			const double letter = at(left + col, top + row);
-			// S329 (K, November 19th: "our buttons ... have text that is too sharp compared to the original"): the light falls to the lower right
+			// S329 (November 19th: "our buttons ... have text that is too sharp compared to the original"): the light falls to the lower right
 			// of each stroke, as on the lobby's BEGIN (sampled across its letters on an 800x600 game picture: plate, black, 8c8c8c grey, d6c6a5
 			// light, plate; ours read plate, 747474, black, plate, with the light on the left)
 			const double light = at(left + col - f, top + row - f);

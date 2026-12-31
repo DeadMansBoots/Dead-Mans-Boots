@@ -16,11 +16,11 @@
 #include "../gui/MouseButton.h"
 #include "../gui/Shortcut.h"
 #include "../GameEngine.h"
-#include "../render/AssetGenerator.h"
-#include "../render/ColorFilter.h"
-#include "../render/Canvas.h"
-#include "../render/Colors.h"
-#include "../render/IRenderHandler.h"
+#include "render/AssetGenerator.h"
+#include "render/Canvas.h"
+#include "render/ColorFilter.h"
+#include "render/Colors.h"
+#include "render/IRenderHandler.h"
 
 #include "../../lib/CConfigHandler.h"
 
@@ -71,10 +71,42 @@ void CSlider::mouseDragged(const Point & cursorPosition, const Point & lastUpdat
 
 void CSlider::gesturePanning(const Point & initialPosition, const Point & currentPosition, const Point & lastUpdateDistance)
 {
-	if (getOrientation() == Orientation::VERTICAL)
+	if (touchDragging)
+	{
+		mouseDragged(currentPosition, lastUpdateDistance);
+	}
+	else if (getOrientation() == Orientation::VERTICAL)
 		Scrollable::gesturePanning(initialPosition, currentPosition, lastUpdateDistance);
 	else
 		mouseDragged(currentPosition, lastUpdateDistance);
+}
+
+void CSlider::gestureCanceled()
+{
+	touchDragging = false;
+	dragOffset = 0;
+	slider->clickCancel(ENGINE->getCursorPosition());
+	Scrollable::gestureCanceled();
+}
+
+void CSlider::gesture(bool on, const Point & initialPosition, const Point & finalPosition)
+{
+	if (on && slider->pos.isInside(initialPosition))
+	{
+		touchDragging = true;
+		if (getOrientation() == Orientation::HORIZONTAL)
+			dragOffset = initialPosition.x - (slider->pos.x + barLength / 2);
+		else
+			dragOffset = initialPosition.y - (slider->pos.y + barLength / 2);
+		slider->clickPressed(initialPosition);
+	}
+	if (!on && touchDragging)
+	{
+		touchDragging = false;
+		dragOffset = 0;
+		slider->clickReleased(finalPosition);
+	}
+	Scrollable::gesture(on, initialPosition, finalPosition);
 }
 
 void CSlider::setScrollBounds(const Rect & bounds )
@@ -85,6 +117,11 @@ void CSlider::setScrollBounds(const Rect & bounds )
 void CSlider::clearScrollBounds()
 {
 	scrollBounds = std::nullopt;
+}
+
+void CSlider::setRestrictGestureToOwnBounds(bool on)
+{
+	restrictGestureToOwnBounds = on;
 }
 
 int CSlider::getAmount() const
@@ -218,6 +255,7 @@ void CSlider::clickReleased(const Point & cursorPosition)
 	if(slider->isBlocked())
 		return;
 
+	touchDragging = false;
 	dragOffset = 0;
 	slider->clickReleased(cursorPosition);
 }
@@ -228,6 +266,9 @@ bool CSlider::receiveEvent(const Point &position, int eventType) const
 		return true; //capture "clickReleased" also outside of control
 
 	if(eventType != WHEEL && eventType != GESTURE)
+		return CIntObject::receiveEvent(position, eventType);
+
+	if (eventType == GESTURE && restrictGestureToOwnBounds)
 		return CIntObject::receiveEvent(position, eventType);
 
 	if (!scrollBounds)
@@ -246,7 +287,8 @@ CSlider::CSlider(Point position, int totalw, const SliderMovingFunctor & Moved, 
 	moved(Moved),
 	length(totalw),
 	style(Style),
-	dragOffset(0)
+	dragOffset(0),
+	touchDragging(false)
 {
 	OBJECT_CONSTRUCTION;
 	setAmount(amount);
@@ -321,7 +363,6 @@ void CSlider::updateSlider()
 	ENGINE->renderHandler().updateGeneratedAssets();
 
 	slider = std::make_shared<CButton>(Point(), AnimationPath::builtin(sliderName), CButton::tooltip());
-	slider->setActOnDown(true);
 	slider->setSoundDisabled(true);
 }
 

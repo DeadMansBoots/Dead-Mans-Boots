@@ -19,7 +19,7 @@
 #include "../widgets/TextControls.h"
 #include "../windows/CWindowObject.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
-#include "../render/IScreenHandler.h"
+#include "render/IScreenHandler.h"
 
 #include "../../lib/GameLibrary.h"
 #include "../../lib/TerrainHandler.h"

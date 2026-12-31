@@ -18,13 +18,15 @@
 #include "menupreviews.h"
 
 #include "../modManager/cmodlistview_moc.h"
+#include "../updates/UpdateChecker.h"
 #include "../helper.h"
 #include "../theme.h"
-#include "../vcmiqt/jsonutils.h"
+#include "../../vcmiqt/jsonutils.h"
 #include "../languages.h"
 
 #include <QCheckBox>
 #include <QFileDialog>
+#include <QDesktopServices>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QGuiApplication>
@@ -34,8 +36,12 @@
 #include "../../lib/DmbHarvest.h"
 #include "../../lib/filesystem/MenuBackgrounds.h"
 
-#ifndef VCMI_MOBILE
+#if !defined(VCMI_MOBILE) || defined(VCMI_SDL3)
+#ifdef VCMI_SDL3
+#include <SDL3/SDL.h>
+#else
 #include <SDL2/SDL.h>
+#endif
 #endif
 
 static QString resolutionToString(const QSize & resolution)
@@ -112,8 +118,11 @@ static constexpr std::array upscalingFilterTypes =
 	"auto",
 	"none",
 	"xbrz2",
+	"xbrz2rcas",
 	"xbrz3",
-	"xbrz4"
+	"xbrz3rcas",
+	"xbrz4",
+	"xbrz4rcas"
 };
 
 static constexpr std::array downscalingFilterTypes =
@@ -125,38 +134,30 @@ static constexpr std::array downscalingFilterTypes =
 
 void CSettingsView::setDisplayList()
 {
+	// Rebuilding the list must not be interpreted as a user-selected display change.
+	QSignalBlocker guard(ui->comboBoxDisplayIndex);
 	QStringList list;
 
-	for (const auto screen : QGuiApplication::screens())
+	for(const auto screen : QGuiApplication::screens())
 		list << QString{"%1 - %2"}.arg(screen->name(), resolutionToString(screen->size()));
 
-	// DMB: each entry carries its display's index; a stored display that is not connected now is shown as such and kept,
-	// where it used to select no entry and store -1
+	ui->comboBoxDisplayIndex->clear();
+	ui->comboBoxDisplayIndex->addItems(list);
+
+	if(list.isEmpty())
+		return;
+
 	int displayIndex = settings["video"]["displayIndex"].Integer();
-	if(displayIndex < 0)
+	if(displayIndex < 0 || displayIndex >= list.count())
 	{
-		// a negative index names no display (the -1 the old code stored, say): the first display is chosen and stored
 		displayIndex = 0;
-		Settings node = settings.write["video"];
-		node["displayIndex"].Float() = 0;
+		Settings node = settings.write["video"]["displayIndex"];
+		node->Integer() = displayIndex;
 	}
-	const bool storedPresent = displayIndex < list.count();
-	if(list.count() < 2 && storedPresent)
-	{
-		ui->comboBoxDisplayIndex->hide();
-		ui->labelDisplayIndex->hide();
-		fillValidResolutionsForScreen(0);
-	}
-	else
-	{
-		QSignalBlocker guard(ui->comboBoxDisplayIndex);
-		for(int i = 0; i < list.count(); ++i)
-			ui->comboBoxDisplayIndex->addItem(list[i], i);
-		if(!storedPresent)
-			ui->comboBoxDisplayIndex->addItem(tr("Display %1 (not connected)").arg(displayIndex + 1), displayIndex);
-		ui->comboBoxDisplayIndex->setCurrentIndex(ui->comboBoxDisplayIndex->findData(displayIndex));
-		fillValidResolutionsForScreen(displayIndex);
-	}
+
+	ui->comboBoxDisplayIndex->setCurrentIndex(displayIndex);
+	fillValidResolutionsForScreen(displayIndex);
+	fillValidScalingRange();
 }
 
 void CSettingsView::setCheckbuttonState(QToolButton * button, bool checked)
@@ -187,7 +188,7 @@ void CSettingsView::fillValidCombatAILibraries(QComboBox * comboBox, QString act
 #endif
 
 #ifdef ENABLE_MMAI
-	comboBox->addItem(tr("MMAI (experimental)"), "MMAI");
+	comboBox->addItem(tr("MMAI"), "MMAI");
 #endif
 
 	addAIPlugins(comboBox, true);
@@ -199,10 +200,6 @@ void CSettingsView::fillValidAdventureAILibraries(QComboBox * comboBox, QString 
 {
 	comboBox->blockSignals(true);
 	comboBox->clear();
-
-#ifdef ENABLE_NULLKILLER_AI
-	comboBox->addItem(tr("Nullkiller (superseded by Nullkiller2)"), "Nullkiller");
-#endif
 
 #ifdef ENABLE_NULLKILLER2_AI
 	comboBox->addItem(tr("Nullkiller2 (default, recommended)"), "Nullkiller2");
@@ -244,9 +241,12 @@ void CSettingsView::fillValidAILibraries()
 
 void CSettingsView::loadSettings()
 {
+	ui->labelUpdateOnStartup->setVisible(UpdateChecker::isEnabled());
+	ui->buttonUpdateOnStartup->setVisible(UpdateChecker::isEnabled());
+
 #ifdef VCMI_MOBILE
-	ui->comboBoxFullScreen->hide();
-	ui->labelFullScreen->hide();
+	ui->comboBoxDisplayMode->hide();
+	ui->labelDisplayMode->hide();
 
 	if(!persistentStorage["gui"]["tutorialCompleted0"].Bool() && !persistentStorage["gui"]["tutorialCompleted1"].Bool())
 	{
@@ -264,15 +264,21 @@ void CSettingsView::loadSettings()
 	ui->labelHapticFeedback->hide();
 	ui->labelResetTutorialTouchscreen->hide();
 	ui->pushButtonResetTutorialTouchscreen->hide();
-	if (settings["video"]["realFullscreen"].Bool())
-		ui->comboBoxFullScreen->setCurrentIndex(2);
-	else
-		ui->comboBoxFullScreen->setCurrentIndex(settings["video"]["fullscreen"].Bool());
+	EDisplayMode displayMode = getDisplayMode();
+	int displayModeIndex = 0;
+	if(displayMode == EDisplayMode::FULLSCREEN)
+		displayModeIndex = 1;
+	else if(displayMode == EDisplayMode::FULLSCREEN_EXCLUSIVE)
+		displayModeIndex = 2;
+	ui->comboBoxDisplayMode->setCurrentIndex(displayModeIndex);
 #endif
 #ifndef VCMI_ANDROID
 	ui->buttonHandleBackRightMouseButton->hide();
 	ui->labelHandleBackRightMouseButton->hide();
 #endif
+	const bool hasPhysicalKeyboardSettings = Helper::hasPhysicalKeyboardSettings();
+	ui->buttonPhysicalKeyboardSettings->setVisible(hasPhysicalKeyboardSettings);
+	ui->labelPhysicalKeyboardSettings->setVisible(hasPhysicalKeyboardSettings);
 #ifndef VCMI_IOS
 	ui->labelIgnoreMuteSwitch->hide();
 	ui->buttonIgnoreMuteSwitch->hide();
@@ -300,14 +306,12 @@ void CSettingsView::loadSettings()
 
 	ui->lineEditRepositoryDefault->setText(QString::fromStdString(settings["launcher"]["defaultRepositoryURL"].String()));
 	ui->lineEditRepositoryExtra->setText(QString::fromStdString(settings["launcher"]["extraRepositoryURL"].String()));
+	ui->lineEditHttpProxy->setText(QString::fromStdString(settings["launcher"]["httpProxy"].String()));
 
 	ui->lineEditRepositoryDefault->setEnabled(settings["launcher"]["defaultRepositoryEnabled"].Bool());
 	ui->lineEditRepositoryExtra->setEnabled(settings["launcher"]["extraRepositoryEnabled"].Bool());
 
 	ui->spinBoxAutoSaveLimit->setValue(settings["general"]["autosaveCountLimit"].Integer());
-
-	ui->lineEditAutoSavePrefix->setText(QString::fromStdString(settings["general"]["savePrefix"].String()));
-	ui->lineEditAutoSavePrefix->setEnabled(settings["general"]["useSavePrefix"].Bool());
 
 	Languages::fillLanguages(ui->comboBoxLanguage, false);
 	fillValidRenderers();
@@ -343,6 +347,9 @@ void CSettingsView::loadSettings()
 	};
 	showFilter(ui->comboBoxUpscalingFilter, upscalingFilterTypes, settings["video"]["upscalingFilter"].String());
 	showFilter(ui->comboBoxDownscalingFilter, downscalingFilterTypes, settings["video"]["downscalingFilter"].String());
+
+	ui->spinBoxUpscalingFilterSharpness->setValue(settings["video"]["upscalingFilterSharpness"].Float());
+	ui->spinBoxUpscalingFilterSharpness->setEnabled(settings["video"]["upscalingFilter"].String().find("rcas") != std::string::npos);
 
 	ui->sliderMusicVolume->setValue(settings["general"]["music"].Integer());
 	ui->sliderSoundVolume->setValue(settings["general"]["sound"].Integer());
@@ -381,15 +388,16 @@ void CSettingsView::loadToggleButtonSettings()
 	setCheckbuttonState(ui->buttonShowIntro, settings["video"]["showIntro"].Bool());
 	setCheckbuttonState(ui->buttonAllowPortrait, settings["video"]["allowPortrait"].Bool());
 	setCheckbuttonState(ui->buttonAutoCheck, settings["launcher"]["autoCheckRepositories"].Bool());
+	setCheckbuttonState(ui->buttonUpdateOnStartup, settings["launcher"]["updateOnStartup"].Bool());
 	setCheckbuttonState(ui->buttonFullModExtraction, settings["launcher"]["fullModExtraction"].Bool());
 
 	setCheckbuttonState(ui->buttonRepositoryDefault, settings["launcher"]["defaultRepositoryEnabled"].Bool());
 	setCheckbuttonState(ui->buttonRepositoryExtra, settings["launcher"]["extraRepositoryEnabled"].Bool());
 
 	setCheckbuttonState(ui->buttonIgnoreSslErrors, settings["launcher"]["ignoreSslErrors"].Bool());
-	setCheckbuttonState(ui->buttonAutoSave, settings["general"]["saveFrequency"].Integer() > 0);
-
-	setCheckbuttonState(ui->buttonAutoSavePrefix, settings["general"]["useSavePrefix"].Bool());
+	const bool autosaveEnabled = settings["general"]["saveFrequency"].Integer() > 0;
+	setCheckbuttonState(ui->buttonAutoSave, autosaveEnabled);
+	ui->spinBoxAutoSaveLimit->setEnabled(autosaveEnabled);
 
 	setCheckbuttonState(ui->buttonRelativeCursorMode, settings["general"]["userRelativePointer"].Bool());
 	setCheckbuttonState(ui->buttonHapticFeedback, settings["general"]["hapticFeedback"].Bool());
@@ -426,10 +434,9 @@ void CSettingsView::fillValidResolutions()
 QSize CSettingsView::getPreferredRenderingResolution()
 {
 #ifndef VCMI_MOBILE
-	bool fullscreen = settings["video"]["fullscreen"].Bool();
-	bool realFullscreen = settings["video"]["realFullscreen"].Bool();
+	EDisplayMode displayMode = getDisplayMode();
 
-	if (!fullscreen || realFullscreen)
+	if (displayMode != EDisplayMode::FULLSCREEN)
 	{
 		int resX = settings["video"]["resolution"]["width"].Integer();
 		int resY = settings["video"]["resolution"]["height"].Integer();
@@ -440,17 +447,37 @@ QSize CSettingsView::getPreferredRenderingResolution()
 	// DMB: the desktop mode of the display the game opens on, in its own pixels; Qt's rounded logical geometry of the
 	// primary screen was off by a pixel at fractional scaling, and was the wrong display on a second monitor.
 	// Not on macOS, where SDL 2 gives the desktop mode in points (half the pixels of a Retina screen), so Qt's size times its pixel ratio stays
-	const int displayIndex = settings["video"]["displayIndex"].Integer();
+	const int gameDisplay = settings["video"]["displayIndex"].Integer();
 	SDL_Init(SDL_INIT_VIDEO);
+	QSize desktop;
+#ifdef VCMI_SDL3
+	int displayCount = 0;
+	SDL_DisplayID * displays = SDL_GetDisplays(&displayCount);
+	if(displays && gameDisplay >= 0 && gameDisplay < displayCount)
+	{
+		if(const SDL_DisplayMode * mode = SDL_GetDesktopDisplayMode(displays[gameDisplay]))
+			desktop = QSize(qRound(mode->w * mode->pixel_density), qRound(mode->h * mode->pixel_density));
+	}
+	SDL_free(displays);
+#else
 	SDL_DisplayMode mode;
-	const bool known = SDL_GetDesktopDisplayMode(displayIndex, &mode) == 0;
-	const QString error = known ? QString() : QString::fromUtf8(SDL_GetError());
+	if(SDL_GetDesktopDisplayMode(gameDisplay, &mode) == 0)
+		desktop = QSize(mode.w, mode.h);
+#endif
+	const QString error = desktop.isValid() ? QString() : QString::fromUtf8(SDL_GetError());
 	SDL_Quit();
-	if(known)
-		return QSize(mode.w, mode.h);
-	logGlobal->warn("Desktop mode of display %d is not known (%s); the primary screen's size is shown", displayIndex, error.toStdString());
+	if(desktop.isValid())
+		return desktop;
+	logGlobal->warn("Desktop mode of display %d is not known (%s); the screen's size as Qt sees it is shown", gameDisplay, error.toStdString());
 #endif
 #endif
+
+	const auto screens = QGuiApplication::screens();
+	int displayIndex = settings["video"]["displayIndex"].Integer();
+
+	if(displayIndex >= 0 && displayIndex < screens.size())
+		return screens[displayIndex]->geometry().size() * screens[displayIndex]->devicePixelRatio();
+
 	return QApplication::primaryScreen()->geometry().size() * QApplication::primaryScreen()->devicePixelRatio();
 }
 
@@ -471,11 +498,15 @@ void CSettingsView::fillValidScalingRange()
 	ui->spinBoxInterfaceScaling->setRange(minimalScaling, maximalScaling);
 }
 
-#ifndef VCMI_MOBILE
+#if !defined(VCMI_MOBILE) || defined(VCMI_SDL3)
 
 static QStringList getAvailableRenderingDrivers()
 {
-	SDL_Init(SDL_INIT_VIDEO);
+	// SDL3 lists the compiled-in render drivers without an initialized video subsystem,
+	// which matters on mobile where the launcher shares its process with the client
+#ifndef VCMI_SDL3
+	SDL_InitSubSystem(SDL_INIT_VIDEO);
+#endif
 	QStringList result;
 
 	result += QString(); // empty value for autoselection
@@ -484,82 +515,29 @@ static QStringList getAvailableRenderingDrivers()
 
 	for(int it = 0; it < driversCount; it++)
 	{
+#ifdef VCMI_SDL3
+		const char * driver = SDL_GetRenderDriver(it);
+
+		// "vulkan" is not stable enough to use, and "gpu" holds on to every rendering operation
+		// queued into a render target until a present, which the map cache fills thousands of
+		// at a time - https://github.com/libsdl-org/SDL/issues/15799
+		const bool usable = driver != nullptr
+			&& QLatin1String(driver) != QLatin1String("vulkan")
+			&& QLatin1String(driver) != QLatin1String("gpu");
+
+		if (usable)
+			result += QString::fromLatin1(driver);
+#else
 		SDL_RendererInfo info;
 		if (SDL_GetRenderDriverInfo(it, &info) == 0)
 			result += QString::fromLatin1(info.name);
+#endif
 	}
 
-	SDL_Quit();
+#ifndef VCMI_SDL3
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+#endif
 	return result;
-}
-
-static QVector<QSize> findAvailableResolutions(int displayIndex)
-{
-	// Ugly workaround since we don't actually need SDL in Launcher
-	// However Qt at the moment provides no way to query list of available resolutions
-	QVector<QSize> result;
-	SDL_Init(SDL_INIT_VIDEO);
-
-	int modesCount = SDL_GetNumDisplayModes(displayIndex);
-
-	for (int i =0; i < modesCount; ++i)
-	{
-		SDL_DisplayMode mode;
-		if (SDL_GetDisplayMode(displayIndex, i, &mode) != 0)
-			continue;
-
-		QSize resolution(mode.w, mode.h);
-
-		result.push_back(resolution);
-	}
-
-	boost::range::sort(result, [](const auto & left, const auto & right)
-	{
-		return left.height() * left.width() < right.height() * right.width();
-	});
-
-	result.erase(boost::unique(result).end(), result.end());
-
-	SDL_Quit();
-
-	return result;
-}
-
-void CSettingsView::fillValidResolutionsForScreen(int screenIndex)
-{
-	QSignalBlocker guard(ui->comboBoxResolution); // avoid saving wrong resolution after adding first item from the list
-
-	ui->comboBoxResolution->clear();
-
-	bool fullscreen = settings["video"]["fullscreen"].Bool();
-	bool realFullscreen = settings["video"]["realFullscreen"].Bool();
-
-	int resX = settings["video"]["resolution"]["width"].Integer();
-	int resY = settings["video"]["resolution"]["height"].Integer();
-	QSize currentRes(resX, resY);
-
-	if (!fullscreen || realFullscreen)
-	{
-		QVector<QSize> resolutions = findAvailableResolutions(screenIndex);
-
-		if(!resolutions.contains(currentRes))
-			resolutions.append(currentRes);
-
-		for(const auto & entry : resolutions)
-			ui->comboBoxResolution->addItem(resolutionToString(entry));
-	}
-	else
-	{
-		ui->comboBoxResolution->addItem(resolutionToString(getPreferredRenderingResolution()));
-	}
-	ui->comboBoxResolution->setEnabled(ui->comboBoxResolution->count() > 1);
-
-	int resIndex = ui->comboBoxResolution->findText(resolutionToString({resX, resY}));
-	ui->comboBoxResolution->setCurrentIndex(resIndex);
-
-	// if selected resolution no longer exists, force update value to the largest (last) resolution
-	if(resIndex == -1)
-		ui->comboBoxResolution->setCurrentIndex(ui->comboBoxResolution->count() - 1);
 }
 
 void CSettingsView::fillValidRenderers()
@@ -577,18 +555,128 @@ void CSettingsView::fillValidRenderers()
 	ui->comboBoxRendererType->setCurrentIndex(index);
 }
 #else
+void CSettingsView::fillValidRenderers()
+{
+	// SDL2 renderer selection is untested on mobile platforms
+	ui->comboBoxRendererType->hide();
+	ui->labelRendererType->hide();
+}
+#endif
+
+#ifndef VCMI_MOBILE
+
+static QVector<QSize> findAvailableResolutions(int displayIndex)
+{
+	// Ugly workaround since we don't actually need SDL in Launcher
+	// However Qt at the moment provides no way to query list of available resolutions
+	QVector<QSize> result;
+	SDL_InitSubSystem(SDL_INIT_VIDEO);
+
+#ifdef VCMI_SDL3
+	// SDL3 identifies displays by opaque ID's while our settings store a plain index
+	int displaysCount = 0;
+	SDL_DisplayID * displays = SDL_GetDisplays(&displaysCount);
+	SDL_DisplayID displayID = (displays && displayIndex >= 0 && displayIndex < displaysCount) ? displays[displayIndex] : SDL_GetPrimaryDisplay();
+	SDL_free(displays);
+
+	int modesCount = 0;
+	SDL_DisplayMode ** modes = SDL_GetFullscreenDisplayModes(displayID, &modesCount);
+
+	for (int i = 0; modes && i < modesCount; ++i)
+		result.push_back(QSize(modes[i]->w, modes[i]->h));
+
+	SDL_free(modes);
+#else
+	int modesCount = SDL_GetNumDisplayModes(displayIndex);
+
+	for (int i = 0; i < modesCount; ++i)
+	{
+		SDL_DisplayMode mode;
+		if (SDL_GetDisplayMode(displayIndex, i, &mode) != 0)
+			continue;
+
+		QSize resolution(mode.w, mode.h);
+
+		result.push_back(resolution);
+	}
+#endif
+
+	std::ranges::sort(result, [](const auto & left, const auto & right)
+	{
+		return left.height() * left.width() < right.height() * right.width();
+	});
+
+	result.erase(std::ranges::unique(result).end(), result.end());
+
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+
+	return result;
+}
+
+void CSettingsView::fillValidResolutionsForScreen(int screenIndex)
+{
+	QSignalBlocker guard(ui->comboBoxResolution); // avoid saving wrong resolution after adding first item from the list
+
+	ui->comboBoxResolution->clear();
+
+	EDisplayMode displayMode = getDisplayMode();
+
+	int resX = settings["video"]["resolution"]["width"].Integer();
+	int resY = settings["video"]["resolution"]["height"].Integer();
+	QSize currentRes(resX, resY);
+
+	if (displayMode != EDisplayMode::FULLSCREEN)
+	{
+		QVector<QSize> resolutions = findAvailableResolutions(screenIndex);
+
+		// Windowed mode allows custom resolutions, but only while they still fit on
+		// the selected display. This prevents stale 4K TV resolutions from keeping
+		// oversized scaling ranges after switching to a smaller monitor.
+		const auto screens = QGuiApplication::screens();
+		QSize desktopResolution;
+		if(screenIndex >= 0 && screenIndex < screens.size())
+			desktopResolution = screens[screenIndex]->availableGeometry().size() * screens[screenIndex]->devicePixelRatio();
+
+		bool currentWindowedResolutionFits = displayMode == EDisplayMode::WINDOWED && desktopResolution.isValid() && currentRes.width() <= desktopResolution.width() && currentRes.height() <= desktopResolution.height();
+
+		if(currentWindowedResolutionFits && !resolutions.contains(currentRes))
+			resolutions.append(currentRes);
+
+		for(const auto & entry : resolutions)
+			ui->comboBoxResolution->addItem(resolutionToString(entry));
+	}
+	else
+	{
+		ui->comboBoxResolution->addItem(resolutionToString(getPreferredRenderingResolution()));
+	}
+	ui->comboBoxResolution->setEnabled(ui->comboBoxResolution->count() > 1);
+
+	int resIndex = ui->comboBoxResolution->findText(resolutionToString({resX, resY}));
+	ui->comboBoxResolution->setCurrentIndex(resIndex);
+
+	// if selected resolution no longer exists, force update value to the largest (last) resolution
+	if(resIndex == -1 && ui->comboBoxResolution->count() > 0)
+	{
+		ui->comboBoxResolution->setCurrentIndex(ui->comboBoxResolution->count() - 1);
+
+		// Fullscreen uses desktop resolution only for display purposes.
+		// Persist fallback resolution only for modes where this setting is selectable.
+		if(displayMode != EDisplayMode::FULLSCREEN)
+		{
+			QStringList selectedResolution = ui->comboBoxResolution->currentText().split("x");
+
+			Settings node = settings.write["video"]["resolution"];
+			node["width"].Integer() = selectedResolution[0].toInt();
+			node["height"].Integer() = selectedResolution[1].toInt();
+		}
+	}
+}
+#else
 void CSettingsView::fillValidResolutionsForScreen(int screenIndex)
 {
 	// resolutions are not selectable on mobile platforms
 	ui->comboBoxResolution->hide();
 	ui->labelResolution->hide();
-}
-
-void CSettingsView::fillValidRenderers()
-{
-	// untested on mobile platforms
-	ui->comboBoxRendererType->hide();
-	ui->labelRendererType->hide();
 }
 #endif
 
@@ -1088,19 +1176,21 @@ void CSettingsView::on_comboBoxResolution_currentTextChanged(const QString & arg
 	QStringList list = arg1.split("x");
 
 	Settings node = settings.write["video"]["resolution"];
-	node["width"].Float() = list[0].toInt();
-	node["height"].Float() = list[1].toInt();
+	node["width"].Integer() = list[0].toInt();
+	node["height"].Integer() = list[1].toInt();
 
 	fillValidResolutions();
 	fillValidScalingRange();
 }
 
-void CSettingsView::on_comboBoxFullScreen_currentIndexChanged(int index)
+void CSettingsView::on_comboBoxDisplayMode_currentIndexChanged(int index)
 {
-	Settings nodeFullscreen     = settings.write["video"]["fullscreen"];
-	Settings nodeRealFullscreen = settings.write["video"]["realFullscreen"];
-	nodeFullscreen->Bool() = (index != 0);
-	nodeRealFullscreen->Bool() = (index == 2);
+	EDisplayMode displayMode = EDisplayMode::WINDOWED;
+	if(index == 1)
+		displayMode = EDisplayMode::FULLSCREEN;
+	else if(index == 2)
+		displayMode = EDisplayMode::FULLSCREEN_EXCLUSIVE;
+	setDisplayMode(displayMode);
 
 	fillValidResolutions();
 	fillValidScalingRange();
@@ -1111,6 +1201,13 @@ void CSettingsView::on_buttonAutoCheck_toggled(bool value)
 	Settings node = settings.write["launcher"]["autoCheckRepositories"];
 	node->Bool() = value;
 	updateCheckbuttonText(ui->buttonAutoCheck);
+}
+
+void CSettingsView::on_buttonUpdateOnStartup_toggled(bool value)
+{
+	Settings node = settings.write["launcher"]["updateOnStartup"];
+	node->Bool() = value;
+	updateCheckbuttonText(ui->buttonUpdateOnStartup);
 }
 
 void CSettingsView::on_buttonFullModExtraction_toggled(bool value)
@@ -1126,10 +1223,13 @@ void CSettingsView::on_comboBoxDisplayIndex_currentIndexChanged(int index)
 		return;
 	const int display = ui->comboBoxDisplayIndex->itemData(index).toInt();
 	Settings node = settings.write["video"];
-	node["displayIndex"].Float() = display;
+	node["displayIndex"].Integer() = index;
 
-	fillValidResolutionsForScreen(display);
+	fillValidResolutionsForScreen(index);
 	fillValidScalingRange();
+
+	if(auto * mainWindow = Helper::getMainWindow())
+		mainWindow->moveToScreen(index);
 }
 
 void CSettingsView::on_comboBoxFriendlyAI_currentIndexChanged(int index)
@@ -1208,6 +1308,7 @@ void CSettingsView::on_buttonAutoSave_toggled(bool value)
 	Settings node = settings.write["general"]["saveFrequency"];
 	node->Integer() = value ? 1 : 0;
 	updateCheckbuttonText(ui->buttonAutoSave);
+	ui->spinBoxAutoSaveLimit->setEnabled(value);
 }
 
 void CSettingsView::on_comboBoxLauncherLook_currentIndexChanged(int index)
@@ -1418,6 +1519,11 @@ void CSettingsView::on_pushButtonResetTutorialTouchscreen_clicked()
 	ui->pushButtonResetTutorialTouchscreen->hide();
 }
 
+void CSettingsView::on_buttonPhysicalKeyboardSettings_clicked()
+{
+	Helper::openPhysicalKeyboardSettings();
+}
+
 void CSettingsView::on_buttonRepositoryDefault_toggled(bool value)
 {
 	Settings node = settings.write["launcher"]["defaultRepositoryEnabled"];
@@ -1438,6 +1544,17 @@ void CSettingsView::on_lineEditRepositoryExtra_textEdited(const QString &arg1)
 {
 	Settings node = settings.write["launcher"]["extraRepositoryURL"];
 	node->String() = arg1.toStdString();
+}
+
+void CSettingsView::on_lineEditHttpProxy_textEdited(const QString &arg1)
+{
+	Settings node = settings.write["launcher"]["httpProxy"];
+	node->String() = arg1.trimmed().toStdString();
+}
+
+void CSettingsView::on_buttonHttpProxyHelp_clicked()
+{
+	QDesktopServices::openUrl(QUrl("https://curl.se/libcurl/c/CURLOPT_PROXY.html"));
 }
 
 void CSettingsView::on_spinBoxInterfaceScaling_valueChanged(int arg1)
@@ -1475,24 +1592,10 @@ void CSettingsView::on_buttonVSync_toggled(bool value)
 	ui->spinBoxFramerateLimit->setDisabled(settings["video"]["vsync"].Bool());
 }
 
-void CSettingsView::on_buttonAutoSavePrefix_toggled(bool value)
-{
-	Settings node = settings.write["general"]["useSavePrefix"];
-	node->Bool() = value;
-	ui->lineEditAutoSavePrefix->setEnabled(value);
-	updateCheckbuttonText(ui->buttonAutoSavePrefix);
-}
-
 void CSettingsView::on_spinBoxAutoSaveLimit_valueChanged(int arg1)
 {
 	Settings node = settings.write["general"]["autosaveCountLimit"];
 	node->Float() = arg1;
-}
-
-void CSettingsView::on_lineEditAutoSavePrefix_textEdited(const QString & arg1)
-{
-	Settings node = settings.write["general"]["savePrefix"];
-	node->String() = arg1.toStdString();
 }
 
 void CSettingsView::on_sliderReservedArea_valueChanged(int arg1)
@@ -1520,7 +1623,16 @@ void CSettingsView::on_comboBoxUpscalingFilter_currentIndexChanged(int index)
 	if(index < 0)
 		return;
 	Settings node = settings.write["video"]["upscalingFilter"];
-	node->String() = index < static_cast<int>(upscalingFilterTypes.size()) ? upscalingFilterTypes[index] : ui->comboBoxUpscalingFilter->itemData(index).toString().toStdString();
+	const std::string chosen = index < static_cast<int>(upscalingFilterTypes.size()) ? std::string(upscalingFilterTypes[index]) : ui->comboBoxUpscalingFilter->itemData(index).toString().toStdString();
+	node->String() = chosen;
+
+	ui->spinBoxUpscalingFilterSharpness->setEnabled(chosen.find("rcas") != std::string::npos);
+}
+
+void CSettingsView::on_spinBoxUpscalingFilterSharpness_valueChanged(double value)
+{
+	Settings node = settings.write["video"]["upscalingFilterSharpness"];
+	node->Float() = value;
 }
 
 void CSettingsView::on_comboBoxDownscalingFilter_currentIndexChanged(int index)

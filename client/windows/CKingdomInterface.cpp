@@ -28,8 +28,8 @@
 #include "../widgets/MiscWidgets.h"
 #include "../widgets/Buttons.h"
 #include "../widgets/ObjectLists.h"
-#include "../windows/CHeroWindow.h"
-#include "../windows/CMarketWindow.h"
+#include "CHeroWindow.h"
+#include "CMarketWindow.h"
 
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/CCreatureHandler.h"
@@ -60,7 +60,7 @@ PlayerColor kingdomShown = PlayerColor::CANNOT_DETERMINE;
 
 bool kingdomObserver()
 {
-	return GAME->interface()->cb->getPlayerState(GAME->interface()->playerID, false) == nullptr;
+	return settings["session"]["spectate"].Bool(); // 1.8.0: a watcher has a colour of its own
 }
 
 PlayerColor kingdomPlayer()
@@ -70,7 +70,7 @@ PlayerColor kingdomPlayer()
 
 const PlayerState * kingdomState()
 {
-	return GAME->interface()->cb->getPlayerState(kingdomPlayer(), false);
+	return GAME->interface()->cb->tryGetPlayerState(kingdomPlayer());
 }
 
 std::vector<PlayerColor> kingdomPlayersInGame()
@@ -78,7 +78,7 @@ std::vector<PlayerColor> kingdomPlayersInGame()
 	std::vector<PlayerColor> out;
 	for(const auto & seat : GAME->interface()->cb->getStartInfo()->playerInfos)
 	{
-		const auto * state = GAME->interface()->cb->getPlayerState(seat.first, false);
+		const auto * state = GAME->interface()->cb->tryGetPlayerState(seat.first);
 		if(state && state->status == EPlayerStatus::INGAME)
 			out.push_back(seat.first);
 	}
@@ -214,12 +214,12 @@ std::string InfoBoxAbstractHeroData::getValueText()
 	case HERO_EXPERIENCE:
 		return TextOperations::formatMetric(getValue(), 6);
 	case HERO_SPECIAL:
-		return LIBRARY->generaltexth->jktexts[5];
+		return LIBRARY->generaltexth->translate("core.jktext.5");
 	case HERO_SECONDARY_SKILL:
 		{
 			si64 value = getValue();
 			if (value)
-				return LIBRARY->generaltexth->levels[value];
+				return GAME->translator().translate("core.skilllev", value);
 			else
 				return "";
 		}
@@ -234,13 +234,13 @@ std::string InfoBoxAbstractHeroData::getNameText()
 	switch (type)
 	{
 	case HERO_PRIMARY_SKILL:
-		return LIBRARY->generaltexth->primarySkillNames[getSubID()];
+		return GAME->translator().translate("core.priskill", getSubID());
 	case HERO_MANA:
 		return LIBRARY->generaltexth->allTexts[387];
 	case HERO_EXPERIENCE:
-		return LIBRARY->generaltexth->jktexts[6];
+		return LIBRARY->generaltexth->translate("core.jktext.6");
 	case HERO_SPECIAL:
-		return LIBRARY->heroh->objects[getSubID()]->getSpecialtyNameTranslated();
+		return (*LIBRARY->heroh)[getSubID()]->getSpecialtyNameTranslated();
 	case HERO_SECONDARY_SKILL:
 		if (getValue())
 			return LIBRARY->skillh->getByIndex(getSubID())->getNameTranslated();
@@ -306,7 +306,7 @@ size_t InfoBoxAbstractHeroData::getImageIndex()
 	switch (type)
 	{
 	case HERO_SPECIAL:
-		return LIBRARY->heroh->objects[getSubID()]->imageIndex;
+		return (*LIBRARY->heroh)[getSubID()]->imageIndex;
 	case HERO_PRIMARY_SKILL:
 		return getSubID();
 	case HERO_MANA:
@@ -333,10 +333,10 @@ void InfoBoxAbstractHeroData::prepareMessage(std::string & text, std::shared_ptr
 	switch (type)
 	{
 	case HERO_SPECIAL:
-		text = LIBRARY->heroh->objects[getSubID()]->getSpecialtyDescriptionTranslated();
+		text = (*LIBRARY->heroh)[getSubID()]->getSpecialtyDescriptionTranslated();
 		break;
 	case HERO_PRIMARY_SKILL:
-		text = LIBRARY->generaltexth->arraytxt[2+getSubID()];
+		text = GAME->translator().translate("core.arraytxt", 2+getSubID());
 		comp = std::make_shared<CComponent>(ComponentType::PRIM_SKILL, PrimarySkill(getSubID()), getValue());
 		break;
 	case HERO_MANA:
@@ -421,19 +421,26 @@ std::string InfoBoxHeroData::getHoverText()
 	switch (type)
 	{
 	case HERO_PRIMARY_SKILL:
-		return boost::str(boost::format(LIBRARY->generaltexth->heroscrn[1]) % LIBRARY->generaltexth->primarySkillNames[index]);
+	{
+		MetaString hoverText;
+		hoverText.appendTextID("core.heroscrn.1");
+		hoverText.replaceTextID("core.priskill", index);
+		return hoverText.toString(&GAME->translator());
+	}
 	case HERO_MANA:
-		return LIBRARY->generaltexth->heroscrn[22];
+		return GAME->translator().translate("core.heroscrn.22");
 	case HERO_EXPERIENCE:
-		return LIBRARY->generaltexth->heroscrn[9];
+		return GAME->translator().translate("core.heroscrn.9");
 	case HERO_SPECIAL:
-		return LIBRARY->generaltexth->heroscrn[27];
+		return GAME->translator().translate("core.heroscrn.27");
 	case HERO_SECONDARY_SKILL:
 		if (hero->secSkills.size() > index)
 		{
-			std::string level = LIBRARY->generaltexth->levels[hero->secSkills[index].second-1];
-			std::string skill = hero->secSkills[index].first.toEntity(LIBRARY)->getNameTranslated();
-			return boost::str(boost::format(LIBRARY->generaltexth->heroscrn[21]) % level % skill);
+			MetaString hoverText;
+			hoverText.appendTextID("core.heroscrn.21");
+			hoverText.replaceTextID("core.skilllev", hero->secSkills[index].second - 1);
+			hoverText.replaceName(hero->secSkills[index].first);
+			return hoverText.toString(&GAME->translator());
 		}
 		else
 		{
@@ -466,17 +473,20 @@ void InfoBoxHeroData::prepareMessage(std::string & text, std::shared_ptr<CCompon
 	switch(type)
 	{
 	case HERO_MANA:
-		text = LIBRARY->generaltexth->allTexts[205];
-		boost::replace_first(text, "%s", hero->getNameTranslated());
-		boost::replace_first(text, "%d", std::to_string(hero->mana));
-		boost::replace_first(text, "%d", std::to_string(hero->manaLimit()));
+	{
+		MetaString message;
+		message.appendTextID("core.genrltxt.205");
+		message.replaceTextID(hero->getNameTextID());
+		message.replaceNumber(hero->mana);
+		message.replaceNumber(hero->manaLimit());
+		text = message.toString(&GAME->translator());
 		break;
+	}
 	case HERO_EXPERIENCE:
-		text = LIBRARY->generaltexth->allTexts[2];
-		boost::replace_first(text, "%d", std::to_string(hero->level));
-		boost::replace_first(text, "%d", std::to_string(LIBRARY->heroh->reqExp(hero->level+1)));
-		boost::replace_first(text, "%d", std::to_string(hero->exp));
+	{
+		text = hero->getExperienceDescription().toString(&GAME->translator());
 		break;
+	}
 	default:
 		InfoBoxAbstractHeroData::prepareMessage(text, comp);
 		break;
@@ -613,7 +623,7 @@ void CKingdomInterface::generatePlayerFlags()
 		});
 	});
 	// DMB (S630): the seat is named by the colour it is drawn in
-	const std::string name = kingdomShown.isValidPlayer() ? LIBRARY->generaltexth->capColors[DmbSeatColours::shown(kingdomShown).getNum()] : std::string();
+	const std::string name = kingdomShown.isValidPlayer() ? GAME->translator().translate("vcmi.capitalColors", DmbSeatColours::shown(kingdomShown).getNum()) : std::string();
 	shownPlayerLabel = std::make_shared<CLabel>(x + allPlayersLabel->pos.w + 16, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, name);
 }
 
@@ -630,7 +640,7 @@ void CKingdomInterface::showPlayer(PlayerColor player)
 	if(resdatabar)
 		resdatabar->setShownPlayer(player);
 	if(shownPlayerLabel)
-		shownPlayerLabel->setText(LIBRARY->generaltexth->capColors[DmbSeatColours::shown(player).getNum()]); // DMB (S630)
+		shownPlayerLabel->setText(GAME->translator().translate("vcmi.capitalColors", DmbSeatColours::shown(player).getNum())); // DMB (S630)
 	shownSignature = kingdomSignature();
 	tabArea->reset();
 	redraw();
@@ -687,32 +697,48 @@ void CKingdomInterface::generateObjectsList(const std::vector<const CGObjectInst
 	idToImage[std::make_pair( 20, 0)] = 86;//Conflux
 	idToImage[std::make_pair( 87, 0)] = 87;//Harbor
 
-	std::map<int, OwnedObjectInfo> visibleObjects;
+	// dwellings are grouped by creature and ordered by town and creature level, special objects follow them
+	using ObjectSortKey = std::tuple<bool, bool, FactionID, int32_t, CreatureID, int>;
+
+	const auto dwellingKey = [](const CGDwelling * dwelling) -> ObjectSortKey
+	{
+		const auto * creature = dwelling->providedCreatures().at(0).toCreature();
+		const bool withoutTown = !creature->getFactionID().toFaction()->hasTown();
+		return {false, withoutTown, creature->getFactionID(), creature->getLevel(), creature->getId(), 0};
+	};
+
+	std::map<ObjectSortKey, OwnedObjectInfo> visibleObjects;
 	for(const CGObjectInstance * object : ownedObjects)
 	{
-		//Dwellings
-		if(auto * dwelling = dynamic_cast<const CGDwelling *>(object))
-		{
-			auto kingdomOverviewImage = dwelling->getKingdomOverviewImage();
+		if(!object)
+			continue;
 
-			if(!kingdomOverviewImage.empty())
+		const auto * dwelling = dynamic_cast<const CGDwelling *>(object);
+		const auto * ownable = object->asOwnable();
+		const auto kingdomOverviewImage = ownable ? ownable->getKingdomOverviewImage() : AnimationPath{};
+		if(!kingdomOverviewImage.empty())
+		{
+			const auto key = dwelling
+				? dwellingKey(dwelling)
+				: ObjectSortKey{true, false, FactionID::NONE, 0, CreatureID::NONE, -1 - object->ID.getNum()};
+			OwnedObjectInfo & info = visibleObjects[key];
+			if(info.count++ == 0)
 			{
-				OwnedObjectInfo & info = visibleObjects[object->subID];
-				if(info.count++ == 0)
-				{
-					info.hoverText = object->getObjectName();
-					info.imagePath = kingdomOverviewImage;
-					info.imageID = 0;
-				}
+				info.hoverText = object->getObjectName().toString(&GAME->translator());
+				info.imagePath = kingdomOverviewImage;
+				info.imageID = 0;
 			}
-			else if(object->ID == Obj::CREATURE_GENERATOR1)
+			continue;
+		}
+
+		//Dwellings
+		if(dwelling && object->ID == Obj::CREATURE_GENERATOR1)
+		{
+			OwnedObjectInfo & info = visibleObjects[dwellingKey(dwelling)];
+			if(info.count++ == 0)
 			{
-				OwnedObjectInfo & info = visibleObjects[object->subID];
-				if(info.count++ == 0)
-				{
-					info.hoverText = object->getObjectName();
-					info.imageID = object->subID;
-				}
+				info.hoverText = object->getObjectName().toString(&GAME->translator());
+				info.imageID = object->subID;
 			}
 		}
 
@@ -720,10 +746,10 @@ void CKingdomInterface::generateObjectsList(const std::vector<const CGObjectInst
 		auto iter = idToImage.find(std::make_pair(object->ID, object->subID));
 		if(iter != idToImage.end())
 		{
-			OwnedObjectInfo & info = visibleObjects[iter->second];
+			OwnedObjectInfo & info = visibleObjects[{true, false, FactionID::NONE, 0, CreatureID::NONE, iter->second}];
 			if(info.count++ == 0)
 			{
-				info.hoverText = object->getObjectName();
+				info.hoverText = object->getObjectName().toString(&GAME->translator());
 				info.imageID = iter->second;
 			}
 		}
@@ -796,12 +822,12 @@ std::shared_ptr<CIntObject> CKingdomInterface::createMainTab(size_t index)
 	}
 }
 
-std::shared_ptr<MineInstanceConstructor> CKingdomInterface::getMineHandler(const GameResID & res)
+const MineInstanceConstructor * CKingdomInterface::getMineHandler(const GameResID & res)
 {
-	std::shared_ptr<MineInstanceConstructor> mineHandler;
+	const MineInstanceConstructor * mineHandler = nullptr;
 	for(auto & subObjID : LIBRARY->objtypeh->knownSubObjects(Obj::MINE))
 	{
-		auto handler = std::dynamic_pointer_cast<MineInstanceConstructor>(LIBRARY->objtypeh->getHandlerFor(Obj::MINE, subObjID));
+		const auto * handler = dynamic_cast<const MineInstanceConstructor *>(&LIBRARY->objtypeh->getHandlerFor(Obj::MINE, subObjID));
 		if(handler->getResourceType() == res)
 			mineHandler = handler;
 	}
@@ -894,11 +920,11 @@ void CKingdomInterface::generateButtons()
 	ui32 footerPos = OVERVIEW_SIZE * 116;
 
 	//Main control buttons
-	btnHeroes = std::make_shared<CButton>(Point(748, 28+footerPos), AnimationPath::builtin("OVBUTN1.DEF"), CButton::tooltip(LIBRARY->generaltexth->overview[11], LIBRARY->generaltexth->overview[6]),
+	btnHeroes = std::make_shared<CButton>(Point(748, 28+footerPos), AnimationPath::builtin("OVBUTN1.DEF"), CButton::tooltip(LIBRARY->generaltexth->translate("core.overview.11"), LIBRARY->generaltexth->translate("core.overview.6")),
 		std::bind(&CKingdomInterface::activateTab, this, 0), EShortcut::KINGDOM_HEROES_TAB);
 	btnHeroes->block(true);
 
-	btnTowns = std::make_shared<CButton>(Point(748, 64+footerPos), AnimationPath::builtin("OVBUTN6.DEF"), CButton::tooltip(LIBRARY->generaltexth->overview[12], LIBRARY->generaltexth->overview[7]),
+	btnTowns = std::make_shared<CButton>(Point(748, 64+footerPos), AnimationPath::builtin("OVBUTN6.DEF"), CButton::tooltip(LIBRARY->generaltexth->translate("core.overview.12"), LIBRARY->generaltexth->translate("core.overview.7")),
 		std::bind(&CKingdomInterface::activateTab, this, 1), EShortcut::KINGDOM_TOWNS_TAB);
 
 	btnExit = std::make_shared<CButton>(Point(748,99+footerPos), AnimationPath::builtin("OVBUTN1.DEF"), CButton::tooltip(LIBRARY->generaltexth->allTexts[600]),
@@ -963,8 +989,8 @@ CKingdHeroList::CKingdHeroList(size_t maxSize, const CreateHeroItemFunctor & onC
 	title = std::make_shared<CPicture>(ImagePath::builtin("OVTITLE"),16,0);
 	title->setPlayerColor(kingdomPlayer());
 	// DMB (S070): an observer's flags fill the title strip's left end, so the first label moves right
-	heroLabel = std::make_shared<CLabel>(kingdomObserver() ? 300 : 150, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[0]);
-	skillsLabel = std::make_shared<CLabel>(500, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[1]);
+	heroLabel = std::make_shared<CLabel>(kingdomObserver() ? 300 : 150, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.0"));
+	skillsLabel = std::make_shared<CLabel>(500, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.1"));
 
 	ui32 townCount = kingdomHeroes().size();
 	ui32 size = OVERVIEW_SIZE*116 + 19;
@@ -1008,9 +1034,9 @@ CKingdTownList::CKingdTownList(size_t maxSize)
 	OBJECT_CONSTRUCTION;
 	title = std::make_shared<CPicture>(ImagePath::builtin("OVTITLE"), 16, 0);
 	title->setPlayerColor(kingdomPlayer());
-	townLabel = std::make_shared<CLabel>(kingdomObserver() ? 300 : 146, 10,FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[3]);
-	garrHeroLabel = std::make_shared<CLabel>(375, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[4]);
-	visitHeroLabel = std::make_shared<CLabel>(608, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[5]);
+	townLabel = std::make_shared<CLabel>(kingdomObserver() ? 300 : 146, 10,FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.3"));
+	garrHeroLabel = std::make_shared<CLabel>(375, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.4"));
+	visitHeroLabel = std::make_shared<CLabel>(608, 10, FONT_MEDIUM, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.5"));
 
 	ui32 townCount = kingdomTowns().size();
 	ui32 size = OVERVIEW_SIZE*116 + 19;
@@ -1070,8 +1096,8 @@ CKingdPlayersList::CKingdPlayersList(const std::function<void(PlayerColor)> & on
 		widgets.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("SMALRES"), i, 0, 130 + i * 56, 24));
 	const std::vector<std::pair<int, std::string>> heads = {
 		{ 528, LIBRARY->generaltexth->translate("vcmi.kingdomOverview.perDay") },
-		{ 586, LIBRARY->generaltexth->overview[3] },
-		{ 630, LIBRARY->generaltexth->overview[0] },
+		{ 586, GAME->translator().translate("core.overview", 3) },
+		{ 630, GAME->translator().translate("core.overview", 0) },
 		{ 676, LIBRARY->generaltexth->translate("vcmi.kingdomOverview.army") } };
 	for(const auto & head : heads)
 		widgets.push_back(std::make_shared<CLabel>(head.first, 30, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, head.second));
@@ -1079,11 +1105,11 @@ CKingdPlayersList::CKingdPlayersList(const std::function<void(PlayerColor)> & on
 	int y = 50;
 	for(const PlayerColor & player : kingdomPlayersInGame())
 	{
-		const auto * state = GAME->interface()->cb->getPlayerState(player, false);
+		const auto * state = GAME->interface()->cb->tryGetPlayerState(player);
 		if(!state)
 			continue;
 		widgets.push_back(std::make_shared<CAnimImage>(AnimationPath::builtin("ITGFLAGS"), DmbSeatColours::shown(player).getNum(), 0, 22, y + 4)); // DMB (S424)
-		widgets.push_back(std::make_shared<CLabel>(50, y + 6, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, LIBRARY->generaltexth->capColors[DmbSeatColours::shown(player).getNum()])); // DMB (S630)
+		widgets.push_back(std::make_shared<CLabel>(50, y + 6, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, GAME->translator().translate("vcmi.capitalColors", DmbSeatColours::shown(player).getNum()))); // DMB (S630)
 		for(int i = 0; i < 7; i++)
 			widgets.push_back(std::make_shared<CLabel>(130 + i * 56 + 16, y + 6, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, kingdomShort(state->resources[GameResID(i)])));
 
@@ -1125,7 +1151,7 @@ CTownItem::CTownItem(const CGTownInstance * Town)
 {
 	OBJECT_CONSTRUCTION;
 	background = std::make_shared<CAnimImage>(AnimationPath::builtin("OVSLOT"), 6);
-	name = std::make_shared<CLabel>(74, 8, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, town->getNameTranslated());
+	name = std::make_shared<CLabel>(74, 8, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, GAME->translator().translate(town->getNameTextID()));
 
 	income = std::make_shared<CLabel>( 190, 60, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, std::to_string(town->dailyIncome()[EGameResID::GOLD]));
 	hall = std::make_shared<CTownInfo>( 69, 31, town, true);
@@ -1154,7 +1180,7 @@ CTownItem::CTownItem(const CGTownInstance * Town)
 
 	fastMarket = std::make_shared<LRClickableArea>(Rect(153, 6, 65, 64), []()
 	{
-		std::vector<const CGTownInstance*> towns = GAME->interface()->cb->getTownsInfo(true);
+		std::vector<const CGTownInstance*> towns = GAME->interface()->cb->getTownsInfo();
 		for(auto & town : towns)
 		{
 			if(town->hasBuilt(BuildingID::MARKETPLACE))
@@ -1271,7 +1297,7 @@ CHeroItem::CHeroItem(const CGHeroInstance * Hero)
 	arts2->recActions = SHARE_POS;
 	backpack->recActions = SHARE_POS;
 
-	name = std::make_shared<CLabel>(75, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, hero->getNameTranslated());
+	name = std::make_shared<CLabel>(75, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, GAME->translator().translate(hero->getNameTextID()));
 
 	//layout is not trivial: MACH4 - catapult - excluded, MISC[x] rearranged
 	assert(arts1->arts.size() == 9);
@@ -1311,8 +1337,8 @@ CHeroItem::CHeroItem(const CGHeroInstance * Hero)
 	{
 		int stringID[3] = {259, 261, 262};
 
-		std::string hover = LIBRARY->generaltexth->overview[13+it];
-		std::string overlay = LIBRARY->generaltexth->overview[8+it];
+		std::string hover = GAME->translator().translate("core.overview", 13+it);
+		std::string overlay = GAME->translator().translate("core.overview", 8+it);
 
 		auto button = std::make_shared<CToggleButton>(Point(364+(int)it*112, 46), AnimationPath::builtin("OVBUTN3"), CButton::tooltip(hover, overlay), 0);
 		button->setTextOverlay(LIBRARY->generaltexth->allTexts[stringID[it]], FONT_SMALL, Colors::YELLOW);
@@ -1328,8 +1354,8 @@ CHeroItem::CHeroItem(const CGHeroInstance * Hero)
 	heroArea = std::make_shared<CHeroArea>(5, 6, hero);
 	heroArea->addRClickCallback([this](){ ENGINE->windows().createAndPushWindow<CRClickPopupInt>(std::make_shared<CHeroWindow>(hero)); });
 
-	name = std::make_shared<CLabel>(73, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, hero->getNameTranslated());
-	artsText = std::make_shared<CLabel>(320, 55, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->overview[2]);
+	name = std::make_shared<CLabel>(73, 7, FONT_SMALL, ETextAlignment::TOPLEFT, Colors::WHITE, GAME->translator().translate(hero->getNameTextID()));
+	artsText = std::make_shared<CLabel>(320, 55, FONT_SMALL, ETextAlignment::CENTER, Colors::WHITE, LIBRARY->generaltexth->translate("core.overview.2"));
 
 	for(size_t i=0; i<GameConstants::PRIMARY_SKILLS; i++)
 	{

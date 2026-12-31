@@ -21,7 +21,7 @@
 #include "../GameInstance.h"
 #include "../gui/Shortcut.h"
 #include "../gui/WindowHandler.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../render/Colors.h"
 #include "../render/IFont.h"
 #include "../render/IRenderHandler.h"
@@ -416,7 +416,7 @@ void MapGenTab::askRunAnywayFor(const std::string & textID, const std::string & 
 	auto answered = std::make_shared<bool>(false);
 	// the answer is remembered the moment it is given (the Generate button's worker stops waiting after ten minutes; a later check mark still counts).
 	// It holds for the rest of the run in any case; when the file could not keep it, the player is told so before the code runs
-	CInfoWindow::showYesNoDialog(text.toString(), {},
+	CInfoWindow::showYesNoDialog(text.toString(&GAME->translator()), {},
 		[answered, onRun, onCancel, name, modID, codeFolder]()
 		{
 			if(*answered)
@@ -436,7 +436,7 @@ void MapGenTab::askRunAnywayFor(const std::string & textID, const std::string & 
 				refusedLine.appendTextID("vcmi.dmb.mapGenerator.generate.refused");
 				refusedLine.replaceRawString(name);
 				refusedLine.replaceRawString(notSaved);
-				auto refusedWindow = CInfoWindow::create(refusedLine.toString());
+				auto refusedWindow = CInfoWindow::create(refusedLine.toString(&GAME->translator()));
 				refusedWindow->buttons[0]->addCallback(onCancel);
 				ENGINE->windows().pushWindow(refusedWindow);
 				return;
@@ -444,7 +444,7 @@ void MapGenTab::askRunAnywayFor(const std::string & textID, const std::string & 
 			MetaString line;
 			line.appendTextID("vcmi.dmb.runAnyway.notSaved");
 			line.replaceRawString(notSaved);
-			auto window = CInfoWindow::create(line.toString());
+			auto window = CInfoWindow::create(line.toString(&GAME->translator()));
 			window->buttons[0]->addCallback(onRun);
 			ENGINE->windows().pushWindow(window);
 		},
@@ -461,7 +461,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	dropUnapprovedTemplate();
 
 	// the mod's own filesystem, so a file of the same name in another mod never stands in
-	const JsonNode config(JsonPath::builtin(generator.tab), generator.modID);
+	const JsonNode config(JsonPath::builtin(generator.tab), *CResourceHandler::get(generator.modID));
 	for(const auto & page : config["pages"].Vector())
 		pageFiles.push_back(page.String());
 	defaults = config["defaults"];
@@ -656,7 +656,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 	for(size_t i = 0; i < pageFiles.size(); ++i)
 	{
 		if(CResourceHandler::get(generator.modID)->existsResource(JsonPath::builtin(pageFiles[i])))
-			collectHelp(JsonNode(JsonPath::builtin(pageFiles[i]), generator.modID)["items"], pageHelpBodies[i]);
+			collectHelp(JsonNode(JsonPath::builtin(pageFiles[i]), *CResourceHandler::get(generator.modID))["items"], pageHelpBodies[i]);
 	}
 	// the last thing the tab builds, so that it is drawn over everything: the older layouts' pages are built into a
 	// tabbed object created below
@@ -727,7 +727,7 @@ std::shared_ptr<CIntObject> MapGenTab::createPage(size_t index)
 		logGlobal->error("Map generator %s: page %d is missing from the mod %s", generator.name, static_cast<int>(index), generator.modID);
 		return std::make_shared<CIntObject>();
 	}
-	return std::make_shared<MapGenPage>(withBandDefaults(JsonNode(JsonPath::builtin(pageFiles[index]), generator.modID)),
+	return std::make_shared<MapGenPage>(withBandDefaults(JsonNode(JsonPath::builtin(pageFiles[index]), *CResourceHandler::get(generator.modID))),
 		[this](MapGenPage & page)
 		{
 			page.setCallback("chooseMapGenTemplate", [this](int) { chooseTemplate(); });
@@ -1044,7 +1044,7 @@ void MapGenTab::showWaterContent(int content)
 	{
 		if(!CResourceHandler::get(generator.modID)->existsResource(JsonPath::builtin(file)))
 			continue;
-		const JsonNode page(JsonPath::builtin(file), generator.modID);
+		const JsonNode page(JsonPath::builtin(file), *CResourceHandler::get(generator.modID));
 		for(const auto & item : page["items"].Vector())
 		{
 			if(item["name"].String() != name)
@@ -1318,9 +1318,12 @@ void MapGenTab::updateMapInfoByHost()
 						templateText = entry["description"].isString() ? entry["description"].String() : (entry["brief"].isString() ? entry["brief"].String() : std::string());
 		}
 	}
-	MetaString description;
-	description.appendRawString(templateText.empty() ? LIBRARY->modh->getModInfo(generator.modID).getLocalizedDescription().String() : templateText);
-	GAME->server().setMapInfo(RandomMapTab::createRandomMapInfo(*options, name, description), options);
+	// DMB (S917): 1.8.0 builds a random map's card on the server, from the options alone (CMapInfo::randomMapInit): the card's name and words go in them
+	JsonNode settings = options->getExternalSettings();
+	settings["dmbCard"]["name"].String() = generator.name;
+	settings["dmbCard"]["description"].String() = templateText.empty() ? LIBRARY->modh->getModInfo(generator.modID).getLocalizedDescription().String() : templateText;
+	options->setExternalGenerator(generator.modID, settings);
+	GAME->server().selectScenario(ScenarioSelection{ScenarioSelection::EType::RANDOM_MAP, ""}, options);
 	if(onSettingsChanged)
 		onSettingsChanged(); // the guests are sent the settings too (K, October 10th)
 }
@@ -1451,7 +1454,7 @@ void MapGenTab::chooseCustomSize()
 	const int size = mapSetting("size") < 0 ? 108 : std::clamp(mapSetting("size"), 36, 252);
 	const bool custom = width > 0 && height > 0;
 	const int3 current(custom ? width : size, custom ? height : size, mapSetting("underground") ? 2 : 1);
-	ENGINE->windows().createAndPushWindow<SetSizeWindow>(current, nullptr, [this](int3 chosen)
+	ENGINE->windows().createAndPushWindow<SetSizeWindow>(nullptr, current, nullptr, [this](int3 chosen)
 	{
 		{
 			Settings width = persistentStorage.write["mapGen"]["map"]["width"];
@@ -1507,7 +1510,7 @@ void MapGenTab::savePreset()
 		MetaString text;
 		text.appendRawString(tabText(out.fail() ? "presets.failed" : "presets.saved"));
 		text.replaceRawString(name);
-		ENGINE->statusbar()->write(text.toString());
+		ENGINE->statusbar()->write(text.toString(&GAME->translator()));
 		logGlobal->info("Map generator %s: settings %s to %s", generator.name, out.fail() ? "not saved" : "saved", path.string());
 	});
 }
@@ -1554,7 +1557,7 @@ void MapGenTab::loadPreset()
 			MetaString loaded;
 			loaded.appendRawString(tabText("presets.loaded"));
 			loaded.replaceRawString(names[index]);
-			ENGINE->statusbar()->write(loaded.toString());
+			ENGINE->statusbar()->write(loaded.toString(&GAME->translator()));
 			logGlobal->info("Map generator %s: settings loaded from %s", generator.name, path.string());
 		}, 0, std::vector<std::shared_ptr<IImage>>(), true, false, true);
 	// DMB: "Delete Profile" (K, September 28th), the "remove" button CObjectListWindow builds when
@@ -1571,7 +1574,7 @@ void MapGenTab::loadPreset()
 		MetaString deleted;
 		deleted.appendRawString(tabText(ec ? "presets.deleteFailed" : "presets.deleted"));
 		deleted.replaceRawString(names[index]);
-		ENGINE->statusbar()->write(deleted.toString());
+		ENGINE->statusbar()->write(deleted.toString(&GAME->translator()));
 		logGlobal->info("Map generator %s: settings %s from %s", generator.name, ec ? "not deleted" : "deleted", path.string());
 		loadPreset();
 	};
@@ -2746,7 +2749,7 @@ void MapGenTab::generate()
 		MetaString note;
 		note.appendRawString(tabText("generate.humans"));
 		note.replaceNumber(inLobby);
-		humansNote = " " + note.toString();
+		humansNote = " " + note.toString(&GAME->translator());
 		humans = inLobby;
 		players = std::max(players, humans);
 	}
@@ -2860,7 +2863,7 @@ void MapGenTab::generate()
 				text.appendTextID("vcmi.dmb.mapGenerator.generate.refused");
 				text.replaceRawString(gen.name);
 				text.replaceRawString(refused);
-				failWith(text.toString());
+				failWith(text.toString(&GAME->translator()));
 				return;
 			}
 			if(!refused.empty())

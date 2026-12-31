@@ -14,9 +14,9 @@
 #include "../../GameEngine.h"
 #include "../../GameInstance.h"
 #include "../../gui/Shortcut.h"
-#include "../../widgets/Buttons.h"
-#include "../../widgets/TextControls.h"
-#include "../../widgets/CTextInput.h"
+#include "../Buttons.h"
+#include "../TextControls.h"
+#include "../CTextInput.h"
 
 #include "../../CPlayerInterface.h"
 
@@ -54,7 +54,7 @@ protected:
 
 CTransferResources::CTransferResources(const IMarket * market, const CGHeroInstance * hero)
 	: CMarketBase(market, hero)
-	, CResourcesSelling([this](const std::shared_ptr<CTradeableItem> & heroSlot){CTransferResources::onSlotClickPressed(heroSlot, bidTradePanel);})
+	, CResourcesSelling([this](const std::shared_ptr<CTradeableItem> & heroSlot){CTransferResources::onSlotClickPressed(heroSlot, bidTradePanel);}, GAME->interface())
 	, CMarketSlider([this](int newVal){CMarketSlider::onOfferSliderMoved(newVal); syncAmountInput();})
 	, CMarketTraderText(Point(28, 48))
 {
@@ -154,7 +154,7 @@ CMarketBase::MarketShowcasesParams CTransferResources::getShowcasesParams() cons
 			ShowcaseParams {amountInput ? std::string() : std::to_string(offerSlider->getValue()), bidTradePanel->getHighlightedItemId()}, // the quantity field draws the number
 			// DMB (S630): the showcase's name and banner (its imageIndex is the CREST58 frame) are the colour the seat is drawn in; the trade
 			// itself goes to the highlighted item's id, the seat
-			ShowcaseParams {LIBRARY->generaltexth->capColors[DmbSeatColours::shown(PlayerColor(offerTradePanel->getHighlightedItemId())).getNum()],
+			ShowcaseParams {GAME->translator().translate("vcmi.capitalColors", DmbSeatColours::shown(PlayerColor(offerTradePanel->getHighlightedItemId())).getNum()),
 				DmbSeatColours::shown(PlayerColor(offerTradePanel->getHighlightedItemId())).getNum()}
 		};
 	else
@@ -183,7 +183,7 @@ std::string CTransferResources::getTraderText()
 		MetaString message = MetaString::createFromTextID("core.genrltxt.165");
 		message.replaceName(GameResID(bidTradePanel->getHighlightedItemId()));
 		message.replaceName(PlayerColor(offerTradePanel->getHighlightedItemId()));
-		return message.toString();
+		return message.toString(&GAME->translator());
 	}
 	else
 	{

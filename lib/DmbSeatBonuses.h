@@ -7,8 +7,6 @@
  */
 #pragma once
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB (S380, K 11-19: "Yes, build all of them in this order: your four ticked ones first, then the rest"): the number rows of the S330 seat
 /// bonus table that a seat stores by name (Handicap::seatValues). The lobby's More Bonuses window shows them and the game start
 /// (CGameState) applies them; both read the limits from here. The ranges are the S330 table's, which K approved with it.
@@ -89,5 +87,3 @@ inline const DmbSeatBonusRow * dmbSeatBonusRow(const std::string & key)
 			return &row;
 	return nullptr;
 }
-
-VCMI_LIB_NAMESPACE_END

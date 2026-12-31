@@ -11,12 +11,9 @@
 
 #include "../lib/serializer/GameConnectionID.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class PlayerColor;
 class MetaString;
 struct CPackForClient;
-
-VCMI_LIB_NAMESPACE_END
 
 enum class EServerState : ui8
 {
@@ -51,4 +48,13 @@ public:
 	/// DMB (S170): the game is over (everyone lost, or a human won); stock shuts the server down here at once
 	virtual void endGameWhenClientsLeave() { setState(EServerState::SHUTDOWN); }
 	virtual bool gameHasEnded() const { return getState() == EServerState::SHUTDOWN; }
+	/// Whether game handler may write saved games to disk
+	virtual bool canSaveGame() const = 0;
+
+	/// Sends pack to clients and runs task before applying the pack, so clients can react to it while server is busy
+	virtual void applyPackAfter(CPackForClient & pack, const std::function<void()> & taskBeforeApply)
+	{
+		taskBeforeApply();
+		applyPack(pack);
+	}
 };

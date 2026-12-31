@@ -33,6 +33,10 @@ private:
 
 	std::optional<Rect> scrollBounds;
 
+	/// If true, touch-panning (GESTURE) is only accepted within this slider's own bounds,
+	/// ignoring scrollBounds (which still applies to WHEEL events).
+	bool restrictGestureToOwnBounds = false;
+
 	/// how many elements are visible simultaneously
 	int capacity;
 	/// number of highest position, or 0 if there is only one
@@ -61,6 +65,10 @@ private:
 	std::optional<PlayerColor> colour;
 	void applyColour();
 
+	/// True while a touch-initiated thumb drag is active.
+	/// Used by gesturePanning to decide whether to use one-to-one thumb tracking.
+	bool touchDragging;
+
 	void updateSliderPos();
 	void updateSlider();
 
@@ -72,6 +80,8 @@ public:
 	/// If set, mouse scroll will only scroll slider when inside of this area
 	void setScrollBounds(const Rect & bounds );
 	void clearScrollBounds();
+
+	void setRestrictGestureToOwnBounds(bool on);
 
 	/// Value modifiers
 	void scrollTo(int value, bool callCallbacks = true);
@@ -101,6 +111,8 @@ public:
 	void clickReleased(const Point & cursorPosition) override;
 	void mouseDragged(const Point & cursorPosition, const Point & lastUpdateDistance) override;
 	void gesturePanning(const Point & initialPosition, const Point & currentPosition, const Point & lastUpdateDistance) override;
+	void gestureCanceled() override;
+	void gesture(bool on, const Point & initialPosition, const Point & finalPosition) override;
 	void showAll(Canvas & to) override;
 
 	using SliderMovingFunctor = std::function<void(int)>;

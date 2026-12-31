@@ -9,12 +9,8 @@
 */
 #pragma once
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 class JsonNode;
 class ResourcePath;
-
-VCMI_LIB_NAMESPACE_END
 
 namespace NK2AI
 {
@@ -30,14 +26,14 @@ namespace NK2AI
 		int pathfinderBucketsCount;
 		int pathfinderBucketSize;
 		float maxGoldPressure;
+		float retreatThresholdRelative;
+		float retreatThresholdAbsolute;
 		float safeAttackRatio;
 		float maxArmyLossTarget;
 		bool allowObjectGraph;
 		bool useTroopsFromGarrisons;
-		bool useOneWayMonoliths;
 		bool updateHitmapOnTileReveal;
 		bool openMap;
-		bool useFuzzy;
 
 	public:
 		explicit Settings(int difficultyLevel);
@@ -45,6 +41,8 @@ namespace NK2AI
 		int getMaxPass() const { return maxPass; }
 		int getMaxPriorityPass() const { return maxPriorityPass; }
 		float getMaxGoldPressure() const { return maxGoldPressure; }
+		float getRetreatThresholdRelative() const { return retreatThresholdRelative; }
+		float getRetreatThresholdAbsolute() const { return retreatThresholdAbsolute; }
 		float getSafeAttackRatio() const { return safeAttackRatio; }
 		float getMaxArmyLossTarget() const { return maxArmyLossTarget; }
 		int getMaxRoamingHeroes() const { return maxRoamingHeroes; }
@@ -56,9 +54,7 @@ namespace NK2AI
 		int getPathfinderBucketSize() const { return pathfinderBucketSize; }
 		bool isObjectGraphAllowed() const { return allowObjectGraph; }
 		bool isGarrisonTroopsUsageAllowed() const { return useTroopsFromGarrisons; }
-		bool isOneWayMonolithUsageAllowed() const { return useOneWayMonoliths; }
 		bool isUpdateHitmapOnTileReveal() const { return updateHitmapOnTileReveal; }
 		bool isOpenMap() const { return openMap; }
-		bool isUseFuzzy() const { return useFuzzy; }
 	};
 }

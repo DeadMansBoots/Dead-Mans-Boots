@@ -12,9 +12,9 @@ The installer is not signed yet, so Windows may say it protected your PC. Choose
 
 ## Known problems and in construction
 
-Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.15, a test build for playtesting.
+Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.16, a test build for playtesting.
 
-In beta 19.15:
+In beta 19.16:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ In beta 19.15:
 | Music in a watched game | Partly built | 40% |
 | Gameplay data recording to a folder on your PC | Partly built | 60% |
 | A Game Colors page in the launcher, with a preview of the menus, Seat Settings, the hot seat window and the campaign list among them | Partly built | 70% |
-| "Retry" for mods that could not be downloaded | Working | 80% |
+| "Retry" for mods that could not be downloaded | Partly built | 70% |
 | Dark and gold look, the game's own lettering in the launcher, bigger map sizes | Partly built | 60% |
 | Letting people join a running game, and coming back after a dropped connection | Partly built | 70% |
 | Coming back to your seat after a crash or a restart of the PC | Partly built | 70% |
@@ -61,9 +61,9 @@ In beta 19.15:
 | The underground made like a second overworld, a tick on the Underground page (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 | Special buildings from the original maps: Template, Random, Off or On, and how many (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 
-Known problems in beta 19.15: With OmniAI 0.2.4 closing the game during its turn can, rarely, take up to 20 seconds; with OmniAI 0.2.3 about one time in four takes 10 to 30 seconds or longer. Players with older and newer files of the same mods were tried together without a difference, but not in a long game: get the same files if the game tells you that yours differ. A seat's own hero name, hero portrait and town name are switched off for now. Not yet shown working: the turn time on the bars in a battle, in a hot-seat game and for someone watching. The picture of the map your settings will make needs OmniMapGen 0.3.34 or newer, and OmniMapGen 0.3.36 or newer to color each region by its terrain and to show the underground's cave floor with the solid rock left empty; older versions color regions by their kind and fill the underground. The picture shows what your settings make, not the exact map you get when you press Begin, and it leaves out portals, underground passages and neutral towns. The Random water content's range needs OmniMapGen 0.3.36 or newer to draw the amount from it. The newer map generator settings need OmniMapGen 0.3.37 or later; without it they are not there. Not yet shown working: scrolling the template panel. After going back to the older version of a mod you installed anyway, switch the mod on again in the mod list. Not yet shown in a game: chat lines from several players at once in their own colors (seen for one player so far); resizing the chat by dragging it; the brown leather behind a campaign's opening screen and behind a loading screen started by loading a save during a game.
+Known problems in beta 19.16: This version moves to a new game engine and a new way of drawing, and it has had little play. Menus, buttons or the mouse pointer may look different from 19.15: report what looks wrong. Not yet shown working in this version: "Retry", typing in the game's windows, casting a spell in a battle, and coming back in the middle of a battle.
 
-Next version, not in beta 19.15:
+Next version, not in beta 19.16:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ Every mod lives in its own repository, wherever its author keeps it, and DMB's o
 
 ## Building from source
 
-The `dmb` branch holds DMB's changes on top of VCMI 1.7.5, and it builds the way VCMI does: see VCMI's [Windows build guide](docs/developers/Building_Windows.md) and the other guides beside it. VCMI's own readme is still in [docs](docs/Readme.md).
+The `dmb` branch holds DMB's changes on top of VCMI 1.8.0, and it builds the way VCMI does: see VCMI's [Windows build guide](docs/developers/Building_Windows.md) and the other guides beside it. VCMI's own readme is still in [docs](docs/Readme.md).
 
 ## Credits and license
 

@@ -22,8 +22,6 @@
 #include <boost/crc.hpp>
 #include <boost/filesystem/fstream.hpp>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 using Lines = std::vector<std::string>;
@@ -158,5 +156,3 @@ const std::map<std::string, ModFiles::InstalledMod> & ModFiles::activeMods()
 	}();
 	return mods;
 }
-
-VCMI_LIB_NAMESPACE_END

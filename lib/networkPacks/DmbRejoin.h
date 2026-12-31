@@ -13,8 +13,6 @@
 #include "../StartInfo.h"
 #include "../modding/ModFiles.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB: hot join step 1. The secret a client must show to take its seats back after its connection dropped (setting server.allowRejoin). The server makes it
 /// and sends it to that client alone, once its interface is ready; it is in no broadcast, no lobby state and no log.
 struct DLL_LINKAGE RejoinSecret : public CPackForClient
@@ -26,6 +24,18 @@ struct DLL_LINKAGE RejoinSecret : public CPackForClient
 	template <typename Handler> void serialize(Handler & h)
 	{
 		h & secret;
+	}
+};
+
+/// DMB: hot join step 1. A client says that its interface is there and can take packs: it is given its secret for coming back, and its turn again if it came back
+/// in the middle of it. VCMI 1.8.0 no longer sends this pack and keeps it as a dead number (RegisterTypes.h, 260); it is ours now
+struct DLL_LINKAGE AdvInterfaceReady final : public CPackForServer
+{
+	void visitTyped(ICPackVisitor & visitor) override;
+
+	template <typename Handler> void serialize(Handler & h)
+	{
+		h & static_cast<CPackForServer &>(*this);
 	}
 };
 
@@ -311,5 +321,3 @@ struct DLL_LINKAGE JoinPolicy : public CLobbyPackToServer
 		h & allowRejoin;
 	}
 };
-
-VCMI_LIB_NAMESPACE_END

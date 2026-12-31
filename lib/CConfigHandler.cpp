@@ -14,11 +14,11 @@
 #include "GameConstants.h"
 #include "VCMIDirs.h"
 #include "json/JsonUtils.h"
+#include "json/JsonValidator.h"
 
 #include <boost/filesystem.hpp>
 #include <boost/filesystem/fstream.hpp>
 
-VCMI_LIB_NAMESPACE_BEGIN
 
 SettingsStorage settings;
 SettingsStorage persistentStorage;
@@ -115,29 +115,38 @@ static void removeUnfinishedSaves(const boost::filesystem::path & file)
 	}
 }
 
-void SettingsStorage::init(const std::string & dataFilename, const std::string & schema)
+void SettingsStorage::init(const std::string & dataFilename, const std::string & schemaName)
 {
 	this->dataFilename = dataFilename;
-	this->schema = schema;
 
 	JsonPath confName = JsonPath::builtin(dataFilename);
 
+	auto * userConfigs = CResourceHandler::get("config");
+
+	// default values shipped with the game, if any
 	config = JsonUtils::assembleFromFiles(confName.getOriginalName());
 
-	// Probably new install. Create config file to save settings to
-	if (!CResourceHandler::get("local")->existsResource(confName))
+	if (userConfigs->existsResource(confName))
 	{
-		CResourceHandler::get("local")->createResource(dataFilename);
-		if(schema.empty())
+		JsonNode userConfig(confName, *userConfigs);
+		JsonUtils::merge(config, userConfig);
+	}
+	else
+	{
+		// Probably new install. Create config file to save settings to
+		userConfigs->createResource(dataFilename);
+		if(schemaName.empty())
 			invalidateNode(std::vector<std::string>());
 	}
 	if(const auto saved = CResourceHandler::get()->getResourceName(confName))
 		removeUnfinishedSaves(*saved);
 
-	if(!schema.empty())
+	if(!schemaName.empty())
 	{
-		JsonUtils::maximize(config, schema);
-		JsonUtils::validate(config, schema, "settings");
+		JsonValidator validator;
+		schema = validator.getSchema(schemaName);
+		JsonUtils::maximize(config, schemaName);
+		validator.validate(config, schemaName, "settings");
 	}
 }
 
@@ -151,10 +160,10 @@ void SettingsStorage::invalidateNode(const std::vector<std::string> &changedPath
 
 	JsonNode savedConf = config;
 	savedConf.Struct().erase("session");
-	if(!schema.empty())
+	if(!schema.isNull())
 		JsonUtils::minimize(savedConf, schema);
 
-	writeWholeFile(*CResourceHandler::get()->getResourceName(JsonPath::builtin(dataFilename)), savedConf.toString());
+	writeWholeFile(*CResourceHandler::get("config")->getResourceName(JsonPath::builtin(dataFilename)), savedConf.toString());
 }
 
 JsonNode & SettingsStorage::getNode(const std::vector<std::string> & path)
@@ -277,9 +286,38 @@ JsonNode & Settings::operator[](const std::string & value)
 	return node[value];
 }
 
+EDisplayMode getDisplayMode()
+{
+	if(!settings["video"]["fullscreen"].Bool())
+		return EDisplayMode::WINDOWED;
+	if(settings["video"]["fullscreenExclusive"].Bool())
+		return EDisplayMode::FULLSCREEN_EXCLUSIVE;
+	return EDisplayMode::FULLSCREEN;
+}
+
+void setDisplayMode(EDisplayMode mode)
+{
+	if(mode == EDisplayMode::WINDOWED)
+	{
+		Settings fullscreen = settings.write["video"]["fullscreen"];
+		fullscreen->Bool() = false;
+		return;
+	}
+
+	Settings fullscreenExclusive = settings.write["video"]["fullscreenExclusive"];
+	fullscreenExclusive->Bool() = mode == EDisplayMode::FULLSCREEN_EXCLUSIVE;
+
+	Settings fullscreen = settings.write["video"]["fullscreen"];
+	fullscreen->Bool() = true;
+}
+
+void toggleFullscreenMode()
+{
+	Settings fullscreen = settings.write["video"]["fullscreen"];
+	fullscreen->Bool() = !fullscreen->Bool();
+}
+
 // Force instantiation of the SettingsStorage::NodeAccessor class template.
 // That way method definitions can sit in the cpp file
 template struct SettingsStorage::NodeAccessor<SettingsListener>;
 template struct SettingsStorage::NodeAccessor<Settings>;
-
-VCMI_LIB_NAMESPACE_END

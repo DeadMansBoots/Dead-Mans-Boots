@@ -15,8 +15,6 @@
 #include "Updaters.h"
 #include "Propagators.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 constexpr bool cachingEnabled = true;
 static std::atomic<int32_t> globalCounter = 1;
 
@@ -198,7 +196,9 @@ void CBonusSystemNode::attachTo(CBonusSystemNode & parent)
 		parent.children.push_back(this);
 	}
 
-	parent.nodeHasChanged();
+	// The new branch was invalidated by attachToSource. Adding it does not
+	// change the parent or existing branches; propagation invalidates every
+	// node whose bonuses actually change.
 }
 
 void CBonusSystemNode::attachToSource(const CBonusSystemNode & parent)
@@ -249,6 +249,7 @@ void CBonusSystemNode::detachFrom(CBonusSystemNode & parent)
 				nodeShortInfo(), static_cast<int>(nodeType), parent.nodeShortInfo(), static_cast<int>(parent.nodeType));
 		}
 	}
+
 	parent.nodeHasChanged();
 }
 
@@ -569,6 +570,8 @@ void CBonusSystemNode::limitBonuses(const BonusList &allBonuses, BonusList &out)
 {
 	assert(&allBonuses != &out); //todo should it work in-place?
 
+	std::map<SpellID, std::map<int, BonusList>> spellBonuses;
+
 	BonusList undecided = allBonuses;
 	BonusList & accepted = out;
 
@@ -588,6 +591,11 @@ void CBonusSystemNode::limitBonuses(const BonusList &allBonuses, BonusList &out)
 			else if(decision == ILimiter::EDecision::ACCEPT)
 			{
 				accepted.push_back(b);
+				if (b->source == BonusSource::SPELL_EFFECT && b->type != BonusType::SPELL_CAST_COUNTER)
+				{
+					SpellWithMasteryID id = b->sid.as<SpellWithMasteryID>();
+					spellBonuses[id.getSpellID()][id.getMastery()].push_back(b);
+				}
 				undecided.erase(i);
 				i--; continue;
 			}
@@ -596,8 +604,25 @@ void CBonusSystemNode::limitBonuses(const BonusList &allBonuses, BonusList &out)
 		}
 
 		if(undecided.size() == undecidedCount) //we haven't moved a single bonus -> limiters reached a stable state
-			return;
+			break;
 	}
+
+	// if under multiple casts of the same spell, only effects with the highest mastery apply
+	for (auto const& [id, effectsMap] : spellBonuses)
+	{
+		for(auto const& [mastery, bonuses] : effectsMap)
+		{
+			if (mastery < effectsMap.rbegin()->first)
+			{
+				for (const auto & bonus : bonuses)
+				{
+					int i = vstd::find_pos(accepted, bonus);
+					accepted.erase(i);
+				}
+			}
+		}
+	}
+
 }
 
 void CBonusSystemNode::nodeHasChanged()
@@ -620,5 +645,3 @@ int32_t CBonusSystemNode::getTreeVersion() const
 {
 	return nodeChanged;
 }
-
-VCMI_LIB_NAMESPACE_END

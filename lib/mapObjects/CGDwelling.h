@@ -14,11 +14,9 @@
 
 #include "army/CArmedInstance.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 class CGDwelling;
 
-class DLL_LINKAGE CGDwellingRandomizationInfo
+class CGDwellingRandomizationInfo
 {
 public:
 	std::set<FactionID> allowedFactions;
@@ -47,7 +45,7 @@ public:
 	const IOwnableObject * asOwnable() const final;
 	ResourceSet dailyIncome() const override;
 	std::vector<CreatureID> providedCreatures() const override;
-	AnimationPath getKingdomOverviewImage() const;
+	AnimationPath getKingdomOverviewImage() const override;
 	/// DMB (S632, K, November 29th: "craeture generation structures should also offer the upgrade versions ... let's just make all versions have both
 	/// by default. with the setting off, the game behaves as it does in vanilla"): each level also offers the upgrades of its creatures and the
 	/// creatures they upgrade from, from the level's one pool. Called once at the start of a game when the Extra Option is on
@@ -66,10 +64,10 @@ private:
 	void newTurn(IGameEventCallback & gameEvents, IGameRandomizer & gameRandomizer) const override;
 	void setPropertyDer(ObjProperty what, ObjPropertyID identifier) override;
 	void battleFinished(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const BattleResult &result) const override;
-	void blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer) const override;
+	void blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer, const JsonNode & visitState) const override;
 	std::vector<Component> getPopupComponents(PlayerColor player) const override;
-	std::string getPopupText(PlayerColor player) const override;
-	std::string getPopupText(const CGHeroInstance * hero) const override;
+	MetaString getPopupText(PlayerColor player) const override;
+	MetaString getPopupText(const CGHeroInstance * hero) const override;
 	bool wasVisited (PlayerColor player) const override;
 
 	void updateGuards(IGameEventCallback & gameEvents) const;
@@ -89,5 +87,3 @@ public:
 	}
 };
 
-
-VCMI_LIB_NAMESPACE_END

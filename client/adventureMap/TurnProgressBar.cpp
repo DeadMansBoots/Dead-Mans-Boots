@@ -16,9 +16,10 @@
 #include "../GameInstance.h"
 #include "../render/Colors.h"
 #include "../render/Graphics.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../render/IFont.h"
-#include "../render/IImage.h"
+#include "render/IImage.h"
+#include "render/IScreenHandler.h"
 #include "../render/IRenderHandler.h"
 #include "../widgets/TextControls.h"
 
@@ -202,7 +203,7 @@ void TurnProgressBar::takeSnapshot(int day)
 	const auto & cb = GAME->interface()->cb;
 	// this client's game state holds every player's heroes and towns (stock sends every pack to every client); the callback hands out the state of a player who is not this
 	// client's enemy, so it is the player's own and an ally's (CGameInfoCallback::hasAccess)
-	const PlayerState * state = cb->getPlayerState(player, false);
+	const PlayerState * state = cb->tryGetPlayerState(player);
 	if(!state)
 	{
 		// the list holds only players the callback grants (TurnProgressBars::members), so this is a fault: said in the log, and the bar stays empty until the next day
@@ -232,13 +233,13 @@ void TurnProgressBar::update()
 	const auto & cb = GAME->interface()->cb;
 	// the new day has reset every player's movement, mana and building in the game state (NewTurn), before any player acts on it: one snapshot a day serves
 	// simultaneous, sequential and hot-seat turns alike. A game loaded from a save has no snapshot yet: it is taken now, and the bar reads what is done since
-	const int day = cb->getDate(Date::DAY);
+	const int day = cb->getCalendar().getCurrentDay();
 	if(day != snapshotDay)
 		takeSnapshot(day);
 	else if(snapshotTaken)
 	{
 		// a hero hired or freed during the turn joins the bar with the movement it has when first seen
-		if(const PlayerState * state = cb->getPlayerState(player, false))
+		if(const PlayerState * state = cb->tryGetPlayerState(player))
 		{
 			// S015 (K, October 31st: "it needs to track all move juice"): movement given during the turn (a stable, a spell) is more to walk, and not a
 			// walk taken back
@@ -270,7 +271,7 @@ void TurnProgressBar::endTurn()
 {
 	if(!GAME->interface() || !GAME->interface()->cb)
 		return;
-	endedDay = GAME->interface()->cb->getDate(Date::DAY);
+	endedDay = GAME->interface()->cb->getCalendar().getCurrentDay();
 	// through compute(), which reads 100 for an ended turn and keeps a test's fixed fill (DMB_BAR_FORCE): setting 100 here could draw a held bar full
 	// until the next quarter-second update (the likely cause of the full tan and purple bars in the October 24th pictures)
 	if(endedDay == snapshotDay)
@@ -304,7 +305,7 @@ int TurnProgressBar::compute() const
 	if(!snapshotTaken || !GAME->interface() || !GAME->interface()->cb)
 		return 0;
 	const auto & cb = GAME->interface()->cb;
-	const PlayerState * state = cb->getPlayerState(player, false);
+	const PlayerState * state = cb->tryGetPlayerState(player);
 	if(!state)
 		return 0;
 	// what is still possible is read from the game state every client has, so the same player reads the same on every client
@@ -349,7 +350,7 @@ bool TurnProgressBar::canStillMove(const CGHeroInstance * hero)
 		return false;
 	const auto & cb = GAME->interface()->cb;
 	const int3 at = hero->visitablePos();
-	const TerrainTile * from = cb->getTile(at, false);
+	const TerrainTile * from = cb->tryGetTile(at);
 	if(!from)
 		return true;
 	PathfinderOptions options(*cb);
@@ -361,8 +362,8 @@ bool TurnProgressBar::canStillMove(const CGHeroInstance * hero)
 			if(dx == 0 && dy == 0)
 				continue;
 			const int3 to(at.x + dx, at.y + dy, at.z);
-			const TerrainTile * tile = cb->isInTheMap(to) ? cb->getTile(to, false) : nullptr;
-			if(tile && (tile->isClear(from) || tile->visitable()) && helper.getMovementCost(at, to, from, tile, left, false) <= left)
+			const TerrainTile * tile = cb->isInTheMap(to) ? cb->tryGetTile(to) : nullptr;
+			if(tile && (tile->isClear(from) || tile->visitable()) && helper.getMovementCost(at, to, hero->inBoat() ? EPathfindingLayer::SAIL : EPathfindingLayer::LAND, left, false, from, tile) <= left)
 				return true;
 		}
 	}
@@ -386,12 +387,26 @@ void TurnProgressBar::tick(uint32_t msPassed)
 	if(percent != loggedPercent)
 	{
 		loggedPercent = percent;
-		logGlobal->info("BARPERCENT player=%s name=%s day=%d percent=%d", player.toString(), playerName, GAME->interface()->cb->getDate(Date::DAY), percent);
+		logGlobal->info("BARPERCENT player=%s name=%s day=%d percent=%d", player.toString(), playerName, GAME->interface()->cb->getCalendar().getCurrentDay(), percent);
 	}
 }
 
 void TurnProgressBar::drawOutlined(Canvas & to, OutlinedText & kept, const std::string & text, const Point & centre, EFonts fontId, const ColorRGBA & colour)
 {
+	if(ENGINE->screenHandler().isGpuRenderingEnabled())
+	{
+		// VCMI 1.8.0 keeps each text as a picture on the graphics card (TextTextureCache): the nine draws cost next to nothing there, while a kept image of our own
+		// would be sent to the card again in every frame
+		const auto & font = ENGINE->renderHandler().loadFont(fontId);
+		const Point size(static_cast<int>(font->getStringWidth(text)) + 2, static_cast<int>(font->getLineHeight()) + 2);
+		const Point at = centre - size / 2;
+		for(int dx = -1; dx <= 1; ++dx)
+			for(int dy = -1; dy <= 1; ++dy)
+				if(dx != 0 || dy != 0)
+					to.drawText(at + Point(1 + dx, 1 + dy), fontId, Colors::BLACK, ETextAlignment::TOPLEFT, text);
+		to.drawText(at + Point(1, 1), fontId, colour, ETextAlignment::TOPLEFT, text);
+		return;
+	}
 	if(!kept.image || kept.text != text || !(kept.colour == colour))
 	{
 		const auto & font = ENGINE->renderHandler().loadFont(fontId);
@@ -866,7 +881,7 @@ std::vector<PlayerColor> TurnProgressBars::members() const
 	// a player still in the game whose state the callback grants (the viewer and the viewer's allies, CGameInfoCallback::hasAccess); an eliminated one loses the bar
 	const auto inGame = [&cb](PlayerColor player)
 	{
-		const PlayerState * state = cb->getPlayerState(player, false);
+		const PlayerState * state = cb->tryGetPlayerState(player);
 		return state && state->status == EPlayerStatus::INGAME;
 	};
 	// a spectator plays no turn of its own (its colour is no player's, and the game holds no state for it), and sees every player's bar (K, November 5th: "Observers should see
@@ -1073,7 +1088,7 @@ void TurnProgressBars::placeTimer()
 	{
 		for(const auto & seat : cb->getStartInfo()->playerInfos)
 		{
-			if(!seat.second.isControlledByHuman() || cb->getPlayerStatus(seat.first, false) != EPlayerStatus::INGAME)
+			if(!seat.second.isControlledByHuman() || cb->getPlayerStatus(seat.first) != EPlayerStatus::INGAME)
 				continue;
 			if(std::none_of(bars.begin(), bars.end(), [&seat](const auto & b){ return b->getPlayer() == seat.first; }))
 				seats.push_back(seat.first);
@@ -1173,6 +1188,17 @@ void TurnProgressBars::showAll(Canvas & to)
 
 void TurnProgressBars::show(Canvas & to)
 {
+	// since VCMI 1.8.0 the map lies under the screen on the graphics card and is not painted into it: what was drawn over it last is wiped here, or the glass
+	// gets darker with every frame and a bar that moved stays where it was
+	std::vector<Rect> drawn = overMapAreas();
+	if(ENGINE->screenHandler().isGpuRenderingEnabled())
+	{
+		for(const auto * areas : {&drawnLast, &drawn})
+			for(const Rect & area : *areas)
+				if(const Rect wiped = area.intersect(mapArea); wiped.w > 0 && wiped.h > 0)
+					to.drawColor(wiped, ColorRGBA(0, 0, 0, 0));
+		drawnLast = drawn;
+	}
 	// the folded strip's squares are children (TurnBarColourSquare) and draw themselves
 	CIntObject::show(to);
 }
@@ -1181,6 +1207,14 @@ std::vector<Rect> TurnProgressBars::takeRepaintAreas()
 {
 	std::vector<Rect> areas = std::move(vacated);
 	vacated.clear();
+	const auto drawn = overMapAreas();
+	areas.insert(areas.end(), drawn.begin(), drawn.end());
+	return areas;
+}
+
+std::vector<Rect> TurnProgressBars::overMapAreas() const
+{
+	std::vector<Rect> areas;
 	// S564: the enemy timers box lies over the map like the bars
 	if(enemyBox && enemyBox->drawnArea().w > 0)
 		areas.push_back(enemyBox->drawnArea());

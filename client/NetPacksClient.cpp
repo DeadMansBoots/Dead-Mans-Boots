@@ -43,7 +43,6 @@
 #include "../lib/GameLibrary.h"
 #include "../lib/mapping/CMap.h"
 #include "../lib/VCMIDirs.h"
-#include "../lib/spells/CSpellHandler.h"
 #include "../lib/CSoundBase.h"
 #include "../lib/StartInfo.h"
 #include "../lib/CConfigHandler.h"
@@ -131,6 +130,52 @@ void callBattleInterfaceIfPresentForBothSides(CClient & cl, const BattleID & bat
 	}
 }
 
+/// as in H3, the AI keeps playing if the prompt after its turn is left unanswered
+static constexpr uint32_t aiSoloPromptTimeoutMs = 2000;
+
+/// gosolo replaces the very interfaces a netpack visitor iterates over, so it runs after the visitor
+static void requestAiSoloToggle(EAiSoloMode mode, bool ownVision = false)
+{
+	ENGINE->dispatchMainThread([mode, ownVision]()
+	{
+		if(GAME->server().client)
+			GAME->server().client->toggleAiSolo(mode, ownVision);
+	});
+}
+
+/// Gives control back, but never in the middle of a turn the AI is still playing
+static void requestAiSoloStop()
+{
+	if(!settings["session"]["aiSolo"].Bool())
+		return;
+
+	const PlayerColor player = GAME->interface() ? GAME->interface()->playerID : PlayerColor::NEUTRAL;
+
+	if(GAME->server().client && GAME->server().client->gameState().actingPlayers.count(player))
+	{
+		// taking over now would leave the half finished turn of the AI behind
+		Settings session = settings.write["session"];
+		session["aiSoloStopRequested"].Bool() = true;
+
+		GAME->server().getGameChat().onNewSystemMessageReceived(
+			LIBRARY->generaltexth->translate("vcmi.adventureMap.aiSoloStopsNextTurn"));
+		return;
+	}
+
+	requestAiSoloToggle(EAiSoloMode::NONE);
+}
+
+static void showEagleEyeLearnedSpellsDialog(CClient & cl, ObjectInstanceID heroId, const std::set<SpellID> & spells, PlayerColor player)
+{
+	if(spells.empty())
+		return;
+
+	const auto * hero = cl.gameInfo().getHero(heroId);
+	assert(hero);
+	// spells learned at the start of a battle arrive with the battle window already open, which hides the info bar
+	callInterfaceIfPresent(cl, player, &CGameInterface::showInfoDialog, EInfoWindowMode::MODAL, UIHelper::getEagleEyeInfoWindowText(*hero, spells), UIHelper::getSpellsComponents(spells), soundBase::soundID(0));
+}
+
 void ApplyClientNetPackVisitor::visitSetResources(SetResources & pack)
 {
 	//todo: inform on actual resource set transferred
@@ -173,7 +218,7 @@ void ApplyClientNetPackVisitor::visitSetSecSkill(SetSecSkill & pack)
 void ApplyClientNetPackVisitor::visitHeroVisitCastle(HeroVisitCastle & pack)
 {
 	const CGHeroInstance *h = cl.gameInfo().getHero(pack.hid);
-	
+
 	if(pack.start())
 	{
 		callInterfaceIfPresent(cl, h->tempOwner, &IGameEventsReceiver::heroVisitsTown, h, gs.getTown(pack.tid));
@@ -195,6 +240,7 @@ void ApplyClientNetPackVisitor::visitSetMana(SetMana & pack)
 void ApplyClientNetPackVisitor::visitSetMovePoints(SetMovePoints & pack)
 {
 	const CGHeroInstance *h = cl.gameInfo().getHero(pack.hid);
+	callAllInterfaces(cl, &CGameInterface::invalidatePaths);
 	callInterfaceIfPresent(cl, h->tempOwner, &IGameEventsReceiver::heroMovePointsChanged, h);
 }
 
@@ -233,18 +279,20 @@ static void refreshTradeWindow(std::initializer_list<PlayerColor> notified, Obje
 
 static void dispatchGarrisonChange(CClient & cl, ObjectInstanceID army1, ObjectInstanceID army2)
 {
-	auto obj1 = cl.gameInfo().getObj(army1);
+	auto obj1 = cl.gameInfo().tryGetObj(army1);
 	if(!obj1)
 	{
 		logNetwork->error("Cannot find army with pack.id %d", army1.getNum());
 		return;
 	}
 
+	// army affects movement, e.g. creatures that are not native to the terrain slow the hero down
+	callAllInterfaces(cl, &CGameInterface::invalidatePaths);
 	callInterfaceIfPresent(cl, obj1->tempOwner, &IGameEventsReceiver::garrisonsChanged, army1, army2);
 
 	if(army2 != ObjectInstanceID() && army2 != army1)
 	{
-		auto obj2 = cl.gameInfo().getObj(army2);
+		auto obj2 = cl.gameInfo().tryGetObj(army2);
 		if(!obj2)
 		{
 			logNetwork->error("Cannot find army with pack.id %d", army2.getNum());
@@ -317,8 +365,9 @@ void ApplyClientNetPackVisitor::visitBulkEraseArtifacts(BulkEraseArtifacts & pac
 
 void ApplyClientNetPackVisitor::visitBulkMoveArtifacts(BulkMoveArtifacts & pack)
 {
+	const auto srcOwner = cl.gameState().getOwner(pack.srcArtHolder);
 	const auto dstOwner = cl.gameState().getOwner(pack.dstArtHolder);
-	const auto applyMove = [this, &pack, dstOwner](const std::vector<MoveArtifactInfo> & artsPack)
+	const auto applyMove = [this, &pack, srcOwner, dstOwner](const std::vector<MoveArtifactInfo> & artsPack)
 	{
 		for(const auto & slotToMove : artsPack)
 		{
@@ -330,6 +379,9 @@ void ApplyClientNetPackVisitor::visitBulkMoveArtifacts(BulkMoveArtifacts & pack)
 				callInterfaceIfPresent(cl, pack.interfaceOwner, &IGameEventsReceiver::askToAssembleArtifact, dstLoc);
 			if(pack.interfaceOwner != dstOwner)
 				callInterfaceIfPresent(cl, dstOwner, &IGameEventsReceiver::artifactMoved, srcLoc, dstLoc);
+			// The owner of the source hero may be an ally trading in the same exchange window
+			if(srcOwner != pack.interfaceOwner && srcOwner != dstOwner)
+				callInterfaceIfPresent(cl, srcOwner, &IGameEventsReceiver::artifactMoved, srcLoc, dstLoc);
 		}
 	};
 
@@ -371,7 +423,7 @@ void ApplyClientNetPackVisitor::visitDisassembledArtifact(DisassembledArtifact &
 void ApplyClientNetPackVisitor::visitHeroVisit(HeroVisit & pack)
 {
 	auto hero = cl.gameInfo().getHero(pack.heroId);
-	auto obj = cl.gameInfo().getObj(pack.objId, false);
+	auto obj = cl.gameInfo().tryGetObj(pack.objId);
 	callInterfaceIfPresent(cl, pack.player, &IGameEventsReceiver::heroVisit, hero, obj, pack.starting);
 }
 
@@ -383,7 +435,7 @@ void ApplyClientNetPackVisitor::visitNewTurn(NewTurn & pack)
 	{
 		const auto & newWeek = *pack.newWeekNotification;
 
-		std::string str = newWeek.text.toString();
+		std::string str = newWeek.text.toString(&GAME->translator());
 		callAllInterfaces(cl, &CGameInterface::showInfoDialog, newWeek.type, str, newWeek.components,(soundBase::soundID)newWeek.soundID);
 	}
 }
@@ -428,7 +480,7 @@ void ApplyClientNetPackVisitor::visitPlayerEndsGame(PlayerEndsGame & pack)
 {
 	// DMB (S077 R8): who won or lost, and on which day, in this PC's play log (the pack reaches every client already)
 	PlayRecorder::get().event("result", "\"player\":\"" + pack.player.toString() + "\",\"result\":\""
-		+ (pack.victoryLossCheckResult.victory() ? "victory" : "defeat") + "\",\"day\":" + std::to_string(cl.gameInfo().getDate(Date::DAY)));
+		+ (pack.victoryLossCheckResult.victory() ? "victory" : "defeat") + "\",\"day\":" + std::to_string(cl.gameInfo().getCalendar().getCurrentDay()));
 	callAllInterfaces(cl, &IGameEventsReceiver::gameOver, pack.player, pack.victoryLossCheckResult);
 
 	// DMB (S611, S170): the seat of a player who left is still marked human and is played by an AI on the host's PC. Its defeat was taken for the host's own: the host, who
@@ -480,17 +532,22 @@ void ApplyClientNetPackVisitor::visitPlayerEndsGame(PlayerEndsGame & pack)
 		}
 	}
 
-	// In auto testing pack.mode we always close client if red pack.player won or lose
-	if(!settings["session"]["testmap"].isNull() && pack.player == PlayerColor(0))
+	if(!settings["session"]["testmap"].isNull())
 	{
-		logAi->info("Red player %s. Ending game.", pack.victoryLossCheckResult.victory() ? "won" : "lost");
+		// In auto testing mode close client once game is over for all players
+		bool allPlayersEndedGame = std::none_of(gs.players.begin(), gs.players.end(), [](const auto & player)
+		{
+			return player.second.status == EPlayerStatus::INGAME;
+		});
+		if (allPlayersEndedGame)
+		{
+		logAi->info("All players have ended the game. Ending game.");
 
-		if(settings["session"]["spectate"].Bool())
-			GAME->onShutdownRequested(true); // if spectator is active ask to close client or not
-		else if(ENGINE)
-			ENGINE->dispatchMainThread([](){ throw GameShutdownException(); }); // the main loop ends it (thrown here, on the network thread, nothing caught it: abort and a crash dump)
+		if(settings["session"]["spectate"].Bool() || !ENGINE)
+			GAME->onShutdownRequested(settings["session"]["spectate"].Bool()); // if spectator is active ask to close client or not; without a window the network thread ends, and the program with it
 		else
-			headlessQuitRequested = true; // no window: the headless main loop ends
+			ENGINE->dispatchMainThread([](){ throw GameShutdownException(); }); // the main loop ends it (thrown here, on the network thread, nothing caught it: abort and a crash dump)
+		}
 	}
 }
 
@@ -516,7 +573,9 @@ void ApplyClientNetPackVisitor::visitRemoveBonus(RemoveBonus & pack)
 
 void ApplyFirstClientNetPackVisitor::visitRemoveObject(RemoveObject & pack)
 {
-	const CGObjectInstance *o = cl.gameInfo().getObj(pack.objectID);
+	const CGObjectInstance *o = cl.gameInfo().tryGetObj(pack.objectID);
+	if(!o)
+		return;
 	const auto * h = dynamic_cast<const CGHeroInstance*>(o);
 
 	GAME->map().onObjectFadeOut(o, pack.initiator);
@@ -531,7 +590,8 @@ void ApplyFirstClientNetPackVisitor::visitRemoveObject(RemoveObject & pack)
 	{
 		//below line contains little cheat for AI so it will be aware of deletion of enemy heroes that moved or got re-covered by FoW
 		//TODO: loose requirements as next AI related crashes appear, for example another pack.player collects object that got re-covered by FoW, unsure if AI code workarounds this
-		if(gs.isVisibleFor(o, i->first) || (!cl.gameInfo().getPlayerState(i->first)->human && o->ID == Obj::HERO && o->tempOwner != i->first))
+		const auto * playerState = cl.gameInfo().tryGetPlayerState(i->first);
+		if(gs.isVisibleFor(o, i->first) || (playerState && !playerState->human && o->ID == Obj::HERO && o->tempOwner != i->first))
 		{
 			i->second->objectRemoved(o, pack.initiator);
 			if (h && h->inBoat())
@@ -577,7 +637,7 @@ void ApplyClientNetPackVisitor::visitTryMoveHero(TryMoveHero & pack)
 	switch(pack.result)
 	{
 		case TryMoveHero::SUCCESS:
-			GAME->map().onHeroMoved(h, pack.start, pack.end);
+			GAME->map().onHeroMoved(h, pack.start, pack.end, pack.layer);
 			break;
 		case TryMoveHero::EMBARK:
 			GAME->map().onAfterHeroEmbark(h, pack.start, pack.end);
@@ -652,6 +712,19 @@ void ApplyClientNetPackVisitor::visitSetAvailableCreatures(SetAvailableCreatures
 	callInterfaceIfPresent(cl, p, &IGameEventsReceiver::availableCreaturesChanged, dw);
 }
 
+void ApplyClientNetPackVisitor::visitChangeSpells(ChangeSpells & pack)
+{
+	if(!pack.learn || pack.spells.empty())
+		return;
+
+	const auto * hero = cl.gameInfo().getHero(pack.hid);
+	if(!hero)
+		return;
+
+	if (pack.eagleEyeBonus)
+		showEagleEyeLearnedSpellsDialog(cl, pack.hid, pack.spells, hero->tempOwner);
+}
+
 void ApplyClientNetPackVisitor::visitSetHeroesInTown(SetHeroesInTown & pack)
 {
 	const CGTownInstance * t = gs.getTown(pack.tid);
@@ -702,7 +775,9 @@ void ApplyFirstClientNetPackVisitor::visitGiveHero(GiveHero & pack)
 
 void ApplyClientNetPackVisitor::visitInfoWindow(InfoWindow & pack)
 {
-	std::string str = pack.text.toString();
+	std::string str = pack.text.toString(&GAME->translator());
+	if(pack.journalInfo)
+		callInterfaceIfPresent(cl, pack.player, &IGameEventsReceiver::scenarioEventJournalChanged);
 
 	if(!callInterfaceIfPresent(cl, pack.player, &CGameInterface::showInfoDialog, pack.type, str, pack.components,(soundBase::soundID)pack.soundID))
 		logNetwork->warn("We received InfoWindow for not our player...");
@@ -746,7 +821,7 @@ void ApplyClientNetPackVisitor::visitHeroLevelUp(HeroLevelUp & pack)
 {
 	const CGHeroInstance * hero = cl.gameInfo().getHero(pack.heroId);
 	assert(hero);
-	callOnlyThatInterface(cl, pack.player, &CGameInterface::heroGotLevel, hero, pack.primskill, pack.skills, pack.queryID);
+	callOnlyThatInterface(cl, pack.player, &CGameInterface::heroGotLevel, hero, pack.primskill, pack.skills, pack.moreLevelsFollow, pack.questionID);
 }
 
 void ApplyClientNetPackVisitor::visitCommanderLevelUp(CommanderLevelUp & pack)
@@ -756,14 +831,14 @@ void ApplyClientNetPackVisitor::visitCommanderLevelUp(CommanderLevelUp & pack)
 	const auto & commander = hero->getCommander();
 	assert(commander);
 	assert(commander->getArmy()); //is it possible for Commander to exist beyond armed instance?
-	callOnlyThatInterface(cl, pack.player, &CGameInterface::commanderGotLevel, commander, pack.skills, pack.queryID);
+	callOnlyThatInterface(cl, pack.player, &CGameInterface::commanderGotLevel, commander, pack.skills, pack.moreLevelsFollow, pack.questionID);
 }
 
 void ApplyClientNetPackVisitor::visitBlockingDialog(BlockingDialog & pack)
 {
-	std::string str = pack.text.toString();
+	std::string str = pack.text.toString(&GAME->translator());
 
-	if(!callOnlyThatInterface(cl, pack.player, &CGameInterface::showBlockingDialog, str, pack.components, pack.queryID, (soundBase::soundID)pack.soundID, pack.selection(), pack.cancel(), pack.safeToAutoaccept()))
+	if(!callOnlyThatInterface(cl, pack.player, &CGameInterface::showBlockingDialog, str, pack.components, pack.questionID, (soundBase::soundID)pack.soundID, pack.selection(), pack.cancel(), pack.safeToAutoaccept()))
 		logNetwork->warn("We received YesNoDialog for not our player...");
 }
 
@@ -772,7 +847,7 @@ void ApplyClientNetPackVisitor::visitGarrisonDialog(GarrisonDialog & pack)
 	const CGHeroInstance *h = cl.gameInfo().getHero(pack.hid);
 	const CArmedInstance *obj = static_cast<const CArmedInstance*>(cl.gameInfo().getObj(pack.objid));
 
-	callOnlyThatInterface(cl, h->getOwner(), &CGameInterface::showGarrisonDialog, obj, h, pack.removableUnits, pack.queryID, pack.customTitle);
+	callOnlyThatInterface(cl, h->getOwner(), &CGameInterface::showGarrisonDialog, obj, h, pack.questionID, pack.customTitle);
 }
 
 void ApplyClientNetPackVisitor::visitPlayerBack(PlayerBack & pack)
@@ -783,7 +858,7 @@ void ApplyClientNetPackVisitor::visitPlayerBack(PlayerBack & pack)
 	MetaString left;
 	left.appendTextID("vcmi.server.errors.playerLeft");
 	left.replaceName(pack.player);
-	const std::string expected = left.toString();
+	const std::string expected = left.toString(&GAME->translator());
 	for(const auto & window : ENGINE->windows().findWindows<CInfoWindow>())
 		if(window->text && window->text->label && window->text->label->getText() == expected)
 			CInfoWindow::closeAnywhere(window); // another notice or question can lie on it: close() threw then, and the program ended
@@ -939,7 +1014,7 @@ void ApplyClientNetPackVisitor::visitJoinAdmitted(JoinAdmitted & pack)
 	auto seats = cl.aiSeats();
 	for(const auto & [seat, info] : cl.gameInfo().getStartInfo()->playerInfos)
 	{
-		const auto * state = cl.gameInfo().getPlayerState(seat, false);
+		const auto * state = cl.gameInfo().tryGetPlayerState(seat);
 		if(info.inactive && state && state->status == EPlayerStatus::INGAME && !vstd::contains(seats, seat))
 			seats.push_back(seat);
 	}
@@ -979,7 +1054,7 @@ void ApplyClientNetPackVisitor::visitSeatOffer(SeatOffer & pack)
 	MetaString text;
 	text.appendTextID("vcmi.dmb.seatOffer.ask");
 	text.replaceRawString(DmbSeatColours::name(pack.seat));
-	CInfoWindow::showLastingQuestion(text.toString(), [answer]() { answer(true); }, [answer]() { answer(false); });
+	CInfoWindow::showLastingQuestion(text.toString(&GAME->translator()), [answer]() { answer(true); }, [answer]() { answer(false); });
 }
 
 void ApplyClientNetPackVisitor::visitSeatPlayerChanged(SeatPlayerChanged & pack)
@@ -1009,28 +1084,28 @@ void ApplyClientNetPackVisitor::visitRejoinSecret(RejoinSecret & pack)
 
 void ApplyClientNetPackVisitor::visitExchangeDialog(ExchangeDialog & pack)
 {
-	callInterfaceIfPresent(cl, pack.player, &IGameEventsReceiver::heroExchangeStarted, pack.hero1, pack.hero2, pack.queryID);
+	callInterfaceIfPresent(cl, pack.player, &IGameEventsReceiver::heroExchangeStarted, pack.hero1, pack.hero2, pack.questionID);
 }
 
 void ApplyClientNetPackVisitor::visitTeleportDialog(TeleportDialog & pack)
 {
 	const CGHeroInstance *h = cl.gameInfo().getHero(pack.hero);
-	callOnlyThatInterface(cl, h->getOwner(), &CGameInterface::showTeleportDialog, h, pack.channel, pack.exits, pack.impassable, pack.queryID);
+	callOnlyThatInterface(cl, h->getOwner(), &CGameInterface::showTeleportDialog, h, pack.channel, pack.exits, pack.impassable, pack.questionID);
 }
 
 void ApplyClientNetPackVisitor::visitMapObjectSelectDialog(MapObjectSelectDialog & pack)
 {
-	callOnlyThatInterface(cl, pack.player, &CGameInterface::showMapObjectSelectDialog, pack.queryID, pack.icon, pack.title, pack.description, pack.objects);
+	callOnlyThatInterface(cl, pack.player, &CGameInterface::showMapObjectSelectDialog, pack.questionID, pack.icon, pack.title, pack.description, pack.objects);
 }
 
 void ApplyFirstClientNetPackVisitor::visitBattleStart(BattleStart & pack)
 {
 	// Cannot use the usual code because curB is not set yet
-	callOnlyThatBattleInterface(cl, pack.info->getSide(BattleSide::ATTACKER).color, &IBattleEventsReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
+	callOnlyThatBattleInterface(cl, pack.info->getSide(BattleSide::ATTACKER).color, &IBattlePacksReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
 		pack.info->tile, pack.info->getSideHero(BattleSide::ATTACKER), pack.info->getSideHero(BattleSide::DEFENDER));
-	callOnlyThatBattleInterface(cl, pack.info->getSide(BattleSide::DEFENDER).color, &IBattleEventsReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
+	callOnlyThatBattleInterface(cl, pack.info->getSide(BattleSide::DEFENDER).color, &IBattlePacksReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
 		pack.info->tile, pack.info->getSideHero(BattleSide::ATTACKER), pack.info->getSideHero(BattleSide::DEFENDER));
-	callOnlyThatBattleInterface(cl, PlayerColor::SPECTATOR, &IBattleEventsReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
+	callOnlyThatBattleInterface(cl, PlayerColor::SPECTATOR, &IBattlePacksReceiver::battleStartBefore, pack.battleID, pack.info->getSideArmy(BattleSide::ATTACKER), pack.info->getSideArmy(BattleSide::DEFENDER),
 		pack.info->tile, pack.info->getSideHero(BattleSide::ATTACKER), pack.info->getSideHero(BattleSide::DEFENDER));
 }
 
@@ -1041,12 +1116,17 @@ void ApplyClientNetPackVisitor::visitBattleStart(BattleStart & pack)
 
 void ApplyFirstClientNetPackVisitor::visitBattleNextRound(BattleNextRound & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleNewRoundFirst, pack.battleID);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleNewRoundFirst, pack.battleID);
 }
 
 void ApplyClientNetPackVisitor::visitBattleNextRound(BattleNextRound & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleNewRound, pack.battleID);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleNewRound, pack.battleID);
+}
+
+void ApplyClientNetPackVisitor::visitBattleTacticsEnded(BattleTacticsEnded & pack)
+{
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleTacticsEnded, pack.battleID);
 }
 
 void ApplyClientNetPackVisitor::visitBattleSetActiveStack(BattleSetActiveStack & pack)
@@ -1054,56 +1134,51 @@ void ApplyClientNetPackVisitor::visitBattleSetActiveStack(BattleSetActiveStack &
 	if(pack.reason == BattleUnitTurnReason::AUTOMATIC_ACTION)
 		return;
 
-	const CStack *activated = gs.getBattle(pack.battleID)->battleGetStackByID(pack.stack);
-	PlayerColor playerToCall; //pack.player that will move activated stack
-	if(activated->isHypnotized())
-	{
-		playerToCall = gs.getBattle(pack.battleID)->getSide(BattleSide::ATTACKER).color == activated->unitOwner()
-			? gs.getBattle(pack.battleID)->getSide(BattleSide::DEFENDER).color
-			: gs.getBattle(pack.battleID)->getSide(BattleSide::ATTACKER).color;
-	}
-	else
-	{
-		playerToCall = activated->unitOwner();
-	}
+	const auto * battle = gs.getBattle(pack.battleID);
+	const CStack * activated = battle->battleGetStackByID(pack.stack);
 
-	cl.startPlayerBattleAction(pack.battleID, playerToCall);
+	cl.startPlayerBattleAction(pack.battleID, battle->battleGetOwner(activated));
 }
 
 void ApplyClientNetPackVisitor::visitBattleLogMessage(BattleLogMessage & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleLogMessage, pack.battleID, pack.lines);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleLogMessage, pack.battleID, pack.lines);
+}
+
+void ApplyClientNetPackVisitor::visitBattleAnimationPlayed(BattleAnimationPlayed & pack)
+{
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleAnimationPlayed, pack.battleID, pack);
 }
 
 void ApplyClientNetPackVisitor::visitBattleTriggerEffect(BattleTriggerEffect & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleTriggerEffect, pack.battleID, pack);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleTriggerEffect, pack.battleID, pack);
 }
 
 void ApplyFirstClientNetPackVisitor::visitBattleUpdateGateState(BattleUpdateGateState & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleGateStateChanged, pack.battleID, pack.state);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleGateStateChanged, pack.battleID, pack.state);
 }
 
 void ApplyFirstClientNetPackVisitor::visitBattleResult(BattleResult & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleEnd, pack.battleID, &pack, pack.queryID);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleEnd, pack.battleID, &pack, pack.questionID);
 	cl.battleFinished(pack.battleID);
 }
 
 void ApplyFirstClientNetPackVisitor::visitBattleStackMoved(BattleStackMoved & pack)
 {
 	const CStack * movedStack = gs.getBattle(pack.battleID)->battleGetStackByID(pack.stack);
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleStackMoved, pack.battleID, movedStack, pack.tilesToMove, pack.distance, pack.teleporting);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleStackMoved, pack.battleID, movedStack, pack.tilesToMove, pack.distance, pack.teleporting);
 }
 
 void ApplyFirstClientNetPackVisitor::visitBattleAttack(BattleAttack & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleAttack, pack.battleID, &pack);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleAttack, pack.battleID, &pack);
 
 	// battleStacksAttacked should be executed before BattleAttack.applyGs() to play animation before damaging unit
 	// so this has to be here instead of ApplyClientNetPackVisitor::visitBattleAttack()
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleStacksAttacked, pack.battleID, pack.bsa, pack.shot());
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleStacksAttacked, pack.battleID, pack.bsa, pack.shot());
 }
 
 void ApplyClientNetPackVisitor::visitBattleAttack(BattleAttack & pack)
@@ -1113,34 +1188,28 @@ void ApplyClientNetPackVisitor::visitBattleAttack(BattleAttack & pack)
 void ApplyFirstClientNetPackVisitor::visitStartAction(StartAction & pack)
 {
 	cl.currentBattleAction = std::make_unique<BattleAction>(pack.ba);
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::actionStarted, pack.battleID, pack.ba);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::actionStarted, pack.battleID, pack.ba);
 }
 
 void ApplyClientNetPackVisitor::visitBattleSpellCast(BattleSpellCast & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleSpellCast, pack.battleID, &pack);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleSpellCast, pack.battleID, &pack);
 }
 
 void ApplyClientNetPackVisitor::visitSetStackEffect(SetStackEffect & pack)
 {
 	//informing about effects
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleStacksEffectsSet, pack.battleID, pack);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleStacksEffectsSet, pack.battleID, pack);
 }
 
 void ApplyFirstClientNetPackVisitor::visitStacksInjured(StacksInjured & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleStacksAttacked, pack.battleID, pack.stacks, false);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleStacksAttacked, pack.battleID, pack.stacks, false);
 }
 
 void ApplyClientNetPackVisitor::visitBattleResultsApplied(BattleResultsApplied & pack)
 {
-	if(!pack.learnedSpells.spells.empty())
-	{
-		const auto * hero = cl.gameInfo().getHero(pack.learnedSpells.hid);
-		assert(hero);
-		callInterfaceIfPresent(cl, pack.victor, &CGameInterface::showInfoDialog, EInfoWindowMode::MODAL,
-			UIHelper::getEagleEyeInfoWindowText(*hero, pack.learnedSpells.spells), UIHelper::getSpellsComponents(pack.learnedSpells.spells), soundBase::soundID(0));
-	}
+	showEagleEyeLearnedSpellsDialog(cl, pack.learnedSpells.hid, pack.learnedSpells.spells, pack.victor);
 
 	if(!pack.movingArtifacts.empty())
 	{
@@ -1152,7 +1221,7 @@ void ApplyClientNetPackVisitor::visitBattleResultsApplied(BattleResultsApplied &
 			auto packComponents = UIHelper::getArtifactsComponents(*artSet, artPack.artsPack0);
 			artComponents.insert(artComponents.end(), std::make_move_iterator(packComponents.begin()), std::make_move_iterator(packComponents.end()));
 		}
-		callInterfaceIfPresent(cl, pack.victor, &CGameInterface::showInfoDialog, EInfoWindowMode::MODAL, UIHelper::getArtifactsInfoWindowText(),
+		callInterfaceIfPresent(cl, pack.victor, &CGameInterface::showInfoDialog, EInfoWindowMode::MODAL, UIHelper::getArtifactsInfoWindowText(artComponents.size()),
 			artComponents, soundBase::soundID(0));
 	}
 
@@ -1178,24 +1247,24 @@ void ApplyClientNetPackVisitor::visitBattleEnded(BattleEnded & pack)
 
 void ApplyClientNetPackVisitor::visitBattleUnitsChanged(BattleUnitsChanged & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleUnitsChanged, pack.battleID, pack.changedStacks);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleUnitsChanged, pack.battleID, pack.changedStacks);
 }
 
 void ApplyClientNetPackVisitor::visitBattleObstaclesChanged(BattleObstaclesChanged & pack)
 {
-	//inform interfaces about removed obstacles
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleObstaclesChanged, pack.battleID, pack.changes);
+	//inform interfaces about the changed obstacle
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleObstaclesChanged, pack.battleID, pack.change);
 }
 
 void ApplyClientNetPackVisitor::visitCatapultAttack(CatapultAttack & pack)
 {
 	//inform interfaces about catapult attack
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::battleCatapultAttacked, pack.battleID, pack);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::battleCatapultAttacked, pack.battleID, pack);
 }
 
 void ApplyClientNetPackVisitor::visitEndAction(EndAction & pack)
 {
-	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattleEventsReceiver::actionFinished, pack.battleID, *cl.currentBattleAction);
+	callBattleInterfaceIfPresentForBothSides(cl, pack.battleID, &IBattlePacksReceiver::actionFinished, pack.battleID, *cl.currentBattleAction);
 	cl.currentBattleAction.reset();
 }
 
@@ -1207,12 +1276,17 @@ void ApplyClientNetPackVisitor::visitPackageApplied(PackageApplied & pack)
 		logNetwork->warn("Surprising server message! PackageApplied for unknown requestID!");
 }
 
+void ApplyClientNetPackVisitor::visitQuestionResolved(QuestionResolved & pack)
+{
+	callAllInterfaces(cl, &IGameEventsReceiver::questionResolved, pack.questionID);
+}
+
 void ApplyClientNetPackVisitor::visitSystemMessage(SystemMessage & pack)
 {
 	// usually used to receive error messages from server
-	logNetwork->error("System message: %s", pack.text.toString());
+	logNetwork->error("System message: %s", pack.text.toString(&GAME->translator()));
 
-	GAME->server().getGameChat().onNewSystemMessageReceived(pack.text.toString());
+	GAME->server().getGameChat().onNewSystemMessageReceived(pack.text.toString(&GAME->translator()));
 }
 
 void ApplyClientNetPackVisitor::visitPlayerBlocked(PlayerBlocked & pack)
@@ -1232,7 +1306,7 @@ void ApplyClientNetPackVisitor::visitPlayerStartsTurn(PlayerStartsTurn & pack)
 	if(cl.fightsOnly(pack.player))
 		logNetwork->info("S611: seat %s waits for its player: the stand-in fights its battle and is not given the turn", pack.player.toString());
 	else
-		callOnlyThatInterface(cl, pack.player, &CGameInterface::yourTurn, pack.queryID);
+		callOnlyThatInterface(cl, pack.player, &CGameInterface::yourTurn, pack.questionID);
 }
 
 void ApplyClientNetPackVisitor::visitPlayerEndsTurn(PlayerEndsTurn & pack)
@@ -1240,6 +1314,30 @@ void ApplyClientNetPackVisitor::visitPlayerEndsTurn(PlayerEndsTurn & pack)
 	logNetwork->debug("Server ends turn of %s", pack.player.toString());
 
 	callAllInterfaces(cl, &IGameEventsReceiver::playerEndsTurn, pack.player);
+
+	if(!settings["session"]["aiSolo"].Bool() || !GAME->interface() || GAME->interface()->playerID != pack.player)
+		return;
+
+	// the AI has finished the turn it was asked to stop after
+	if(settings["session"]["aiSoloStopRequested"].Bool())
+	{
+		Settings session = settings.write["session"];
+		session["aiSoloStopRequested"].Bool() = false;
+
+		requestAiSoloToggle(EAiSoloMode::NONE);
+		return;
+	}
+
+	// gosolo without a mode asks after every turn whether the AI shall keep playing
+	if(settings["session"]["aiSoloAskEachTurn"].Bool())
+	{
+		GAME->interface()->showYesNoDialog(
+			LIBRARY->generaltexth->translate("vcmi.adventureMap.confirmAiSoloContinue"),
+			nullptr,
+			requestAiSoloStop,
+			{},
+			aiSoloPromptTimeoutMs);
+	}
 }
 
 void ApplyClientNetPackVisitor::visitTurnTimeUpdate(TurnTimeUpdate & pack)
@@ -1280,19 +1378,19 @@ void ApplyClientNetPackVisitor::visitOpenWindow(OpenWindow & pack)
 		{
 			const CGDwelling *dw = dynamic_cast<const CGDwelling*>(cl.gameInfo().getObj(ObjectInstanceID(pack.object)));
 			const CArmedInstance *dst = dynamic_cast<const CArmedInstance*>(cl.gameInfo().getObj(ObjectInstanceID(pack.visitor)));
-			callInterfaceIfPresent(cl, dst->tempOwner, &IGameEventsReceiver::showRecruitmentDialog, dw, dst, pack.window == EOpenWindowMode::RECRUITMENT_FIRST ? 0 : -1, pack.queryID);
+			callInterfaceIfPresent(cl, dst->tempOwner, &IGameEventsReceiver::showRecruitmentDialog, dw, dst, pack.window == EOpenWindowMode::RECRUITMENT_FIRST ? 0 : -1, pack.questionID);
 		}
 		break;
 	case EOpenWindowMode::SHIPYARD_WINDOW:
 		{
-			assert(pack.queryID == QueryID::NONE);
+			assert(pack.questionID == QuestionID::NONE);
 			const auto * sy = dynamic_cast<const IShipyard *>(cl.gameInfo().getObj(ObjectInstanceID(pack.object)));
 			callInterfaceIfPresent(cl, sy->getObject()->getOwner(), &IGameEventsReceiver::showShipyardDialog, sy);
 		}
 		break;
 	case EOpenWindowMode::THIEVES_GUILD:
 		{
-			assert(pack.queryID == QueryID::NONE);
+			assert(pack.questionID == QuestionID::NONE);
 			//displays Thieves' Guild window (when hero enters Den of Thieves)
 			const CGObjectInstance *obj = cl.gameInfo().getObj(ObjectInstanceID(pack.object));
 			const CGHeroInstance *hero = cl.gameInfo().getHero(ObjectInstanceID(pack.visitor));
@@ -1304,7 +1402,7 @@ void ApplyClientNetPackVisitor::visitOpenWindow(OpenWindow & pack)
 			//displays University window (when hero enters University on adventure map)
 			const auto * market = cl.gameState().getMarket(ObjectInstanceID(pack.object));
 			const CGHeroInstance *hero = cl.gameInfo().getHero(ObjectInstanceID(pack.visitor));
-			callInterfaceIfPresent(cl, hero->tempOwner, &IGameEventsReceiver::showUniversityWindow, market, hero, pack.queryID);
+			callInterfaceIfPresent(cl, hero->tempOwner, &IGameEventsReceiver::showUniversityWindow, market, hero, pack.questionID);
 		}
 		break;
 	case EOpenWindowMode::MARKET_WINDOW:
@@ -1315,12 +1413,12 @@ void ApplyClientNetPackVisitor::visitOpenWindow(OpenWindow & pack)
 			const auto market = cl.gameState().getMarket(pack.object);
 			const auto * tile = cl.gameInfo().getTile(obj->visitablePos());
 			const auto * topObject = cl.gameInfo().getObjInstance(tile->visitableObjects.back());
-			callInterfaceIfPresent(cl, topObject->getOwner(), &IGameEventsReceiver::showMarketWindow, market, hero, pack.queryID);
+			callInterfaceIfPresent(cl, topObject->getOwner(), &IGameEventsReceiver::showMarketWindow, market, hero, pack.questionID);
 		}
 		break;
 	case EOpenWindowMode::HILL_FORT_WINDOW:
 		{
-			assert(pack.queryID == QueryID::NONE);
+			assert(pack.questionID == QuestionID::NONE);
 			//displays Hill fort window
 			const CGObjectInstance *obj = cl.gameInfo().getObj(ObjectInstanceID(pack.object));
 			const CGHeroInstance *hero = cl.gameInfo().getHero(ObjectInstanceID(pack.visitor));
@@ -1331,7 +1429,7 @@ void ApplyClientNetPackVisitor::visitOpenWindow(OpenWindow & pack)
 		break;
 	case EOpenWindowMode::PUZZLE_MAP:
 		{
-			assert(pack.queryID == QueryID::NONE);
+			assert(pack.questionID == QuestionID::NONE);
 			const CGHeroInstance *hero = cl.gameInfo().getHero(ObjectInstanceID(pack.visitor));
 			callInterfaceIfPresent(cl, hero->getOwner(), &IGameEventsReceiver::showPuzzleMap);
 		}
@@ -1340,7 +1438,7 @@ void ApplyClientNetPackVisitor::visitOpenWindow(OpenWindow & pack)
 		{
 			const CGObjectInstance *obj1 = cl.gameInfo().getObj(ObjectInstanceID(pack.object));
 			const CGHeroInstance * hero = cl.gameInfo().getHero(ObjectInstanceID(pack.visitor));
-			callInterfaceIfPresent(cl, hero->tempOwner, &IGameEventsReceiver::showTavernWindow, obj1, hero, pack.queryID);
+			callInterfaceIfPresent(cl, hero->tempOwner, &IGameEventsReceiver::showTavernWindow, obj1, hero, pack.questionID);
 		}
 		break;
 	}
@@ -1398,6 +1496,15 @@ void ApplyClientNetPackVisitor::visitPlayerCheated(PlayerCheated & pack)
 {
 	if(pack.colorScheme != ColorScheme::KEEP && vstd::contains(cl.playerint, pack.player))
 		cl.playerint[pack.player]->setColorScheme(pack.colorScheme);
+
+	// the cheat reaches every client, only the one playing that color hands its turn over
+	if(pack.aiSolo != EAiSoloMode::NONE && GAME->interface() && GAME->interface()->playerID == pack.player)
+	{
+		if(settings["session"]["aiSolo"].Bool())
+			requestAiSoloStop();
+		else
+			requestAiSoloToggle(pack.aiSolo, pack.localOnlyCheat); // only a counted cheat may reveal the enemies
+	}
 }
 
 void ApplyClientNetPackVisitor::visitChangeTownName(ChangeTownName & pack)

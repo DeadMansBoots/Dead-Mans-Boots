@@ -11,8 +11,6 @@
 
 #include "Color.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB: the letters of the game's own gold buttons (K, September 27th: "its a bold, and specific font
 /// (that we should match)"), harvested from the player's own copies of them. Reading the buttons
 /// themselves into pixels is the caller's own job (the game client and the Qt launcher each read the
@@ -73,5 +71,3 @@ namespace GameButtonLettering
 	/// not the one an earlier button already gave (its own words misread, most likely)
 	DLL_LINKAGE Lettering harvest(const std::function<Picture(const std::string & name)> & read);
 }
-
-VCMI_LIB_NAMESPACE_END

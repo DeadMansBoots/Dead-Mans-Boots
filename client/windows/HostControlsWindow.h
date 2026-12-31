@@ -11,9 +11,7 @@
 
 #include "CWindowObject.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class PlayerColor;
-VCMI_LIB_NAMESPACE_END
 
 class CButton;
 class CLabel;

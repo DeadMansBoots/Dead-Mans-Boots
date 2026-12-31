@@ -19,9 +19,7 @@ class GameEngine;
 class CPicture;
 class Canvas;
 
-VCMI_LIB_NAMESPACE_BEGIN
 class CArmedInstance;
-VCMI_LIB_NAMESPACE_END
 
 class IShowActivatable
 {
@@ -140,6 +138,7 @@ public:
 	CKeyShortcut(EShortcut key);
 	void keyPressed(EShortcut key) override;
 	void keyReleased(EShortcut key) override;
+	void keyCanceled(EShortcut key) override;
 };
 
 class WindowBase : public CIntObject

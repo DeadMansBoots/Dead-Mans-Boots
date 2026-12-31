@@ -28,7 +28,7 @@
 
 #include "../helper.h"
 #include "../theme.h"
-#include "../vcmiqt/jsonutils.h"
+#include "../../vcmiqt/jsonutils.h"
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/DmbRelease.h"
 #include "../../lib/MetalTint.h"

@@ -14,10 +14,11 @@
 #include "../PlayRecorder.h"
 #include "CIntObject.h"
 #include "CursorHandler.h"
+#include "EventDispatcher.h"
 
-#include "../render/Canvas.h"
-#include "../render/IScreenHandler.h"
-#include "../render/Colors.h"
+#include "render/Canvas.h"
+#include "render/IScreenHandler.h"
+#include "render/Colors.h"
 
 /// The window's class name for the play recorder. A reference, because clang refuses typeid of an expression with side effects (-Werror).
 static const char * windowTypeName(const IShowActivatable & window)
@@ -37,6 +38,7 @@ void WindowHandler::popWindow(std::shared_ptr<IShowActivatable> top)
 		throw std::runtime_error("Attempt to pop non-top window from stack!");
 
 	PlayRecorder::get().windowClosed(windowTypeName(*top));
+	ENGINE->events().cancelControllerInput(false);
 	top->deactivate();
 	disposed.push_back(top);
 	windowsStack.pop_back();
@@ -70,6 +72,7 @@ void WindowHandler::pushWindow(std::shared_ptr<IShowActivatable> newInt)
 	if (vstd::contains(windowsStack, newInt))
 		throw std::runtime_error("Attempt to add already existing window to stack!");
 
+	ENGINE->events().cancelControllerInput(true);
 	if(!windowsStack.empty())
 		windowsStack.back()->deactivate();
 	windowsStack.push_back(newInt);
@@ -93,6 +96,7 @@ void WindowHandler::popWindows(int howMany)
 		return; //senseless but who knows...
 
 	assert(windowsStack.size() >= howMany);
+	ENGINE->events().cancelControllerInput(false);
 	windowsStack.back()->deactivate();
 	for(int i = 0; i < howMany; i++)
 	{
@@ -134,6 +138,42 @@ void WindowHandler::totalRedraw()
 	totalRedrawRequested = true;
 }
 
+void WindowHandler::requestRedraw(CIntObject * object)
+{
+	if(!vstd::contains(pendingRedraws, object))
+		pendingRedraws.push_back(object);
+
+	hasPendingRedraws = true;
+}
+
+void WindowHandler::cancelRedraw(CIntObject * object)
+{
+	// every destroyed widget passes here, so the common case must stay cheap
+	if(!hasPendingRedraws)
+		return;
+
+	vstd::erase(pendingRedraws, object);
+	hasPendingRedraws = !pendingRedraws.empty();
+}
+
+void WindowHandler::processPendingRedraws()
+{
+	std::vector<CIntObject *> pending;
+	pending.swap(pendingRedraws);
+	hasPendingRedraws = false;
+
+	if(pending.empty())
+		return;
+
+	Canvas target = ENGINE->screenHandler().getScreenCanvas();
+
+	// a window closed since the request is kept alive in 'disposed' until the end of the frame,
+	// but what its widgets draw from (e.g. the BattleInterface of a finished battle) may be gone
+	for(CIntObject * object : pending)
+		if(object->isActive())
+			object->showAll(target);
+}
+
 void WindowHandler::totalRedrawImpl()
 {
 	logGlobal->debug("totalRedraw requested!");
@@ -142,10 +182,15 @@ void WindowHandler::totalRedrawImpl()
 
 	for(auto & elem : windowsStack)
 		elem->showAll(target);
+
+	if(overlay)
+		overlay->showAll(target);
 }
 
 void WindowHandler::simpleRedraw()
 {
+	processPendingRedraws();
+
 	if (totalRedrawRequested)
 		totalRedrawImpl();
 	else
@@ -160,6 +205,9 @@ void WindowHandler::simpleRedrawImpl()
 
 	if(!windowsStack.empty())
 		windowsStack.back()->show(target); //blit active interface/window
+
+	if(overlay)
+		overlay->showAll(target);
 }
 
 void WindowHandler::onScreenResize()
@@ -187,4 +235,44 @@ void WindowHandler::clear()
 
 	windowsStack.clear();
 	disposed.clear();
+
+	// covered windows reclaim their layers on redraw, and only the top one was deactivated
+	for(size_t i = 0; i < static_cast<size_t>(GpuRenderLayer::COUNT); ++i)
+		ENGINE->screenHandler().releaseLayer(static_cast<GpuRenderLayer>(i));
+}
+
+void WindowHandler::setOverlay(std::shared_ptr<IShowActivatable> newOverlay)
+{
+	if(overlay)
+		overlay->deactivate();
+
+	overlay = std::move(newOverlay);
+
+	if(overlay)
+		overlay->activate();
+
+	totalRedraw();
+}
+
+std::vector<std::shared_ptr<IShowActivatable>> WindowHandler::detachAll()
+{
+	if(!windowsStack.empty())
+		windowsStack.back()->deactivate();
+
+	auto result = std::move(windowsStack);
+	windowsStack.clear();
+	disposed.clear();
+	return result;
+}
+
+void WindowHandler::attachAll(std::vector<std::shared_ptr<IShowActivatable>> windows)
+{
+	clear();
+
+	windowsStack = std::move(windows);
+
+	if(!windowsStack.empty())
+		windowsStack.back()->activate();
+
+	totalRedraw();
 }

@@ -10,10 +10,8 @@
 #include "../windows/CWindowObject.h"
 #include "../../lib/constants/EntityIdentifiers.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 struct PlayerSettings;
 struct Handicap;
-VCMI_LIB_NAMESPACE_END
 
 class CLabel;
 class CTextInput;

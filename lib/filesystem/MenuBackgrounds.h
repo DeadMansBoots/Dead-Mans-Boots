@@ -9,8 +9,6 @@
  */
 #pragma once
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// One of the main menu pictures (GamSelBk) that the player's own game archives hold: each release of the game
 /// (Shadow of Death, Armageddon's Blade, Horn of the Abyss, any other archive) ships its own art for the same menu.
 struct DLL_LINKAGE MenuEra
@@ -130,5 +128,3 @@ public:
 	/// pictures have (a palette at the end of the picture, or plain blue-green-red).
 	static bool decode(const std::vector<ui8> & pcx, int & width, int & height, std::vector<ui8> & rgb);
 };
-
-VCMI_LIB_NAMESPACE_END

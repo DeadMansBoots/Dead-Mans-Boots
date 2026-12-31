@@ -11,8 +11,6 @@
 
 #include "CModVersion.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB (S764M, S086, S088): a mod's download can get other files while its version number stays. One number for the files that make a mod's rules tells two such
 /// copies apart: when a player joins (CVCMIServer::compareModFiles) and in the launcher, which compares an installed mod with the catalog's "rulesNumber"
 namespace ModFiles
@@ -38,5 +36,3 @@ namespace ModFiles
 	/// the mods that are on and change the game, each with the version and the number of its files (a part counts to its mod); worked out once in a run
 	DLL_LINKAGE const std::map<std::string, InstalledMod> & activeMods();
 }
-
-VCMI_LIB_NAMESPACE_END

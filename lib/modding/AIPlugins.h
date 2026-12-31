@@ -9,8 +9,6 @@
  */
 #pragma once
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 class ModDescription;
 
 /// DMB: an AI plugin is a mod that carries an AI library. Its mod.json declares it:
@@ -53,5 +51,3 @@ namespace AIPlugins
 	/// The plugins among the game's active mods, in load order
 	DLL_LINKAGE std::vector<AIPluginInfo> active();
 }
-
-VCMI_LIB_NAMESPACE_END

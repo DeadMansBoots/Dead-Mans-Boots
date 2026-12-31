@@ -18,9 +18,8 @@
 #include "../DmbRelease.h"
 #include "../GameLibrary.h"
 #include "../VCMIDirs.h"
+#include "../callback/CDynLibHandler.h"
 #include "../json/JsonNode.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 std::optional<AIPluginInfo> AIPlugins::read(const ModDescription & mod)
 {
@@ -48,9 +47,9 @@ std::optional<AIPluginInfo> AIPlugins::read(const ModDescription & mod)
 	// the library is no resource any filesystem lists, so it is found on disk in the mod's own folder
 	const auto folder = AddonCode::modFolder(info.modID);
 	if(folder && !info.library.empty() && plainName)
-		info.path = *folder / "ai" / VCMIDirs::get().libraryName(info.library);
+		info.path = *folder / "ai" / CDynLibHandler::libraryFile(info.library);
 
-#ifdef STATIC_AI
+#ifdef VCMI_DLL_STATIC
 	info.problem = "this build of the game cannot load AI libraries";
 #else
 	if(info.name.empty() || info.library.empty())
@@ -72,9 +71,9 @@ std::optional<AIPluginInfo> AIPlugins::read(const ModDescription & mod)
 	{
 		// DMB: a folder that cannot be read is this plugin's problem, where the throwing exists() ended the whole list
 		if(ec && ec != boost::system::errc::no_such_file_or_directory)
-			info.problem = "its library could not be checked: ai/" + VCMIDirs::get().libraryName(info.library) + ": " + ec.message();
+			info.problem = "its library could not be checked: ai/" + CDynLibHandler::libraryFile(info.library) + ": " + ec.message();
 		else
-			info.problem = "its library is missing: ai/" + VCMIDirs::get().libraryName(info.library);
+			info.problem = "its library is missing: ai/" + CDynLibHandler::libraryFile(info.library);
 	}
 	else
 	{
@@ -89,7 +88,7 @@ std::optional<AIPluginInfo> AIPlugins::read(const ModDescription & mod)
 std::vector<AIPluginInfo> AIPlugins::active()
 {
 	std::vector<AIPluginInfo> result;
-	if(!LIBRARY || !LIBRARY->modh)
+	if(!LIBRARY || !LIBRARY->modh.get())
 		return result;
 
 	for(const auto & modID : LIBRARY->modh->getActiveMods())
@@ -100,5 +99,3 @@ std::vector<AIPluginInfo> AIPlugins::active()
 	}
 	return result;
 }
-
-VCMI_LIB_NAMESPACE_END

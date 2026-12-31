@@ -14,13 +14,15 @@
 #include "../lib/DmbRelease.h"
 
 #include "CGameHandler.h"
-#include "queries/CQuery.h"
-#include "queries/QueriesProcessor.h"
+#include "activities/Activity.h"
+#include "activities/ActivityProcessor.h"
 #include "GlobalLobbyProcessor.h"
 #include <cctype>
 #include "../lib/networkPacks/DmbRejoin.h"
 #include "../lib/CConfigHandler.h"
+#include "IServerLibraryReloader.h"
 #include "LobbyNetPackVisitors.h"
+#include "lobby/LastScenarios.h"
 #include "processors/PlayerMessageProcessor.h"
 #include "processors/TurnOrderProcessor.h"
 #include "../lib/battle/BattleInfo.h"
@@ -41,12 +43,18 @@
 #include "../lib/entities/hero/CHeroClass.h"
 #include "../lib/entities/ResourceTypeHandler.h"
 #include "../lib/gameState/CGameState.h"
+#include "../lib/json/JsonValidator.h"
 #include "../lib/mapping/CMapInfo.h"
+#include "../lib/texts/CompositeTranslator.h"
 #include "../lib/mapping/CMapHeader.h"
+#include "../lib/mapping/ScenarioListEntry.h"
+#include "../lib/mapping/ScenarioMetadata.h"
 #include "../lib/modding/CModHandler.h"
 #include "../lib/modding/MapGenerators.h"
 #include "../lib/modding/ModDescription.h"
 #include "../lib/modding/ModIncompatibility.h"
+#include "../lib/modding/ModManager.h"
+#include "../lib/modding/ModSnapshot.h"
 #include "../lib/rmg/CMapGenOptions.h"
 #include "../lib/serializer/CMemorySerializer.h"
 #include "../lib/serializer/GameConnection.h"
@@ -59,7 +67,7 @@
 #include <boost/uuid/uuid_generators.hpp>
 #include <boost/program_options.hpp>
 
-class CVCMIServerPackVisitor : public VCMI_LIB_WRAP_NAMESPACE(ICPackVisitor)
+class CVCMIServerPackVisitor : public ::ICPackVisitor
 {
 private:
 	CVCMIServer & handler;
@@ -94,8 +102,9 @@ public:
 	}
 };
 
-CVCMIServer::CVCMIServer(uint16_t port, bool runByClient)
-	: currentClientId(GameConnectionID::FIRST_CONNECTION)
+CVCMIServer::CVCMIServer(uint16_t port, bool runByClient, std::unique_ptr<IServerLibraryReloader> libraryReloader)
+	: libraryReloader(std::move(libraryReloader))
+	, currentClientId(GameConnectionID::FIRST_CONNECTION)
 	, currentPlayerId(PlayerConnectionID::FIRST_HUMAN)
 	, port(port)
 	, runByClient(runByClient)
@@ -104,9 +113,6 @@ CVCMIServer::CVCMIServer(uint16_t port, bool runByClient)
 	logNetwork->trace("CVCMIServer created! UUID: %s", uuid);
 
 	networkHandler = INetworkHandler::createHandler();
-
-	if(state == EServerState::LOBBY)
-		startDiscoveryListener();
 }
 
 CVCMIServer::~CVCMIServer()
@@ -137,6 +143,8 @@ uint16_t CVCMIServer::startAcceptingIncomingConnections(bool listenForConnection
 	{
 		auto srvport = networkServer->start(port);
 		logNetwork->info("Listening for connections at port %d", srvport);
+		if(state == EServerState::LOBBY)
+			startDiscoveryListener();
 		return srvport;
 	}
 	else
@@ -205,6 +213,23 @@ void CVCMIServer::purgePendingRejoin()
 	}
 }
 
+LobbyModsCheck CVCMIServer::describeLobby() const
+{
+	LobbyModsCheck lms;
+	lms.vcmiVersion = VCMI_VERSION_STRING;
+
+	for(const auto & modId : LIBRARY->modh->getActiveMods())
+		lms.mods[modId] = LIBRARY->modh->getModInfo(modId).getVerificationInfo();
+
+	for(const auto & [playerId, player] : playerNames)
+	{
+		lms.participantNames.push_back(player.name);
+		if(player.connection == hostClientId)
+			lms.hostAccountDisplayName = player.name;
+	}
+	return lms;
+}
+
 bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & connection, const std::vector<std::byte> & message)
 {
 	purgePendingRejoin();
@@ -226,6 +251,15 @@ bool CVCMIServer::handleRejoinPack(const std::shared_ptr<INetworkConnection> & c
 	{
 		pendingRejoin.erase(waiting);
 		connection->close();
+		return true;
+	}
+	if(dynamic_cast<const LobbyQueryState *>(pack.get()))
+	{
+		// S918: since VCMI 1.8.0 a client asks on a connection of its own what is played here before it joins, and closes that one when it has the answer.
+		// A running game answers as a lobby does: it hung up instead, and nobody could join or come back by the join window
+		logNetwork->info("A connection asks what is played here");
+		auto description = describeLobby();
+		candidate->sendPack(description);
 		return true;
 	}
 	if(const auto * proof = dynamic_cast<const RejoinProof *>(pack.get()))
@@ -647,7 +681,7 @@ void CVCMIServer::assignSeat(const std::shared_ptr<GameConnection> & host, const
 bool CVCMIServer::seatCanBeTaken(const PlayerColor & seat) const
 {
 	const auto info = si->playerInfos.find(seat);
-	const auto * state = gh ? gh->gameInfo().getPlayerState(seat, false) : nullptr;
+	const auto * state = gh ? gh->gameInfo().tryGetPlayerState(seat) : nullptr;
 	// S619: the game a client is sent carries no battle, so nobody comes in while one goes on anywhere
 	return info != si->playerInfos.end() && state && state->status == EPlayerStatus::INGAME && info->second.connectedPlayerIDs.empty() && !anyBattleRunning();
 }
@@ -748,6 +782,11 @@ void CVCMIServer::personTakesSeat(const PlayerColor & seat, PlayerConnectionID p
 
 void CVCMIServer::sendRunningGame(const std::shared_ptr<GameConnection> & connection)
 {
+	// since VCMI 1.8.0 the map is no part of the lobby's state and goes in a pack of its own, before it (updateAndPropagateLobbyState)
+	LobbyUpdateMapInfo lumi;
+	lumi.mapInfo = mi;
+	connection->sendPack(lumi);
+
 	LobbyUpdateState lus;
 	lus.state = *static_cast<LobbyState *>(this);
 	lus.state.si = std::make_shared<StartInfo>(*si);
@@ -755,7 +794,10 @@ void CVCMIServer::sendRunningGame(const std::shared_ptr<GameConnection> & connec
 	connection->sendPack(lus);
 
 	LobbyStartGame start;
-	start.initializedStartInfo = std::make_shared<StartInfo>(*gh->gameState().getInitialStartInfo());
+	// S918: since VCMI 1.8.0 a client takes its list of seats from here and no longer keeps the one of the lobby state above. The start info of the first day
+	// has a player who came back under the connection they had then, and nobody who took a seat since: their own game found no seat for them and made them
+	// a spectator, without a turn. So it is the list as it is now, as a loaded game's; who has no seat in it watches
+	start.initializedStartInfo = std::make_shared<StartInfo>(*lus.state.si);
 	start.initializedGameState = gh->gs;
 	connection->sendPack(start);
 
@@ -952,7 +994,7 @@ bool CVCMIServer::anyHumanSeated() const
 {
 	for(const auto & [color, settings] : si->playerInfos)
 	{
-		const auto * state = gh ? gh->gameInfo().getPlayerState(color, false) : nullptr;
+		const auto * state = gh ? gh->gameInfo().tryGetPlayerState(color) : nullptr;
 		if(state && state->status == EPlayerStatus::INGAME && humanHasSeat(color))
 			return true;
 	}
@@ -979,7 +1021,7 @@ bool CVCMIServer::someoneMayControlTime(bool humanSeated) const
 		bool seated = false;
 		for(const auto & [color, settings] : si->playerInfos)
 		{
-			const auto * state = gh ? gh->gameInfo().getPlayerState(color, false) : nullptr;
+			const auto * state = gh ? gh->gameInfo().tryGetPlayerState(color) : nullptr;
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
 			for(const auto & id : settings.connectedPlayerIDs)
@@ -1068,11 +1110,9 @@ void CVCMIServer::startDiscoveryListener()
 
 void CVCMIServer::stopDiscoveryListener()
 {
+	// the listener is kept, setState restarts it when the server returns to the lobby
 	if(discoveryListener)
-	{
 		discoveryListener->stop();
-		discoveryListener.reset();
-	}
 }
 
 EServerState CVCMIServer::getState() const
@@ -1215,7 +1255,7 @@ void CVCMIServer::askAboutSeatsWithoutPlayer()
 	{
 		if(seat.connectedPlayerIDs.empty() || vstd::contains_if(seat.connectedPlayerIDs, [this](PlayerConnectionID id) { return vstd::contains(playerNames, id); }))
 			continue;
-		const auto * state = gh->gameInfo().getPlayerState(color, false);
+		const auto * state = gh->gameInfo().tryGetPlayerState(color);
 		if(!state || state->status != EPlayerStatus::INGAME)
 			continue;
 		seat.connectedPlayerIDs.clear(); // as for a player who drops (clientDisconnected)
@@ -1363,7 +1403,10 @@ bool CVCMIServer::prepareToStartGame()
 		{
 		case EStartMode::CAMPAIGN:
 			logNetwork->info("Preparing to start new campaign");
-			si->startTime = std::time(nullptr);
+			if(si->campState->getStartTime() == 0)
+				si->campState->setStartTime(std::time(nullptr));
+			si->startTime = si->campState->getStartTime();
+			si->saveDirectory = si->campState->getSaveDirectory();
 			si->fileURI = mi->fileURI;
 			si->campState->setCurrentMap(campaignMap);
 			si->campState->setCurrentMapBonus(campaignBonus);
@@ -1373,6 +1416,7 @@ bool CVCMIServer::prepareToStartGame()
 		case EStartMode::NEW_GAME:
 			logNetwork->info("Preparing to start new game");
 			si->startTime = std::time(nullptr);
+			si->saveDirectory.clear();
 			si->fileURI = mi->fileURI;
 			nameComputerSeats();
 			newGH->init(si.get(), progressTracking);	// may throw
@@ -1419,9 +1463,8 @@ bool CVCMIServer::prepareToStartGame()
 	{
 		logGlobal->error("Failed to launch game: %s", e.what());
 		DmbIssueReport::send("game-start-failed", std::string("The game could not start (a map generator failure is reported here too): ") + e.what());
-		auto str = MetaString::createFromTextID("vcmi.broadcast.failedLoadGame");
-		str.appendRawString(":\n");
-		str.appendRawString(withoutFolders(e.what()));
+		auto str = MetaString::createFromTextID("vcmi.client.errors.invalidMap");
+		str.replaceRawString(withoutFolders(e.what()));
 		announceMessage(str);
 	}
 	current.finish();
@@ -1439,7 +1482,7 @@ bool CVCMIServer::prepareToStartGame()
 	{
 		if (!info.isControlledByHuman())
 			continue;
-		const auto * ps = newGH->gameInfo().getPlayerState(color, false);
+		const auto * ps = newGH->gameInfo().tryGetPlayerState(color);
 		if (!ps || ps->checkVanquished())
 		{
 			logGlobal->error("Human player %s has no heroes and no towns! Aborting game start!", color.toString());
@@ -1595,7 +1638,7 @@ void CVCMIServer::announcePack(CPackForLobby & pack)
 
 void CVCMIServer::announceMessage(const MetaString & txt)
 {
-	logNetwork->info("Show message: %s", txt.toString());
+	logNetwork->info("Show message: %s", txt.toString(LIBRARY->staticTexts()));
 	LobbyShowMessage cm;
 	cm.message = txt;
 	announcePack(cm);
@@ -1610,7 +1653,7 @@ void CVCMIServer::announceMessage(const std::string & txt)
 
 void CVCMIServer::announceTxt(const MetaString & txt, const std::string & playerName)
 {
-	logNetwork->info("%s says: %s", playerName, txt.toString());
+	logNetwork->info("%s says: %s", playerName, txt.toString(LIBRARY->staticTexts()));
 	LobbyChatMessage cm;
 	cm.playerName = playerName;
 	cm.message = txt;
@@ -1624,23 +1667,7 @@ void CVCMIServer::announceTxt(const std::string & txt, const std::string & playe
 	announceTxt(str, playerName);
 }
 
-bool CVCMIServer::passHost(GameConnectionID toConnectionId)
-{
-	for(auto activeConnection : activeConnections)
-	{
-		if(isClientHost(activeConnection->connectionID))
-			continue;
-		if(activeConnection->connectionID != toConnectionId)
-			continue;
-
-		hostClientId = activeConnection->connectionID;
-		announceTxt(boost::str(boost::format("Pass host to connection %d") % static_cast<int>(toConnectionId)));
-		return true;
-	}
-	return false;
-}
-
-void CVCMIServer::clientConnected(std::shared_ptr<GameConnection> c, std::vector<std::string> & names, const std::string & uuid, EStartMode mode)
+void CVCMIServer::clientConnected(std::shared_ptr<GameConnection> c, const std::vector<std::string> & names, const std::string & uuid, EStartMode mode)
 {
 	assert(getState() == EServerState::LOBBY);
 
@@ -1764,7 +1791,7 @@ void CVCMIServer::clientDisconnected(std::shared_ptr<GameConnection> connection)
 		{
 			if(!seat.isValidPlayer())
 				continue;
-			const auto * state = gh->gameInfo().getPlayerState(seat, false);
+			const auto * state = gh->gameInfo().tryGetPlayerState(seat);
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
 			// S611 (K, November 28th: "BUT THE AI PLAYED A TURN FOR EACH OF US AND NOW WE HAVE TO RESTART ANYWAY", then "The host needs to be prompted"):
@@ -1801,7 +1828,7 @@ void CVCMIServer::updateBattleStandIns(bool justDropped)
 	for(const auto & [seat, name] : nobodysSeats)
 	{
 		const bool fights = gh->gameState().getBattle(seat) != nullptr;
-		const auto * state = gh->gameInfo().getPlayerState(seat, false);
+		const auto * state = gh->gameInfo().tryGetPlayerState(seat);
 		if(fights && !battleStandIns.count(seat))
 		{
 			logNetwork->info("S611: seat %s ('%s') waits for its player and is in a battle: the host's stand-in fights it", seat.toString(), name);
@@ -1833,7 +1860,7 @@ void CVCMIServer::makeSeatInactive(const std::shared_ptr<GameConnection> & host,
 	const auto info = si->playerInfos.find(seat);
 	const auto plays = [this](const PlayerColor & which)
 	{
-		const auto * state = gh->gameInfo().getPlayerState(which, false);
+		const auto * state = gh->gameInfo().tryGetPlayerState(which);
 		return state && state->status == EPlayerStatus::INGAME;
 	};
 	if(info == si->playerInfos.end() || !plays(seat) || !info->second.connectedPlayerIDs.empty() || info->second.inactive)
@@ -1917,18 +1944,18 @@ void CVCMIServer::settleInactiveSeats()
 			seats.push_back(seat);
 	for(const auto & seat : seats)
 	{
-		const auto * state = gh->gameInfo().getPlayerState(seat, false);
+		const auto * state = gh->gameInfo().tryGetPlayerState(seat);
 		if(!state || state->status != EPlayerStatus::INGAME || battleStandIns.count(seat) || gh->gameState().getBattle(seat))
 			continue;
 		for(int answered = 0; answered < 50; ++answered) // an answer can bring the next question (a second level); the rest waits for the next look
 		{
-			const auto top = gh->queries->topQuery(seat);
-			if(!top || !top->endsByPlayerAnswer())
+			const auto top = gh->activities->topActivity(seat);
+			if(!top || !top->endsByPlayerAnswer() || top->isAnswered())
 				break;
 			logNetwork->info("S751: '%s' of the inactive seat %s is answered with the first choice", top->toString(), seat.toString());
-			gh->queryReply(top->queryID, 0, seat);
+			gh->answerQuestion(top->getActiveQuestionID(), 0, seat);
 		}
-		if(gh->turnOrder->isPlayerMakingTurn(seat) && !gh->queries->topQuery(seat))
+		if(gh->turnOrder->isPlayerMakingTurn(seat) && !gh->activities->topActivity(seat))
 		{
 			logNetwork->info("S751: the turn of the inactive seat %s ends", seat.toString());
 			gh->turnOrder->onPlayerEndsTurn(seat);
@@ -1995,7 +2022,7 @@ void CVCMIServer::answerSeatDropped(const std::shared_ptr<GameConnection> & host
 		return;
 	}
 	droppedSeats.erase(waiting);
-	const auto * state = gh->gameInfo().getPlayerState(answer.player, false);
+	const auto * state = gh->gameInfo().tryGetPlayerState(answer.player);
 	if(!si->playerInfos[answer.player].connectedPlayerIDs.empty() || !state || state->status != EPlayerStatus::INGAME)
 		return; // the player came back, or the seat is out of the game
 	logNetwork->info("S611: the host lets the computer play seat %s", answer.player.toString());
@@ -2071,6 +2098,82 @@ void CVCMIServer::setPlayerConnectedId(PlayerSettings & pset, PlayerConnectionID
 		pset.connectedPlayerIDs.insert(player);
 }
 
+void CVCMIServer::resetLobbyForReload()
+{
+	auto startInfo = std::make_shared<StartInfo>();
+	startInfo->mode = si->mode;
+	startInfo->difficulty = si->difficulty;
+	startInfo->simturnsInfo = si->simturnsInfo;
+	startInfo->turnTimerInfo = si->turnTimerInfo;
+	startInfo->extraOptionsInfo = si->extraOptionsInfo;
+	si = startInfo;
+
+	mi.reset();
+	announcedMapInfo.reset();
+	battleOnlyModeStartInfo.reset();
+	campaignMap = CampaignScenarioID::NONE;
+	campaignBonus = -1;
+}
+
+bool CVCMIServer::reloadLibrary(const JsonNode & mods, bool exact, const std::string & selectedFile, const std::shared_ptr<GameConnection> & host)
+{
+	assert(libraryReloader);
+
+	MetaString refusal;
+	if(lobbyProcessor)
+		refusal.appendTextID("vcmi.lobby.reloadMods.globalLobby");
+	else if(activeConnections.size() > 1)
+		refusal.appendTextID("vcmi.lobby.reloadMods.otherPlayers");
+
+	if(!refusal.empty())
+	{
+		LobbyShowMessage message;
+		message.message = refusal;
+		host->sendPack(message);
+		return false;
+	}
+
+	const ModSnapshot snapshot = libraryReloader->mods().createSnapshot(mods, exact);
+	try
+	{
+		ScenarioMetadata::throwIfModsIncompatible(mods, exact, snapshot);
+	}
+	catch(const ModIncompatibility & e)
+	{
+		LobbyShowMessage message;
+		message.message.appendRawString(e.getFullErrorMsg());
+		host->sendPack(message);
+		return false;
+	}
+
+	resetLobbyForReload();
+
+	LobbyReloadMods reloadPack;
+	reloadPack.mods = mods;
+	reloadPack.exact = exact;
+	reloadPack.selectedFile = selectedFile;
+	announcePack(reloadPack);
+
+	std::string error;
+	if(libraryReloader->reload(snapshot, error))
+		return true;
+
+	if(error.empty())
+	{
+		updateAndPropagateLobbyState();
+		return false;
+	}
+
+	// clients have reloaded their libraries, so they can not continue with the previous library of this server
+	LobbyShowMessage message;
+	message.message.appendTextID("vcmi.client.errors.modReloadFailure");
+	message.message.replaceRawString(error);
+	host->sendPack(message);
+	host->getConnection()->close();
+	clientDisconnected(host);
+	return false;
+}
+
 void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, std::shared_ptr<CMapGenOptions> mapGenOpts)
 {
 	mi = mapInfo;
@@ -2142,6 +2245,10 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 	{
 		if(mi->campaign)
 			return;
+
+		// difficulty from previous map or from client settings may be forbidden on this map
+		auto difficulty = static_cast<EMapDifficulty>(si->difficulty);
+		si->difficulty = static_cast<uint8_t>(mi->mapHeader->allowedDifficulties.closest(difficulty));
 
 		for(int i = 0; i < mi->mapHeader->players.size(); i++)
 		{
@@ -2282,7 +2389,12 @@ void CVCMIServer::updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, 
 			// TODO: handle this somehow?
 		}
 		else
-			roomDescription = mi->getNameTranslated();
+		{
+			// lobby metadata is built server-side, so it resolves the map's own texts
+			CompositeTranslator translator;
+			translator.install(mi->mapHeader->texts);
+			roomDescription = mi->getNameTranslated(&translator);
+		}
 
 		lobbyProcessor->sendChangeRoomDescription(roomDescription);
 	}
@@ -2354,6 +2466,14 @@ void CVCMIServer::updateAndPropagateLobbyState()
 				si->mapGenOptions->setPlayerTypeForStandardPlayer(pset.color, EPlayerType::AI);
 			}
 		}
+	}
+
+	if(mi != announcedMapInfo)
+	{
+		LobbyUpdateMapInfo lumi;
+		lumi.mapInfo = mi;
+		announcePack(lumi);
+		announcedMapInfo = mi;
 	}
 
 	LobbyUpdateState lus;
@@ -2582,11 +2702,11 @@ static bool appendHandicap(MetaString & str, const Handicap & handicap, const Fa
 	if(!handicap.startBuildings.empty())
 	{
 		// named as the seat's own town names them, as in the window
-		const CTown * town = castle.isValid() && castle.toFaction() ? castle.toFaction()->town.get() : nullptr;
+		const CTown * town = castle.isValid() && castle.toFaction() ? castle.toFaction()->getTown() : nullptr;
 		const CTown * anyTown = nullptr;
-		for(const auto & faction : LIBRARY->townh->objects)
-			if(faction && faction->town && !anyTown)
-				anyTown = faction->town.get();
+		for(const auto * faction : LIBRARY->townh->getObjects())
+			if(faction && faction->getTown() && !anyTown)
+				anyTown = faction->getTown();
 		item("buildings", " ");
 		bool first = true;
 		for(const BuildingID & building : handicap.startBuildings)
@@ -2715,19 +2835,41 @@ void CVCMIServer::optionSetCastle(PlayerColor player, FactionID id)
 		s.bonus = PlayerStartingBonus::RANDOM;
 }
 
+void CVCMIServer::setCampaign(std::shared_ptr<CampaignState> campaign)
+{
+	si->mapname = campaign->getCampaign().getFilename();
+	si->mode = EStartMode::CAMPAIGN;
+	si->campState = campaign;
+	si->turnTimerInfo = TurnTimerInfo{};
+
+	bool isCurrentMapConquerable = campaign->currentScenario() && campaign->isAvailable(*campaign->currentScenario());
+
+	auto scenarios = campaign->getCampaign().allScenarios();
+	for(auto scenarioID : std::views::reverse(scenarios)) // reverse -> on multiple scenario selection set lowest id at the end
+	{
+		if(campaign->isAvailable(scenarioID))
+		{
+			if(!isCurrentMapConquerable || (isCurrentMapConquerable && scenarioID == *campaign->currentScenario()))
+			{
+				setCampaignMap(scenarioID);
+			}
+		}
+	}
+}
+
 void CVCMIServer::setCampaignMap(CampaignScenarioID mapId)
 {
 	campaignMap = mapId;
-	si->difficulty = si->campState->scenario(mapId).difficulty;
+	si->difficulty = si->campState->getCampaign().scenario(mapId).difficulty;
 	campaignBonus = -1;
-	updateStartInfoOnMapChange(si->campState->getMapInfo(mapId));
+	updateStartInfoOnMapChange(si->campState->getCampaign().getMapInfo(mapId));
 }
 
 void CVCMIServer::setCampaignBonus(int bonusId)
 {
 	campaignBonus = bonusId;
 
-	const CampaignScenario & scenario = si->campState->scenario(campaignMap);
+	const CampaignScenario & scenario = si->campState->getCampaign().scenario(campaignMap);
 	const CampaignBonus & bonus = scenario.travelOptions.bonusesToChoose.at(bonusId);
 	if(bonus.getType() == CampaignBonusType::HERO || bonus.getType() == CampaignBonusType::HEROES_FROM_PREVIOUS_SCENARIO)
 	{
@@ -2856,7 +2998,7 @@ bool CVCMIServer::canUseThisHero(PlayerColor player, HeroTypeID ID)
 	if (ID.getNum() >= LIBRARY->heroh->size())
 		return false;
 
-	if (si->playerInfos[player].castle != ID.toHeroType()->heroClass->faction)
+	if (si->playerInfos[player].castle != ID.toHeroType()->getHeroClass()->faction)
 		return false;
 
 	if (vstd::contains(getUsedHeroes(), ID))
@@ -2960,6 +3102,8 @@ bool CVCMIServer::loadSavedGame(CGameHandler & handler, const StartInfo & info)
 	try
 	{
 		handler.load(info);
+		JsonValidator validator;
+		LastScenarios::rememberSave(ScenarioListEntry::fromSave(ResourcePath(info.mapname, EResType::SAVEGAME), validator));
 	}
 	catch(const ModIncompatibility & e)
 	{
@@ -3017,9 +3161,15 @@ bool CVCMIServer::hasBothPlayersAtSameConnection(PlayerColor left, PlayerColor r
 
 void CVCMIServer::applyPack(CPackForClient & pack)
 {
+	applyPackAfter(pack, [](){});
+}
+
+void CVCMIServer::applyPackAfter(CPackForClient & pack, const std::function<void()> & taskBeforeApply)
+{
 	logNetwork->trace("\tSending to all clients: %s", typeid(pack).name());
 	for (const auto & c : activeConnections)
 		c->sendPack(pack);
+	taskBeforeApply();
 	gh->gs->apply(pack);
 	logNetwork->trace("\tApplied on gameState(): %s", typeid(pack).name());
 }
@@ -3051,6 +3201,11 @@ void CVCMIServer::sendChatMessage(PlayerMessageClient & pack, GameConnectionID s
 	for(const auto & c : activeConnections)
 		if(std::find(route.recipients.begin(), route.recipients.end(), static_cast<int>(c->connectionID)) != route.recipients.end())
 			c->sendPack(pack);
+}
+
+bool CVCMIServer::canSaveGame() const
+{
+	return true;
 }
 
 void CVCMIServer::sendPack(CPackForClient & pack, GameConnectionID connectionID)

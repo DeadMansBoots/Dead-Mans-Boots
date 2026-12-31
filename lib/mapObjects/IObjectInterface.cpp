@@ -17,11 +17,11 @@
 #include "../TerrainHandler.h"
 #include "../callback/IGameInfoCallback.h"
 #include "../callback/IGameEventCallback.h"
-#include "../mapObjects/CGHeroInstance.h"
+#include "CGHeroInstance.h"
 #include "../mapping/TerrainTile.h"
+#include "../mapObjectConstructors/CObjectClassesHandler.h"
+#include "../mapObjectConstructors/CommonConstructors.h"
 #include "../networkPacks/PacksForClient.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 void IObjectInterface::showInfoDialog(IGameEventCallback & gameEvents, const ui32 txtID, const ui16 soundID, EInfoWindowMode mode) const
 {
@@ -70,29 +70,34 @@ void IObjectInterface::preInit()
 void IObjectInterface::battleFinished(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const BattleResult &result) const
 {}
 
-void IObjectInterface::blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer) const
+void IObjectInterface::blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer, const JsonNode & visitState) const
 {}
 
-void IObjectInterface::garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const
+void IObjectInterface::garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const
 {}
 
-void IObjectInterface::heroLevelUpDone(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const
+void IObjectInterface::experienceApplied(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const
 {}
 
 int3 IBoatGenerator::bestLocation() const
+{
+	return bestLocationFrom(getObject()->visitablePos());
+}
+
+int3 IBoatGenerator::bestLocationFrom(const int3 & origin) const
 {
 	std::vector<int3> offsets;
 	getOutOffsets(offsets);
 
 	for (auto & offset : offsets)
 	{
-		int3 targetTile = getObject()->visitablePos() + offset;
-		const TerrainTile *tile = getObject()->cb->getTile(targetTile, false);
+		int3 targetTile = origin + offset;
+		const TerrainTile *tile = getObject()->cb->tryGetTile(targetTile);
 
 		if(!tile)
 			continue; // tile not visible / outside the map
 
-		if(!tile->isWater())
+		if(getBoatLayer() == EPathfindingLayer::SAIL && !tile->isWater())
 			continue;
 
 		if (tile->visitable())
@@ -117,7 +122,7 @@ IBoatGenerator::EGeneratorState IBoatGenerator::shipyardStatus() const
 	if(!tile.isValid())
 		return TILE_BLOCKED; //no available water
 
-	const TerrainTile *t = getObject()->cb->getTile(tile);
+	const TerrainTile *t = getObject()->cb->tryGetTile(tile);
 	if(!t)
 		return TILE_BLOCKED; //no available water
 
@@ -137,16 +142,16 @@ void IBoatGenerator::getProblemText(MetaString &out, const CGHeroInstance *visit
 	switch(shipyardStatus())
 	{
 	case BOAT_ALREADY_BUILT:
-		out.appendLocalString(EMetaText::GENERAL_TXT, 51);
+		out.appendTextID("core.genrltxt.51");
 		break;
 	case TILE_BLOCKED:
 		if(visitor)
 		{
-			out.appendLocalString(EMetaText::GENERAL_TXT, 134);
-			out.replaceRawString(visitor->getNameTranslated());
+			out.appendTextID("core.genrltxt.134");
+			out.replaceTextID(visitor->getNameTextID());
 		}
 		else
-			out.appendLocalString(EMetaText::ADVOB_TXT, 189);
+			out.appendTextID("core.advevent.189");
 		break;
 	case NO_WATER:
 		logGlobal->error("Shipyard without water at tile %s! ", getObject()->anchorPos().toString());
@@ -156,8 +161,6 @@ void IBoatGenerator::getProblemText(MetaString &out, const CGHeroInstance *visit
 
 void IShipyard::getBoatCost(TResources & cost) const
 {
-	cost[EGameResID::WOOD] = 10;
-	cost[EGameResID::GOLD] = 1000;
+	const auto & boatConstructor = dynamic_cast<const BoatInstanceConstructor &>(LIBRARY->objtypeh->getHandlerFor(Obj::BOAT, getBoatType()));
+	cost = boatConstructor.getBoatCost();
 }
-
-VCMI_LIB_NAMESPACE_END

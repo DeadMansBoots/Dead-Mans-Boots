@@ -13,9 +13,7 @@
 
 #include <deque>
 
-VCMI_LIB_NAMESPACE_BEGIN
 class CMapInfo;
-VCMI_LIB_NAMESPACE_END
 
 class CLobbyScreen;
 

@@ -68,6 +68,13 @@
 					"callback" : "setDwellingsOfferUpgrades",
 					"help" : "vcmi.optionsTab.dwellingsOfferUpgrades",
 					"selected" : true
+				},
+				{
+					"name": "buttonRecordGame",
+					"image": "lobby/checkbox",
+					"callback" : "setRecordGame",
+					"help" : "vcmi.optionsTab.recordGame",
+					"selected" : false
 				}
 			]
 		},
@@ -105,6 +112,13 @@
 					"alignment": "left",
 					"color": "yellow",
 					"text": "vcmi.optionsTab.dwellingsOfferUpgrades.hover"
+				},
+				{
+					"name": "labelRecordGame",
+					"font": "small",
+					"alignment": "left",
+					"color": "yellow",
+					"text": "vcmi.optionsTab.recordGame.hover"
 				}
 			]
 		}

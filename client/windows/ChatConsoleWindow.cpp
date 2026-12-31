@@ -18,7 +18,7 @@
 #include "../gui/Shortcut.h"
 #include "../gui/WindowHandler.h"
 #include "../gui/TextAlignment.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../render/Colors.h"
 #include "../render/Graphics.h"
 #include "../render/IFont.h"
@@ -514,7 +514,7 @@ void ChatConsoleWindow::nextChannel()
 
 ColorRGBA ChatConsoleWindow::bandColour()
 {
-	if(GAME && GAME->interface() && GAME->interface()->playerID.isValidPlayer())
+	if(GAME && GAME->interface() && GAME->interface()->playerID.isValidPlayer() && !settings["session"]["spectate"].Bool())
 	{
 		const ColorRGBA & c = graphics->playerColors[GAME->interface()->playerID.getNum()];
 		return ColorRGBA(static_cast<uint8_t>(c.r * 7 / 10), static_cast<uint8_t>(c.g * 7 / 10), static_cast<uint8_t>(c.b * 7 / 10), 255);

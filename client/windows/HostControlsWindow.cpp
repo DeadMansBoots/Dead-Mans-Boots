@@ -119,7 +119,7 @@ void HostControlsWindow::build()
 	std::vector<PlayerColor> seats;
 	for(const auto & seat : server.si->playerInfos)
 	{
-		const auto * state = server.client ? server.client->gameInfo().getPlayerState(seat.first, false) : nullptr;
+		const auto * state = server.client ? server.client->gameInfo().tryGetPlayerState(seat.first) : nullptr;
 		if(state && state->status == EPlayerStatus::INGAME)
 			seats.push_back(seat.first);
 	}
@@ -175,7 +175,7 @@ void HostControlsWindow::build()
 			MetaString dropped;
 			dropped.appendRawString(text("waits"));
 			dropped.replaceRawString(name);
-			return dropped.toString();
+			return dropped.toString(&GAME->translator());
 		};
 		const bool canGive = info.isControlledByAI() && !people.empty();
 		int right = barEnd;
@@ -306,7 +306,7 @@ void HostControlsWindow::giveSeat(const PlayerColor & seat)
 	MetaString question;
 	question.appendRawString(text("who"));
 	question.replaceRawString(DmbSeatColours::name(seat));
-	ENGINE->windows().createAndPushWindow<CObjectListWindow>(names, nullptr, text("title"), question.toString(), offer);
+	ENGINE->windows().createAndPushWindow<CObjectListWindow>(names, nullptr, text("title"), question.toString(&GAME->translator()), offer);
 }
 
 void HostControlsWindow::refresh()

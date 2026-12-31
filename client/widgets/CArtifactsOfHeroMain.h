@@ -20,10 +20,12 @@ public:
 	void keyReleased(EShortcut key) override;
 	/// For windows whose server query returns the picked artifact when it ends
 	void disablePutBackOnClose();
+	void keyCanceled(EShortcut key) override;
 
 private:
 	bool putBackOnClose = true;
 
+public:
 	static constexpr std::array costumeSaveShortcuts = {
 		EShortcut::HERO_COSTUME_SAVE_0,
 		EShortcut::HERO_COSTUME_SAVE_1,

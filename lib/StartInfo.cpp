@@ -19,19 +19,22 @@
 #include "mapping/CMapInfo.h"
 #include "campaign/CampaignState.h"
 #include "mapping/CMapHeader.h"
-#include "mapping/CMapService.h"
-#include "modding/ModIncompatibility.h"
+#include "mapping/ScenarioMetadata.h"
+#include "modding/CModHandler.h"
+#include "modding/IdentifierResolver.h"
+#include "modding/IdentifierStorage.h"
+#include "modding/ModScope.h"
 #include "serializer/JsonSerializeFormat.h"
 #include "json/JsonUtils.h"
 #include "constants/StringConstants.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 TResources PlayerSettings::difficultyResources(bool human, int tier)
 {
-	const JsonNode config = JsonUtils::assembleFromFiles("config/difficulty.json");
+	JsonNode config = JsonUtils::assembleFromFiles("config/difficulty.json");
+	config.setModScope(ModScope::scopeGame());
+	InstantIdentifierResolver resolver(*LIBRARY->identifiers());
 	TResources row;
-	row.resolveFromJson(config[human ? "human" : "ai"][GameConstants::DIFFICULTY_NAMES[std::clamp(tier, 0, 4)]]["resources"]);
+	row.resolveFromJson(config[human ? "human" : "ai"][GameConstants::DIFFICULTY_NAMES[std::clamp(tier, 0, 4)]]["resources"], resolver);
 	return row;
 }
 
@@ -99,17 +102,17 @@ PlayerSettings * StartInfo::getPlayersSettings(PlayerConnectionID connectedPlaye
 	return nullptr;
 }
 
-std::string StartInfo::getCampaignName() const
+std::string StartInfo::getCampaignName(const ITranslator * translator) const
 {
-	if(!campState->getNameTranslated().empty())
-		return campState->getNameTranslated();
+	if(!campState->getCampaign().getNameTranslated(translator).empty())
+		return campState->getCampaign().getNameTranslated(translator);
 	else
 		return LIBRARY->generaltexth->allTexts[508];
 }
 
 bool StartInfo::restrictedGarrisonsForAI() const
 {
-	return campState && campState->restrictedGarrisonsForAI();
+	return campState && campState->getCampaign().restrictedGarrisonsForAI();
 }
 
 EMapDifficulty StartInfo::getDifficulty() const
@@ -122,13 +125,7 @@ void LobbyInfo::verifyStateBeforeStart(bool ignoreNoHuman) const
 	if(!mi || !mi->mapHeader)
 		throw std::domain_error(LIBRARY->generaltexth->translate("core.genrltxt.529"));
 	
-	auto missingMods = CMapService::verifyMapHeaderMods(*mi->mapHeader);
-	ModIncompatibility::ModList modList;
-	for(const auto & m : missingMods)
-		modList.push_back(m.second.name);
-	
-	if(!modList.empty())
-		throw ModIncompatibility(modList);
+	ScenarioMetadata::throwIfModsIncompatible(ScenarioMetadata::modsToJson(mi->mapHeader->mods), false, LIBRARY->modh->getModList());
 
 	//there must be at least one human player before game can be started
 	std::map<PlayerColor, PlayerSettings>::const_iterator i;
@@ -154,12 +151,9 @@ void LobbyInfo::noteWatching(const LobbyState & before)
 	{
 		return state.si && state.si->getPlayersSettings(person) != nullptr;
 	};
-	// a person who lost the seat because another map has fewer of them did not give it up
-	const auto humanSeats = [](const CMapInfo & map)
-	{
-		return map.mapHeader ? std::count_if(map.mapHeader->players.begin(), map.mapHeader->players.end(), [](const PlayerInfo & seat) { return seat.canHumanPlay; }) : 0;
-	};
-	const bool sameMap = before.mi && mi && before.mi->fileURI == mi->fileURI && before.mi->isRandomMap == mi->isRandomMap && humanSeats(*before.mi) == humanSeats(*mi);
+	// a person who lost the seat because another map has fewer of them did not give it up. VCMI 1.8.0 sends the map apart from the lobby's state
+	// (LobbyUpdateMapInfo), so the map and its seats are compared as the start info names them
+	const bool sameMap = before.si && si && before.si->mapname == si->mapname && before.si->playerInfos.size() == si->playerInfos.size();
 
 	vstd::erase_if(watching, [this, &seated](PlayerConnectionID person) { return !vstd::contains(playerNames, person) || seated(*this, person); });
 	if(sameMap)
@@ -381,5 +375,3 @@ void BattleOnlyModeStartInfo::serializeJson(JsonSerializeFormat & handler)
 		s->serializeBool("spellBook", spellBook[i]);
 	}
 }
-
-VCMI_LIB_NAMESPACE_END

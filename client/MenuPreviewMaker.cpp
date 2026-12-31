@@ -34,6 +34,7 @@
 #include "../lib/constants/StringConstants.h"
 #include "../lib/json/JsonNode.h"
 #include "../lib/mapping/CMapInfo.h"
+#include "../lib/mapping/ScenarioList.h"
 #include "../lib/rmg/CMapGenOptions.h"
 
 void showSeatDroppedWindow(PlayerColor seat, const std::string & name, bool inBattle); // NetPacksClient.cpp: a window of a running game, with two of DMB's metal buttons
@@ -108,7 +109,7 @@ void MenuPreviewMaker::planRound(const std::string & menuColour, const std::stri
 		// what the server's lobby gets when the server says who the host is (visitLobbyUpdateState): the buttons' words and the list's rows
 		lobby()->toggleMode(true);
 		lobby()->updateAfterStateChange();
-		GAME->server().setMapInfo(scenario); // the last round left the lobby on a random map
+		GAME->server().selectScenario(ScenarioSelection{ScenarioSelection::EType::MAP, scenario->fileURI}); // the last round left the lobby on a random map
 	}, [this]()
 	{
 		return lobby() && GAME->server().getState() == EClientState::LOBBY && GAME->server().mi && !GAME->server().mi->isRandomMap;
@@ -166,7 +167,7 @@ void MenuPreviewMaker::planPages()
 		lobby()->toggleMode(true); // reads the list; the chosen campaign goes to the server and comes back to the card
 	}, [this]()
 	{
-		return lobby() && (!lobby()->tabSel->getSelectedMapInfo() || (GAME->server().mi && GAME->server().mi->campaign));
+		return lobby() && (lobby()->tabSel->getSelection().type == ScenarioSelection::EType::NONE || (GAME->server().mi && GAME->server().mi->campaign));
 	});
 	if(menu == "blue") // a game's own windows have the player's colour, not the menu colour: only the metal changes here
 		add("in-game", "In A Game: A Player Drops", []()
@@ -176,7 +177,7 @@ void MenuPreviewMaker::planPages()
 		}, {});
 	pages.push_back({[]() { ENGINE->windows().popWindows(1); }, {}, ""});
 	// the next round's lobby cannot show a campaign: the scenario is the server's map again before it opens
-	pages.push_back({[this]() { GAME->server().setMapInfo(scenario); }, [this]()
+	pages.push_back({[this]() { GAME->server().selectScenario(ScenarioSelection{ScenarioSelection::EType::MAP, scenario->fileURI}); }, [this]()
 	{
 		return GAME->server().mi && GAME->server().mi->mapHeader && GAME->server().mi->fileURI == scenario->fileURI;
 	}, ""});
@@ -193,12 +194,12 @@ std::vector<ColorRGBA> MenuPreviewMaker::frame(const std::string & id) const
 	const auto lobbies = ENGINE->windows().findWindows<CLobbyScreen>();
 	const Rect own = !lobbies.empty() ? lobbies.back()->pos : window ? window->pos : Rect(); // Seat Settings lies on the lobby, whose colour changes with it
 	const Point size = ENGINE->screenDimensions();
-	const Canvas screen = ENGINE->screenHandler().getScreenCanvas();
+	const auto screen = ENGINE->screenHandler().readScreen();
 	std::vector<ColorRGBA> pixels;
 	pixels.reserve(static_cast<size_t>(size.x) * size.y);
 	for(int y = 0; y < size.y; ++y)
 		for(int x = 0; x < size.x; ++x)
-			pixels.push_back(windowOnly && !own.isInside(Point(x, y)) ? before->second[pixels.size()] : screen.getPixel(Point(x, y)));
+			pixels.push_back(windowOnly && !own.isInside(Point(x, y)) ? before->second[pixels.size()] : screen[pixels.size()]);
 	return pixels;
 }
 

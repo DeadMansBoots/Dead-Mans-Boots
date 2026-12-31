@@ -12,8 +12,6 @@
 
 #include <atomic>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 	// index: the seat's PlayerColor; value: the colour it is drawn in (-1 = itself)
@@ -46,5 +44,3 @@ void DmbSeatColours::update(const StartInfo * info)
 		if(seat.first.isValidPlayer() && seat.second.shownColor.isValidPlayer() && seat.second.shownColor != seat.first)
 			table[seat.first.getNum()].store(seat.second.shownColor.getNum(), std::memory_order_relaxed);
 }
-
-VCMI_LIB_NAMESPACE_END

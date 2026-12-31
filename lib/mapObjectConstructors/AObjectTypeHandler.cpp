@@ -15,11 +15,9 @@
 #include "../texts/CGeneralTextHandler.h"
 #include "../GameLibrary.h"
 #include "../json/JsonUtils.h"
-#include "../modding/IdentifierStorage.h"
+#include "../modding/LibraryLoadContext.h"
 #include "../mapObjects/CGObjectInstance.h"
 #include "../mapObjects/ObjectTemplate.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 AObjectTypeHandler::AObjectTypeHandler() = default;
 AObjectTypeHandler::~AObjectTypeHandler() = default;
@@ -62,12 +60,12 @@ static ui32 loadJsonOrMax(const JsonNode & input)
 		return static_cast<ui32>(input.Float());
 }
 
-void AObjectTypeHandler::init(const JsonNode & input)
+void AObjectTypeHandler::init(LibraryLoadContext & context, const JsonNode & input)
 {
 	// DMB (K, October 23rd: "den of thieves needs a description"): the pop-up's line under the name, translatable like the name
 	if(input["popupDescription"].isString() && !input["popupDescription"].String().empty())
 	{
-		LIBRARY->generaltexth->registerString(modScope, getPopupDescriptionTextID(), input["popupDescription"]);
+		context.lib.generaltexth->registerString(modScope, TextIdentifier(getPopupDescriptionTextID()), input["popupDescription"]);
 		popupDescription = true;
 	}
 
@@ -84,7 +82,11 @@ void AObjectTypeHandler::init(const JsonNode & input)
 
 		rmgInfo.zoneLimit = loadJsonOrMax(input["rmg"]["zoneLimit"]);
 		rmgInfo.rarity =    static_cast<ui32>(input["rmg"]["rarity"].Float());
+		rmgInfo.standalone = input["rmg"]["standalone"].Bool();
 	} // else block is not needed - set in constructor
+
+	// mods made before visitableFromTop was introduced define visitable directions per template
+	bool anyTemplateVisitableFromTop = false;
 
 	for (auto entry : input["templates"].Struct())
 	{
@@ -92,11 +94,15 @@ void AObjectTypeHandler::init(const JsonNode & input)
 		if (base)
 			JsonUtils::inherit(entry.second, *base);
 
+		const JsonNode & visitableFrom = std::as_const(entry.second)["visitableFrom"];
+		if (!visitableFrom.Vector().empty() && boost::contains(visitableFrom.Vector()[0].String(), "+"))
+			anyTemplateVisitableFromTop = true;
+
 		auto tmpl = std::make_shared<ObjectTemplate>();
 		tmpl->id = Obj(type);
 		tmpl->subid = subtype;
 		tmpl->stringID = entry.first; // FIXME: create "fullID" - type.object.template?
-		tmpl->readJson(entry.second);
+		tmpl->readJson(entry.second, context.resolver);
 		templates.push_back(tmpl);
 	}
 
@@ -117,6 +123,7 @@ void AObjectTypeHandler::init(const JsonNode & input)
 	// TODO: Define properties, move them to actual object instance
 	blockVisit = input["blockVisit"].Bool();
 	removable = input["removable"].Bool();
+	visitableFromTop = input["visitableFromTop"].isNull() ? anyTemplateVisitableFromTop : input["visitableFromTop"].Bool();
 
 	if(!input["battleground"].isNull())
 	{
@@ -125,7 +132,7 @@ void AObjectTypeHandler::init(const JsonNode & input)
 			battlefields.resize(input["battleground"].Vector().size());
 			for(int i = 0; i < battlefields.size(); i++)
 			{
-				LIBRARY->identifiers()->requestIdentifier("battlefield", input["battleground"].Vector().at(i), [this, i](int32_t identifier)
+				context.resolver.requestIdentifier("battlefield", input["battleground"].Vector().at(i), [this, i](int32_t identifier)
 				{
 					battlefields.at(i) = BattleField(identifier);
 				});
@@ -134,14 +141,22 @@ void AObjectTypeHandler::init(const JsonNode & input)
 		else
 		{
 			battlefields.resize(1);
-			LIBRARY->identifiers()->requestIdentifier("battlefield", input["battleground"], [this](int32_t identifier)
+			context.resolver.requestIdentifier("battlefield", input["battleground"], [this](int32_t identifier)
 			{
 				battlefields.at(0) = BattleField(identifier);
 			});
 		}
 	}
 
-	initTypeData(input);
+	if(!input["battleTerrain"].isNull())
+	{
+		context.resolver.requestIdentifier("terrain", input["battleTerrain"], [this](int32_t identifier)
+		{
+			battleTerrain = TerrainId(identifier);
+		});
+	}
+
+	initTypeData(context, input);
 }
 
 bool AObjectTypeHandler::objectFilter(const CGObjectInstance * obj, std::shared_ptr<const ObjectTemplate> tmpl) const
@@ -157,7 +172,7 @@ void AObjectTypeHandler::preInitObject(CGObjectInstance * obj) const
 	obj->removable = removable;
 }
 
-void AObjectTypeHandler::initTypeData(const JsonNode & input)
+void AObjectTypeHandler::initTypeData(LibraryLoadContext & context, const JsonNode & input)
 {
 	// empty implementation for overrides
 }
@@ -202,13 +217,13 @@ void AObjectTypeHandler::clearTemplates()
 	templates.clear();
 }
 
-void AObjectTypeHandler::addTemplate(const std::shared_ptr<const ObjectTemplate> & templ)
+void AObjectTypeHandler::addTemplate(LibraryLoadContext & context, const std::shared_ptr<const ObjectTemplate> & templ)
 {
 	templates.push_back(templ);
-	onTemplateAdded(templ);
+	onTemplateAdded(context, templ);
 }
 
-void AObjectTypeHandler::addTemplate(JsonNode config)
+void AObjectTypeHandler::addTemplate(LibraryLoadContext & context, JsonNode config)
 {
 	config.setType(JsonNode::JsonType::DATA_STRUCT); // ensure that input is not null
 	if (base)
@@ -218,7 +233,7 @@ void AObjectTypeHandler::addTemplate(JsonNode config)
 	tmpl->id = Obj(type);
 	tmpl->subid = subtype;
 	tmpl->stringID.clear(); // TODO?
-	tmpl->readJson(config);
+	tmpl->readJson(config, context.resolver);
 	templates.push_back(tmpl);
 }
 
@@ -230,6 +245,11 @@ std::vector<std::shared_ptr<const ObjectTemplate>> AObjectTypeHandler::getTempla
 std::vector<BattleField> AObjectTypeHandler::getBattlefields() const
 {
 	return battlefields;
+}
+
+TerrainId AObjectTypeHandler::getBattleTerrain() const
+{
+	return battleTerrain;
 }
 
 std::vector<std::shared_ptr<const ObjectTemplate>>AObjectTypeHandler::getTemplates(TerrainId terrainType) const
@@ -255,7 +275,7 @@ std::vector<std::shared_ptr<const ObjectTemplate>>AObjectTypeHandler::getMostSpe
 	if (!templates.empty())
 	{
 		//Get terrain-specific template if possible
-		int leastTerrains = (*boost::min_element(templates, [](const std::shared_ptr<const ObjectTemplate> & tmp1, const std::shared_ptr<const ObjectTemplate> & tmp2)
+		int leastTerrains = (*std::ranges::min_element(templates, [](const std::shared_ptr<const ObjectTemplate> & tmp1, const std::shared_ptr<const ObjectTemplate> & tmp2)
 		{
 			return tmp1->getTotalAllowedTerrains() < tmp2->getTotalAllowedTerrains();
 		}))->getTotalAllowedTerrains();
@@ -280,7 +300,12 @@ std::shared_ptr<const ObjectTemplate> AObjectTypeHandler::getOverride(TerrainId 
 	return std::shared_ptr<const ObjectTemplate>(); //empty
 }
 
-const RandomMapInfo & AObjectTypeHandler::getRMGInfo()
+bool AObjectTypeHandler::isVisitableFromTop() const
+{
+	return visitableFromTop;
+}
+
+const RandomMapInfo & AObjectTypeHandler::getRMGInfo() const
 {
 	return rmgInfo;
 }
@@ -290,18 +315,16 @@ std::optional<si32> AObjectTypeHandler::getAiValue() const
 	return aiValue;
 }
 
-bool AObjectTypeHandler::isStaticObject()
+bool AObjectTypeHandler::isStaticObject() const
 {
 	return false; // most of classes are not static
 }
 
-void AObjectTypeHandler::afterLoadFinalization()
+void AObjectTypeHandler::afterLoadFinalization(LibraryLoadContext & context)
 {
 }
 
-std::unique_ptr<IObjectInfo> AObjectTypeHandler::getObjectInfo(std::shared_ptr<const ObjectTemplate> tmpl) const
+std::unique_ptr<IObjectInfo> AObjectTypeHandler::getObjectInfo() const
 {
 	return nullptr;
 }
-
-VCMI_LIB_NAMESPACE_END

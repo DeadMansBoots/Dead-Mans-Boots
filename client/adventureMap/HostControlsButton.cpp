@@ -12,9 +12,9 @@
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 #include "../render/AssetGenerator.h"
-#include "../render/Canvas.h"
-#include "../render/CanvasImage.h"
-#include "../render/IImage.h"
+#include "render/Canvas.h"
+#include "render/CanvasImage.h"
+#include "render/IImage.h"
 #include "../render/IRenderHandler.h"
 
 #include "../../lib/CPlayerState.h"
@@ -56,7 +56,7 @@ std::vector<int> HostControlsButton::cast() const
 	for(int kind = 0; kind < 3; ++kind)
 		for(const auto & [player, info] : game.getStartInfo()->playerInfos)
 		{
-			const auto * state = game.getPlayerState(player, false);
+			const auto * state = game.tryGetPlayerState(player);
 			const int theirs = info.inactive ? 2 : info.isControlledByHuman() ? 0 : 1;
 			if(player != seat && theirs == kind && state && state->status == EPlayerStatus::INGAME && result.size() < 3)
 				add(player);

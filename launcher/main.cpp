@@ -17,6 +17,9 @@
 #include "modManager/dmbpackage.h"
 
 #include "../lib/VCMIDirs.h"
+#include "../vcmiqt/InputEventHelper.h"
+
+#include <QApplication>
 #include "../lib/CConfigHandler.h"
 #include "../lib/filesystem/Filesystem.h"
 
@@ -36,11 +39,16 @@
 # if __has_include("QIOSIntegrationPlugin.h")
 #  include "QIOSIntegrationPlugin.h"
 # endif
+# ifdef ENABLE_EDITOR
+#  include "../mapeditor/editorbridge.h"
+# endif
 int argcForClient;
 char ** argvForClient;
 #elif defined(VCMI_ANDROID)
-# include <QAndroidJniObject>
-# include <QtAndroid>
+# include "android/androidutils.h"
+# ifdef ENABLE_EDITOR
+#  include "../mapeditor/editorbridge.h"
+# endif
 #else
 # include <QMessageBox>
 # include <QProcess>
@@ -100,22 +108,28 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	// bar's "@2x" pictures (and every other picture with more pixels than it needs) are drawn at the screen's own size
 	QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 #endif
-	QApplication vcmilauncher(argc, argv);
+#ifdef VCMI_ANDROID
+	// Initialize JNI classloader before QApplication - Qt's platform plugin
+	// may trigger VCMIDirs::get() which needs CAndroidVMHelper
+	android::initClassloader();
+#endif
+	QApplication app(argc, argv);
+	installInputEventHelper(&app);
 
-	// use system proxy
-	{
-		QNetworkProxyFactory::setUseSystemConfiguration(true);
-		const auto systemProxies = QNetworkProxyFactory::systemProxyForQuery();
-		if(!systemProxies.isEmpty())
-			QNetworkProxy::setApplicationProxy(systemProxies[0]);
-	}
+#if defined(Q_OS_MACOS) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+	// Qt 5 native macOS style fails to paint QProgressBar on macOS 26 (Tahoe).
+	// Styling only progress bars makes Qt use its own painting, leaving the rest of the UI native.
+	app.setStyleSheet(
+		"QProgressBar { border: 1px solid palette(mid); border-radius: 4px; background-color: palette(base); text-align: center; color: palette(text); }"
+		"QProgressBar::chunk { background-color: palette(highlight); border-radius: 3px; }");
+#endif
 
 	launcher::prepare();
 
 	// DMB: "VCMI_launcher.exe --report" (started by the crash dialog) makes and sends a bug report and nothing else
 	// "VCMI_launcher.exe --report-crash" is started by the game's crash handler, with no window: it builds the report and sends it (K, October 10th: "you can't
 	// see crashes you should")
-	if(vcmilauncher.arguments().contains("--report-crash"))
+	if(app.arguments().contains("--report-crash"))
 	{
 		// Settings, General, "Send crash reports to the developers automatically" (launcher.sendCrashReports, off until the player says yes)
 		if(!BugReport::crashReportsEnabled())
@@ -129,26 +143,26 @@ int MAIN_EXPORT main(int argc, char * argv[])
 
 	// "VCMI_launcher.exe --report-event KIND REASON" is started by the game (lib/DmbIssueReport.h) when it detects an anomaly that is no crash: a lost connection, a
 	// request the server refused. The same report as for a crash (without a dump), under the same consent (K, October 19th: "VERBOSE, AND COMPLETE ISSUE REPORTING. AUTOMATICALLY")
-	const int eventAt = vcmilauncher.arguments().indexOf("--report-event");
-	if(eventAt >= 0 && eventAt + 2 < vcmilauncher.arguments().size())
+	const int eventAt = app.arguments().indexOf("--report-event");
+	if(eventAt >= 0 && eventAt + 2 < app.arguments().size())
 	{
 		if(!BugReport::crashReportsEnabled())
 			return 0;
-		const BugReport::Report report = BugReport::build("event: " + vcmilauncher.arguments().at(eventAt + 1), vcmilauncher.arguments().at(eventAt + 2), false);
+		const BugReport::Report report = BugReport::build("event: " + app.arguments().at(eventAt + 1), app.arguments().at(eventAt + 2), false);
 		QString problem;
 		if(report.error.isEmpty())
 			BugReport::send(report, problem);
 		return 0;
 	}
 	// "--report-dry FILE [--send]" is for tests: builds the report, writes where it is, the upload result and the crash summary to FILE, and shows and sends nothing
-	const int dry = vcmilauncher.arguments().indexOf("--report-dry");
-	if(dry >= 0 && dry + 1 < vcmilauncher.arguments().size())
+	const int dry = app.arguments().indexOf("--report-dry");
+	if(dry >= 0 && dry + 1 < app.arguments().size())
 	{
 		const BugReport::Report report = BugReport::build("test", "test description from " + qEnvironmentVariable("USERNAME"));
-		QFile out(vcmilauncher.arguments().at(dry + 1));
+		QFile out(app.arguments().at(dry + 1));
 		// with "--send" too, the upload is made and its result written after the error line
 		QString sent;
-		if(vcmilauncher.arguments().contains("--send"))
+		if(app.arguments().contains("--send"))
 		{
 			QString problem;
 			sent = BugReport::send(report, problem) ? "SENT" : "NOT SENT: " + problem;
@@ -158,8 +172,8 @@ int MAIN_EXPORT main(int argc, char * argv[])
 		return 0;
 	}
 	// "--crash-window <dump>" is started by the game's crash handler, in the player's view (K, October 13th): one window with Send report and Don't send
-	const int crashWindow = vcmilauncher.arguments().indexOf("--crash-window");
-	if(crashWindow >= 0 && crashWindow + 1 < vcmilauncher.arguments().size())
+	const int crashWindow = app.arguments().indexOf("--crash-window");
+	if(crashWindow >= 0 && crashWindow + 1 < app.arguments().size())
 	{
 		// DMB (October 15th): the window wears the launcher's look (frame, gold buttons, lettering), which is read from the player's game files. A crash that came
 		// from a broken mod or file must not take this window down too (Reviewer pass 96: a C++ catch does not stop an access violation), so the files are read on a
@@ -178,10 +192,10 @@ int MAIN_EXPORT main(int argc, char * argv[])
 			{
 			}
 		}
-		BugReport::runCrashWindow(vcmilauncher.arguments().at(crashWindow + 1));
+		BugReport::runCrashWindow(app.arguments().at(crashWindow + 1));
 		return 0;
 	}
-	if(vcmilauncher.arguments().contains("--report"))
+	if(app.arguments().contains("--report"))
 	{
 		BugReport::run(nullptr, "after a crash");
 		return 0;
@@ -190,10 +204,10 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	// "ok" or "refused" and the reason: the Reviewer's crafted-package tests run against this, never against a player's folders
 	// test switches: only with DMB_TEST_PACKAGES=1 in the environment, so a player's launcher never installs or writes a package without its window
 	const bool packageTests = qEnvironmentVariable("DMB_TEST_PACKAGES") == "1";
-	const int checkAt = vcmilauncher.arguments().indexOf("--check-package");
-	if(packageTests && checkAt >= 0 && checkAt + 2 < vcmilauncher.arguments().size())
+	const int checkAt = app.arguments().indexOf("--check-package");
+	if(packageTests && checkAt >= 0 && checkAt + 2 < app.arguments().size())
 	{
-		const QStringList args = vcmilauncher.arguments();
+		const QStringList args = app.arguments();
 		const int intoAt = args.indexOf("--into");
 		QString verdict;
 		if(intoAt >= 0 && intoAt + 1 < args.size())
@@ -212,10 +226,10 @@ int MAIN_EXPORT main(int argc, char * argv[])
 		return 0;
 	}
 	// DMB: "--make-package <mod folder> <out.dmb> <verdict file>" makes a package with no window (the launcher's Export as .dmb), for tests
-	const int makeAt = vcmilauncher.arguments().indexOf("--make-package");
-	if(packageTests && makeAt >= 0 && makeAt + 3 < vcmilauncher.arguments().size())
+	const int makeAt = app.arguments().indexOf("--make-package");
+	if(packageTests && makeAt >= 0 && makeAt + 3 < app.arguments().size())
 	{
-		const QStringList args = vcmilauncher.arguments();
+		const QStringList args = app.arguments();
 		QString reason;
 		const bool made = DmbPackage::make(args.at(makeAt + 1), args.at(makeAt + 2), QString(DMB_VERSION_STRING), reason);
 		QFile out(args.at(makeAt + 3));
@@ -223,22 +237,40 @@ int MAIN_EXPORT main(int argc, char * argv[])
 			out.write((made ? QString("ok made") : "refused " + reason).toUtf8());
 		return 0;
 	}
+#ifdef VCMI_ANDROID
+	if (qgetenv("VCMI_LAUNCH_MAP_EDITOR") == "1")
+	{
+		openMapEditor();
+		result = app.exec();
+		// Qt event loop has ended but the Android Activity stays alive,
+		// leaving a black screen. Terminate the editor process.
+		exit(0);
+		return result;
+	}
+#endif
 
 	MainWindow mainWindow;
+#ifdef VCMI_ANDROID
+	// Qt 6 adds the display cutout to the window margins, which shifts the layout away from the camera
+	mainWindow.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+#endif
 	mainWindow.show();
 	// DMB: "--install-package <file>" (a double-click on a .dmb): the launcher opens on the Mods page and shows the package; the file is taken as a
 	// path only, never as further options
-	const int installAt = vcmilauncher.arguments().indexOf("--install-package");
-	if(installAt >= 0 && installAt + 1 < vcmilauncher.arguments().size())
+	const int installAt = app.arguments().indexOf("--install-package");
+	if(installAt >= 0 && installAt + 1 < app.arguments().size())
 	{
-		const QString package = vcmilauncher.arguments().at(installAt + 1);
+		const QString package = app.arguments().at(installAt + 1);
 		QTimer::singleShot(0, &mainWindow, [&mainWindow, package]() { mainWindow.manualInstallFile(package); });
 	}
 
 #ifdef VCMI_ANDROID
-	// changing language causes window to increase size over the bounds, force it back to proper value
-	// TODO: check in Qt 6 if the hack is still needed
-	auto appWindow = vcmilauncher.focusWindow();
+	mainWindow.windowHandle()->setWindowState(Qt::WindowFullScreen);
+
+	// force window back to proper size when it increases over the bounds
+	// Qt 5: changing language
+	// Qt 6: after passing the initial setup
+	auto appWindow = app.focusWindow();
 	auto resizeWindowToScreen = [appWindow]{
 		appWindow->resize(appWindow->screen()->availableSize());
 	};
@@ -246,7 +278,7 @@ int MAIN_EXPORT main(int argc, char * argv[])
 	QObject::connect(appWindow, &QWindow::heightChanged, resizeWindowToScreen);
 #endif
 
-	result = vcmilauncher.exec();
+	result = app.exec();
 #ifdef VCMI_IOS
 	}
 	if (result == 0)
@@ -273,16 +305,22 @@ void startGame(const QStringList & args)
 	}
 	qApp->quit();
 #elif defined(VCMI_ANDROID)
-	QtAndroid::androidActivity().callMethod<void>("onLaunchGameBtnPressed");
+	QT_ACTIVITY.callMethod<void>("onLaunchGameBtnPressed");
 #else
 	startExecutable(pathToQString(VCMIDirs::get().clientPath()), args);
 #endif
 }
 
-void startEditor(const QStringList & args)
+void startEditor(const QStringList & args, QWidget * parent)
 {
 #ifdef ENABLE_EDITOR
+# ifdef VCMI_ANDROID
+	QT_ACTIVITY.callMethod<void>("openMapEditor");
+# elif defined(VCMI_IOS)
+	openMapEditor(parent);
+# else
 	startExecutable(pathToQString(VCMIDirs::get().mapEditorPath()), args);
+# endif
 #endif
 }
 

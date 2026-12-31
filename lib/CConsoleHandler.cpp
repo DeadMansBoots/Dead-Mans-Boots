@@ -13,6 +13,7 @@
 
 #include "CThreadHelper.h"
 #include "VCMIDirs.h"
+#include "texts/TextOperations.h"
 
 #include <boost/filesystem.hpp>
 #include <boost/stacktrace.hpp>
@@ -53,8 +54,6 @@ constexpr int32_t CONSOLE_WHITE = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND
 constexpr int32_t CONSOLE_GRAY = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
 constexpr int32_t CONSOLE_TEAL = FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY;
 #endif
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 #ifdef CREATE_MEMORY_DUMP
 
@@ -100,7 +99,7 @@ static void createMemoryDump(MINIDUMP_EXCEPTION_INFORMATION * meinfo)
 	if(dfile == INVALID_HANDLE_VALUE)
 	{
 		const DWORD openError = GetLastError();
-		logGlobal->error("Crash info could not be written to %s (error %lu)", dumpPath.string(), static_cast<unsigned long>(openError));
+		logGlobal->error("Crash info could not be written to %s (error %lu)", TextOperations::filesystemPathToUtf8(dumpPath), static_cast<unsigned long>(openError));
 		// DMB: the same message as for a dump that failed part way (below): without it a crash whose dump file cannot even be created (a logs folder that is not
 		// writable, a full disk) closed the game with nothing said
 		if(settings["session"]["headless"].Bool() || !settings["session"]["testmap"].isNull())
@@ -110,7 +109,7 @@ static void createMemoryDump(MINIDUMP_EXCEPTION_INFORMATION * meinfo)
 		MessageBoxA(0, openMessage.c_str(), "Dead Man's Boots crash report", MB_OK | MB_ICONERROR);
 		return;
 	}
-	logGlobal->error("Crash info will be put in %s", dumpPath.string());
+	logGlobal->error("Crash info will be put in %s", TextOperations::filesystemPathToUtf8(dumpPath));
 
 	// DMB (October 12th: the full report with MiniDumpWithDataSegs was 39.9 MB, 9.45 zipped, and Sentry counts it against 1 GB a month): stacks, modules,
 	// thread contexts and the memory the stacks point at, no data segments. Measured on a live client: 1.4 MB against 5.4 MB for the data segments (zipped 0.15
@@ -458,6 +457,9 @@ CConsoleHandler::CConsoleHandler(const std::function<void(const std::string &, b
 	handleOut = GetStdHandle(STD_OUTPUT_HANDLE);
 	handleErr = GetStdHandle(STD_ERROR_HANDLE);
 
+	// all strings in vcmi are in UTF-8, while console uses system codepage by default
+	SetConsoleOutputCP(CP_UTF8);
+
 	CONSOLE_SCREEN_BUFFER_INFO csbi;
 	GetConsoleScreenBufferInfo(handleOut,&csbi);
 	defColor = csbi.wAttributes;
@@ -505,5 +507,3 @@ void CConsoleHandler::start()
 {
 	thread = std::thread(std::bind(&CConsoleHandler::run, this));
 }
-
-VCMI_LIB_NAMESPACE_END

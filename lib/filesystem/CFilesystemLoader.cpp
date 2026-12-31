@@ -15,18 +15,17 @@
 #include "../ExceptionsCommon.h"
 #include "../texts/TextOperations.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 CFilesystemLoader::CFilesystemLoader(std::string _mountPoint, boost::filesystem::path baseDirectory, size_t depth, bool initial):
 	baseDirectory(std::move(baseDirectory)),
 	mountPoint(std::move(_mountPoint)),
-	recursiveDepth(depth)
+	recursiveDepth(depth),
+	initial(initial)
 {
 	try {
 		fileList = listFiles(mountPoint, depth, initial);
 	}
 	catch (const boost::filesystem::filesystem_error & e) {
-		throw DataLoadingException("Failed to load content of '" + baseDirectory.string() + "'. Reason: " + e.what());
+		throw DataLoadingException("Failed to load content of '" + TextOperations::filesystemPathToUtf8(baseDirectory) + "'. Reason: " + e.what());
 	}
 
 	logGlobal->trace("File system loaded, %d files found", fileList.size());
@@ -34,17 +33,17 @@ CFilesystemLoader::CFilesystemLoader(std::string _mountPoint, boost::filesystem:
 
 std::unique_ptr<CInputStream> CFilesystemLoader::load(const ResourcePath & resourceName) const
 {
-	std::lock_guard lock(fileListGuard);
+	std::shared_lock lock(fileListGuard);
 
 	assert(fileList.contains(resourceName));
 	boost::filesystem::path file = baseDirectory / fileList.at(resourceName);
-	logGlobal->trace("loading %s", file.string());
+	logGlobal->trace("loading %s", TextOperations::filesystemPathToUtf8(file));
 	return std::make_unique<CFileInputStream>(file);
 }
 
 bool CFilesystemLoader::existsResource(const ResourcePath & resourceName) const
 {
-	std::lock_guard lock(fileListGuard);
+	std::shared_lock lock(fileListGuard);
 	return fileList.contains(resourceName);
 }
 
@@ -57,23 +56,26 @@ std::optional<boost::filesystem::path> CFilesystemLoader::getResourceName(const 
 {
 	assert(existsResource(resourceName));
 
-	std::lock_guard lock(fileListGuard);
+	std::shared_lock lock(fileListGuard);
 	return baseDirectory / fileList.at(resourceName);
 }
 
-void CFilesystemLoader::updateFilteredFiles(std::function<bool(const std::string &)> filter)
+bool CFilesystemLoader::updateFilteredFiles(std::function<bool(const std::string &)> filter)
 {
-	if (filter(mountPoint))
-	{
-		std::lock_guard lock(fileListGuard);
-		fileList = listFiles(mountPoint, recursiveDepth, false);
-	}
+	if (!filter(mountPoint))
+		return false;
+
+	std::lock_guard lock(fileListGuard);
+	auto newFileList = listFiles(mountPoint, recursiveDepth, initial);
+	bool changed = newFileList != fileList;
+	fileList = std::move(newFileList);
+	return changed;
 }
 
 std::unordered_set<ResourcePath> CFilesystemLoader::getFilteredFiles(std::function<bool(const ResourcePath &)> filter) const
 {
 	std::unordered_set<ResourcePath> foundID;
-	std::lock_guard lock(fileListGuard);
+	std::shared_lock lock(fileListGuard);
 
 	for (auto & file : fileList)
 	{
@@ -101,6 +103,12 @@ bool CFilesystemLoader::createResource(const std::string & requestedFilename, bo
 	filename = filename.substr(mountPoint.size());
 	boost::filesystem::path filePath = TextOperations::Utf8TofilesystemPath(filename);
 
+	if (filePath.has_root_path() || std::any_of(filePath.begin(), filePath.end(), [](const boost::filesystem::path & part){ return part == ".."; }))
+	{
+		logGlobal->error("Can't create file outside of mount point %s: %s", mountPoint, requestedFilename);
+		return false;
+	}
+
 	if (!update)
 	{
 		// create folders if not exists
@@ -117,11 +125,31 @@ bool CFilesystemLoader::createResource(const std::string & requestedFilename, bo
 	return true;
 }
 
+bool CFilesystemLoader::removeResource(const ResourcePath & resourceName)
+{
+	std::lock_guard lock(fileListGuard);
+	auto resource = fileList.find(resourceName);
+	if(resource == fileList.end())
+		return false;
+
+	boost::system::error_code error;
+	boost::filesystem::remove(baseDirectory / resource->second, error);
+	if(error)
+	{
+		logGlobal->error("Failed to remove resource %s: %s", resourceName.getOriginalName(), error.message());
+		return false;
+	}
+
+	fileList.erase(resource);
+	return true;
+}
+
 std::unordered_map<ResourcePath, boost::filesystem::path> CFilesystemLoader::listFiles(const std::string &mountPoint, size_t depth, bool initial) const
 {
 	static const EResType initArray[] = {
 		EResType::DIRECTORY,
 		EResType::JSON,
+		EResType::TEXT, // mod descriptions
 		EResType::ARCHIVE_LOD,
 		EResType::ARCHIVE_VID,
 		EResType::ARCHIVE_SND,
@@ -181,7 +209,7 @@ std::unordered_map<ResourcePath, boost::filesystem::path> CFilesystemLoader::lis
 			type = EResType::DIRECTORY;
 		}
 		else
-			type = EResTypeHelper::getTypeFromExtension(it->path().extension().string());
+			type = EResTypeHelper::getTypeFromExtension(TextOperations::filesystemPathToUtf8(it->path().extension()));
 
 		if (!initial || vstd::contains(initialTypes, type))
 		{
@@ -234,5 +262,3 @@ std::time_t CFilesystemLoader::getLastWriteTime(const ResourcePath& resourceName
 	auto resourcePath = getResourceName(resourceName);
 	return  boost::filesystem::last_write_time(*resourcePath);
 }
-
-VCMI_LIB_NAMESPACE_END

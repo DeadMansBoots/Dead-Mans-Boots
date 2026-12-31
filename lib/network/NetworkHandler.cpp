@@ -11,10 +11,9 @@
 #include "NetworkHandler.h"
 
 #include "NetworkServer.h"
+#include "HttpServer.h"
 #include "NetworkConnection.h"
 #include "NetworkDiscovery.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 std::unique_ptr<INetworkHandler> INetworkHandler::createHandler()
 {
@@ -30,9 +29,19 @@ std::unique_ptr<INetworkServer> NetworkHandler::createServerTCP(INetworkServerLi
 	return std::make_unique<NetworkServer>(listener, *context);
 }
 
+std::unique_ptr<IHttpServer> NetworkHandler::createServerHTTP(IHttpRequestListener & listener)
+{
+	return std::make_unique<HttpServer>(listener, *context);
+}
+
 NetworkContext & NetworkHandler::getContext()
 {
 	return *context;
+}
+
+void NetworkHandler::post(std::function<void()> task)
+{
+	boost::asio::post(*context, std::move(task));
 }
 
 std::shared_ptr<INetworkConnection> NetworkHandler::createAsyncConnection(INetworkConnectionListener & listener)
@@ -160,5 +169,3 @@ void NetworkHandler::restart()
 {
 	context->restart();
 }
-
-VCMI_LIB_NAMESPACE_END

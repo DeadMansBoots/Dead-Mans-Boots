@@ -6,7 +6,10 @@ endif()
 
 set(launcher_SRCS
 		StdInc.cpp
+		ScrollableMessageBox.cpp
 		aboutProject/aboutproject_moc.cpp
+		aboutProject/dataexporter.cpp
+		aboutProject/deviceinfo.cpp
 		modManager/cdownloadmanager_moc.cpp
 		modManager/modstateitemmodel_moc.cpp
 		modManager/cmodlistview_moc.cpp
@@ -23,8 +26,10 @@ set(launcher_SRCS
 		launchertooltips.cpp
 		settingsView/configeditordialog_moc.cpp
 		startGame/StartGameTab.cpp
+		firstLaunch/datamigration.cpp
 		firstLaunch/firstlaunch_moc.cpp
 		firstLaunch/progressoverlay.cpp
+		demo.cpp
 		main.cpp
 		helper.cpp
 		innoextract.cpp
@@ -35,25 +40,29 @@ set(launcher_SRCS
 		updatedialog_moc.cpp
 		bugreport.cpp
 		prepare.cpp
+		updates/UpdateChecker.cpp
+		updates/UpdateInstaller.cpp
+		updates/UpdateView.cpp
 )
 if(IOS)
 	list(APPEND launcher_SRCS
 		ios/launchGame.m
-		ios/revealdirectoryinfiles.h
 		ios/revealdirectoryinfiles.mm
-		ios/selectdirectory.h
 		ios/selectdirectory.mm
 		prepare_ios.mm
 	)
 elseif(ANDROID)
 	list(APPEND launcher_SRCS
+		android/androidutils.cpp
 		prepare_android.cpp
 	)
 endif()
 
 set(launcher_HEADERS
 		StdInc.h
+		ScrollableMessageBox.h
 		aboutProject/aboutproject_moc.h
+		aboutProject/deviceinfo.h
 		modManager/cdownloadmanager_moc.h
 		modManager/modstateitemmodel_moc.h
 		modManager/cmodlistview_moc.h
@@ -70,6 +79,7 @@ set(launcher_HEADERS
 		settingsView/menupreviews.h
 		launchertooltips.h
 		startGame/StartGameTab.h
+		firstLaunch/datamigration.h
 		firstLaunch/firstlaunch_moc.h
 		firstLaunch/progressoverlay.h
 		mainwindow_moc.h
@@ -78,14 +88,36 @@ set(launcher_HEADERS
 		languages.h
 		updatedialog_moc.h
 		bugreport.h
+		demo.h
 		main.h
 		helper.h
 		innoextract.h
 		prepare.h
 		prepare_p.h
+		updates/UpdateChecker.h
+		updates/UpdateInstaller.h
+		updates/UpdateView.h
 )
+if(IOS)
+	list(APPEND launcher_HEADERS
+		ios/revealdirectoryinfiles.h
+		ios/selectdirectory.h
+	)
+elseif(ANDROID)
+	list(APPEND launcher_HEADERS
+		android/androidutils.h
+		android/qtcompat.h
+	)
+endif()
+
+# gamepad support relies on SDL, which is not linked into launcher on mobile platforms
+if(NOT ANDROID AND NOT IOS)
+	list(APPEND launcher_SRCS gamepadHandler.cpp)
+	list(APPEND launcher_HEADERS gamepadHandler.h)
+endif()
 
 set(launcher_FORMS
+		ScrollableMessageBox.ui
 		aboutProject/aboutproject_moc.ui
 		modManager/cmodlistview_moc.ui
 		modManager/imageviewer_moc.ui
@@ -94,6 +126,7 @@ set(launcher_FORMS
 		firstLaunch/firstlaunch_moc.ui
 		mainwindow_moc.ui
 		startGame/StartGameTab.ui
+		updates/UpdateView.ui
 		updatedialog_moc.ui
 )
 
@@ -108,6 +141,7 @@ set(launcher_TS
 	"${translationsDir}/chinese.ts"
 	"${translationsDir}/czech.ts"
 	"${translationsDir}/dutch.ts"
+	"${translationsDir}/faroese.ts"
 	"${translationsDir}/filipino.ts"
 	"${translationsDir}/finnish.ts"
 	"${translationsDir}/french.ts"
@@ -118,6 +152,7 @@ set(launcher_TS
 	"${translationsDir}/japanese.ts"
 	"${translationsDir}/korean.ts"
 	"${translationsDir}/latvian.ts"
+	"${translationsDir}/lithuanian.ts"
 	"${translationsDir}/norwegian.ts"
 	"${translationsDir}/polish.ts"
 	"${translationsDir}/portuguese.ts"
@@ -126,6 +161,7 @@ set(launcher_TS
 	"${translationsDir}/serbian.ts"
 	"${translationsDir}/spanish.ts"
 	"${translationsDir}/swedish.ts"
+	"${translationsDir}/tchinese.ts"
 	"${translationsDir}/turkish.ts"
 	"${translationsDir}/ukrainian.ts"
 	"${translationsDir}/vietnamese.ts"
@@ -164,10 +200,6 @@ endif()
 
 assign_source_group(${launcher_SRCS} ${launcher_HEADERS} ${launcher_RESOURCES} ${launcher_TS} ${launcher_ICON})
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTORCC ON)
-
 if(POLICY CMP0071)
 	cmake_policy(SET CMP0071 NEW)
 endif()
@@ -176,15 +208,25 @@ endif()
 # to always look for includes there:
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-if(ENABLE_SINGLE_APP_BUILD OR ANDROID)
+if(QT_VERSION_MAJOR GREATER_EQUAL 6)
+	qt_add_executable(vcmilauncher WIN32 ${launcher_QM} ${launcher_ICON})
+elseif(ANDROID)
+	add_library(vcmilauncher SHARED ${launcher_QM})
+elseif(ENABLE_SINGLE_APP_BUILD)
 	add_library(vcmilauncher OBJECT ${launcher_QM})
 else()
 	add_executable(vcmilauncher WIN32 ${launcher_QM} ${launcher_ICON})
-	vcmi_create_exe_shim(vcmilauncher)
+	if(USING_CONAN)
+		vcmi_copy_conan_runtime_deps(vcmilauncher)
+		vcmi_deploy_qt_runtime(vcmilauncher)
+	endif()
 endif()
 
+set_target_properties(vcmilauncher PROPERTIES AUTOMOC ON)
+set_target_properties(vcmilauncher PROPERTIES AUTORCC ON)
+
 if(ENABLE_TRANSLATIONS)
-	if(TARGET Qt6::Core)
+	if(QT_VERSION_MAJOR GREATER_EQUAL 6)
 		qt_add_translations(vcmilauncher
 			TS_FILES ${launcher_TS}
 			RESOURCE_PREFIX "/${translationsDir}"
@@ -195,8 +237,6 @@ endif()
 
 if(ANDROID)
 	get_target_property(rccPath Qt${QT_VERSION_MAJOR}::rcc IMPORTED_LOCATION)
-	get_filename_component(qtDir "${rccPath}/../../" ABSOLUTE)
-	set(qtDir "${qtDir}" PARENT_SCOPE)
  
 	function(generate_binary_resource resourceName resourceDir)
 		file(CREATE_LINK "${resourceDir}" "${CMAKE_CURRENT_BINARY_DIR}/${resourceName}"
@@ -218,7 +258,11 @@ if(ANDROID)
 	list(APPEND launcher_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/config.qrc")
 	generate_binary_resource("Mods" "${CMAKE_SOURCE_DIR}/Mods")
 	list(APPEND launcher_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/Mods.qrc")
+	generate_binary_resource("scripts" "${CMAKE_SOURCE_DIR}/scripts")
+	list(APPEND launcher_RESOURCES "${CMAKE_CURRENT_BINARY_DIR}/scripts.qrc")
 endif()
+
+qt_wrap_ui(vcmilauncher launcher_FORMS ${launcher_FORMS})
 
 target_sources(vcmilauncher PRIVATE
 	${launcher_SRCS}
@@ -233,14 +277,6 @@ if(WIN32)
 			OUTPUT_NAME "VCMI_launcher"
 			PROJECT_LABEL "VCMI_launcher"
 	)
-
-	# FIXME: Can't to get CMP0020 working with Vcpkg and CMake 3.8.2
-	# So far I tried:
-	# - cmake_minimum_required set to 2.8.11 globally and in this file
-	# - cmake_policy in all possible places
-	# - used NO_POLICY_SCOPE to make sure no other parts reset policies
-	# Still nothing worked, warning kept appearing and WinMain didn't link automatically
-	target_link_libraries(vcmilauncher Qt${QT_VERSION_MAJOR}::WinMain)
 endif()
 
 if(APPLE)
@@ -249,28 +285,52 @@ if(APPLE)
 endif()
 
 if(ANDROID)
-	target_link_libraries(vcmilauncher Qt${QT_VERSION_MAJOR}::AndroidExtras)
-elseif(NOT IOS)
-	target_link_libraries(vcmilauncher SDL2::SDL2)
+	target_link_libraries(vcmilauncher PRIVATE vcmiclient)
+	if(QT_VERSION_MAJOR GREATER_EQUAL 6)
+		target_link_libraries(vcmilauncher PRIVATE Qt${QT_VERSION_MAJOR}::CorePrivate)
+	else()
+		target_link_libraries(vcmilauncher PRIVATE Qt5::AndroidExtras)
+	endif()
+endif()
+
+# the launcher queries SDL for displays and rendering drivers. the lookup is repeated
+# here because imported targets are scoped to the directory that creates them.
+# on mobile the launcher shares its process with the client, so it needs the headers too.
+if(ENABLE_SDL3)
+	find_package(SDL3 REQUIRED)
+	target_link_libraries(vcmilauncher PRIVATE ${SDL3_CORE_TARGET})
+	target_compile_definitions(vcmilauncher PRIVATE VCMI_SDL3)
+elseif(NOT ANDROID AND NOT IOS)
+	find_package(SDL2 REQUIRED)
+	target_link_libraries(vcmilauncher PRIVATE SDL2::SDL2)
 endif()
 
 if(ENABLE_STATIC_LIBS OR NOT (ENABLE_EDITOR AND ENABLE_LAUNCHER))
 	target_compile_definitions(vcmilauncher PRIVATE VCMIQT_STATIC)
 endif()
 
-target_link_libraries(vcmilauncher vcmi vcmiqt Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+target_link_libraries(vcmilauncher PRIVATE vcmi vcmiqt Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
 
 # DMB: the bug reporter holds no key and no address (a key in a public program is public): it reads the address of the developers' report relay from the
 # update feed (dmb-updates.json, "reportEndpoint"); with no address there, or no connection, it saves the report and opens a prefilled issue page.
 target_include_directories(vcmilauncher
 	PUBLIC	${CMAKE_CURRENT_SOURCE_DIR}
 )
+target_compile_definitions(vcmilauncher PRIVATE VCMI_UPDATE_CHANNEL="${VCMI_UPDATE_CHANNEL}")
+if(VCMI_FLATPAK)
+	target_compile_definitions(vcmilauncher PRIVATE VCMI_FLATPAK)
+endif()
 vcmi_set_output_dir(vcmilauncher "")
 enable_pch(vcmilauncher)
 
+# TODO: change for all platforms
+if(ANDROID AND ENABLE_SINGLE_APP_BUILD AND ENABLE_EDITOR)
+	target_link_libraries(vcmilauncher PRIVATE vcmieditor)
+endif()
+
 if(ENABLE_INNOEXTRACT)
 	target_compile_definitions(vcmilauncher PRIVATE ENABLE_INNOEXTRACT)
-	target_link_libraries(vcmilauncher innoextract)
+	target_link_libraries(vcmilauncher PRIVATE innoextract)
 endif()
 
 if(ENABLE_DISCORD)
@@ -278,7 +338,7 @@ if(ENABLE_DISCORD)
 endif()
 
 if(IOS)
-	target_link_libraries(vcmilauncher
+	target_link_libraries(vcmilauncher PRIVATE
 		iOS_utils
 		"-framework UniformTypeIdentifiers"
 	)
@@ -288,18 +348,45 @@ if(IOS)
 		file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/QIOSIntegrationPlugin.h
 			"#include <QtPlugin>\nQ_IMPORT_PLUGIN(QIOSIntegrationPlugin)"
 		)
-		target_link_libraries(vcmilauncher
+		target_link_libraries(vcmilauncher PRIVATE
 			Qt${QT_VERSION_MAJOR}::QIOSIntegrationPlugin
 			qt::QIOSIntegrationPlugin
 		)
 	endif()
 elseif(ANDROID)
-	set(androidSdkDir "$ENV{ANDROID_HOME}")
-	configure_file(
-		"${androidPackageSourceDir}/androiddeployqt.json.in"
-		"${CMAKE_BINARY_DIR}/androiddeployqt.json"
-		@ONLY
+	if(QT_VERSION_MAJOR GREATER_EQUAL 6)
+		set(androidQtBuildDir "${CMAKE_CURRENT_BINARY_DIR}/android-build")
+		set_target_properties(vcmilauncher
+			PROPERTIES
+				QT_ANDROID_PACKAGE_SOURCE_DIR ${ANDROID_PACKAGE_SOURCE_DIR}
+				QT_ANDROID_TARGET_SDK_VERSION ${ANDROID_TARGET_SDK_VERSION}
+		)
+	else()
+		set(androidQtBuildDir "${CMAKE_BINARY_DIR}/android-build")
+		set_target_properties(vcmilauncher PROPERTIES
+			LIBRARY_OUTPUT_DIRECTORY "${androidQtBuildDir}/${LIB_DIR}"
+		)
+	endif()
+
+	add_custom_target(android_deploy ALL
+		COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --prefix "${androidQtBuildDir}"
+		COMMAND_EXPAND_LISTS
+		VERBATIM
+		COMMENT "Copy android libs"
 	)
+	add_dependencies(android_deploy vcmilauncher)
+
+	foreach(androidTarget apk aab)
+		set(wrapperTarget "build_${androidTarget}")	
+		add_custom_target(${wrapperTarget}
+			${CMAKE_COMMAND} -D "QT_ANDROID_TARGET=${androidTarget}" -P "${CMAKE_SOURCE_DIR}/cmake_modules/android_target_wrapper.cmake"
+			VERBATIM
+			USES_TERMINAL
+			WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+			COMMENT "Building ${androidTarget}"
+		)
+		add_dependencies(${wrapperTarget} android_deploy)
+	endforeach()
 else()
 	install(TARGETS vcmilauncher DESTINATION ${BIN_DIR})
 

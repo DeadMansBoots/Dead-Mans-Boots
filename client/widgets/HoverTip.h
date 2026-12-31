@@ -9,7 +9,7 @@
 
 #include "../GameEngine.h"
 #include "../gui/CIntObject.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../render/Colors.h"
 #include "../render/IFont.h"
 #include "../render/IRenderHandler.h"

@@ -331,7 +331,7 @@ void ObserverBar::tick(uint32_t msPassed)
 	const auto * callback = GAME->interface() ? GAME->interface()->cb.get() : nullptr;
 	if(!callback)
 		return;
-	const int day = callback->getDate(Date::DAY);
+	const int day = callback->getCalendar().getCurrentDay();
 	if(day != shownDay)
 	{
 		shownDay = day;

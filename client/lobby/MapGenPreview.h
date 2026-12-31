@@ -10,13 +10,11 @@
 #pragma once
 
 #include "../gui/CIntObject.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../../lib/json/JsonNode.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class CMapGenOptions;
 struct StartInfo;
-VCMI_LIB_NAMESPACE_END
 
 /// DMB (K, November 4th, line S035: "it would also be nice to use this system to generate a preview of what the map the user's currently
 /// selected settings will generate (approximately)"): the lobby's map card shows a picture of the map a generator mod would make from the

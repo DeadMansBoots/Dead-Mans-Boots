@@ -10,6 +10,7 @@
 #include "StdInc.h"
 #include "NetworkLagCompensator.h"
 
+#include "NetworkLagIndependentPackVisitor.h"
 #include "NetworkLagPredictionTestVisitor.h"
 #include "NetworkLagReplyPrediction.h"
 #include "PackRollbackGeneratorVisitor.h"
@@ -84,12 +85,11 @@ void NetworkLagCompensator::tryPredictReply(const CPackForServer & request)
 	logGlobal->trace("Scheduled prediction of effects of pack '%s'", typeid(request).name());
 }
 
-bool NetworkLagCompensator::verifyReply(const CPackForClient & pack)
+bool NetworkLagCompensator::verifyReply(CPackForClient & pack)
 {
 	logGlobal->trace("Verifying reply: received pack '%s'", typeid(pack).name());
 
 	const auto * packageReceived = dynamic_cast<const PackageReceived *>(&pack);
-	const auto * packageApplied = dynamic_cast<const PackageApplied *>(&pack);
 
 	if(packageReceived)
 	{
@@ -107,18 +107,22 @@ bool NetworkLagCompensator::verifyReply(const CPackForClient & pack)
 	if(currentPackageID == invalidPackageID)
 	{
 		// this is system package or reply to actions of another player
-		// TODO: consider reapplying all our predictions, in case if this event invalidated our prediction
+		// unconfirmed predictions were applied on top of state that this pack may change, so they can not be kept
+		NetworkLagIndependentPackVisitor visitor;
+		pack.visit(visitor);
+		if(!visitor.isIndependent())
+			rollbackAllPredictions();
 		return false;
 	}
 
-	NetworkLagPredictedPack packWriter;
-	packWriter.remember(pack);
+	NetworkLagPredictedPack received;
+	received.remember(pack);
 
-	if(packWriter.predictedPackData == predictedReplies.front().writtenPacks.front().predictedPackData)
+	if(received.predictedPackData == predictedReplies.front().writtenPacks.front().predictedPackData)
 	{
 		// DMB (S757D): what the server's step uncovers and ours did not is shown now, so that nothing it saw is lost
 		FoWChange unseen;
-		std::set_difference(packWriter.uncovered.begin(), packWriter.uncovered.end(), predictedReplies.front().writtenPacks.front().uncovered.begin(),
+		std::set_difference(received.uncovered.begin(), received.uncovered.end(), predictedReplies.front().writtenPacks.front().uncovered.begin(),
 			predictedReplies.front().writtenPacks.front().uncovered.end(), std::inserter(unseen.tiles, unseen.tiles.end()));
 
 		// Our prediction was sucessful - drop rollback information for this pack
@@ -140,38 +144,38 @@ bool NetworkLagCompensator::verifyReply(const CPackForClient & pack)
 			}
 
 		if(complete)
-			return true;
+			// predicted PackageApplied was not delivered to client, so the one from server must be
+			return dynamic_cast<const PackageApplied *>(&pack) == nullptr;
 	}
 	else
 	{
-		// Prediction was incorrect. DMB (S757D, after VCMI's 983f9f27f0): the later predictions were made on top of this one, so all of them are taken back, the newest
-		// first, and real server packs are used from here on. Taking back this one alone left the hero beside the place the server has him
-		logGlobal->trace("The server's '%s' is not what was predicted: %d predicted replies are taken back", typeid(pack).name(), static_cast<int>(predictedReplies.size()));
-		// DMB (S757T): the movement that comes back is not movement given to the hero
-		if(adventureInt)
-			adventureInt->onTurnBarsTakingBack(true);
-		for(auto & reply : boost::adaptors::reverse(predictedReplies))
-			for(auto & prediction : boost::adaptors::reverse(reply.writtenPacks))
-				for(auto & undo : prediction.rollbackPacks)
-					GAME->server().client->handlePack(*undo);
-		if(adventureInt)
-			adventureInt->onTurnBarsTakingBack(false);
-		predictedReplies.clear();
-		currentPackageID = invalidPackageID;
+		// Prediction was incorrect. Later predictions were applied on top of this one and may depend on it,
+		// so all of them are rolled back and real server packs are used instead
+		rollbackAllPredictions();
 		return false;
 	}
 
-	if(packageApplied)
-	{
-		assert(currentPackageID == packageApplied->requestID);
-		assert(!predictedReplies.empty());
-		assert(currentPackageID == predictedReplies.front().requestID);
-		assert(predictedReplies.front().writtenPacks.empty());
-		predictedReplies.erase(predictedReplies.begin());
-		currentPackageID = invalidPackageID;
-	}
-
 	return true;
+}
+
+void NetworkLagCompensator::rollbackAllPredictions()
+{
+	// DMB (S757T): the bars of the turns do not run back and forth while predicted steps are taken back
+	const bool takingBack = !predictedReplies.empty() && adventureInt;
+	if(takingBack)
+		adventureInt->onTurnBarsTakingBack(true);
+	for(auto & reply : std::views::reverse(predictedReplies))
+	{
+		for(auto & prediction : std::views::reverse(reply.writtenPacks))
+		{
+			for(auto & pack : prediction.rollbackPacks)
+				GAME->server().client->handlePack(*pack);
+		}
+	}
+	predictedReplies.clear();
+	currentPackageID = invalidPackageID;
+	if(takingBack)
+		adventureInt->onTurnBarsTakingBack(false);
 }
 
 void NetworkLagCompensator::setState(EServerState value)
@@ -182,6 +186,11 @@ void NetworkLagCompensator::setState(EServerState value)
 EServerState NetworkLagCompensator::getState() const
 {
 	return EServerState::GAMEPLAY;
+}
+
+bool NetworkLagCompensator::canSaveGame() const
+{
+	return false; // predictions must not write saves, the real server makes them
 }
 
 bool NetworkLagCompensator::isPlayerHost(const PlayerColor & color) const
@@ -211,10 +220,15 @@ void NetworkLagCompensator::applyPack(CPackForClient & pack)
 
 	logGlobal->trace("Prediction: pack '%s'", typeid(pack).name());
 
-	NetworkLagPredictedPack packWriter;
-	packWriter.remember(pack);
-	packWriter.rollbackPacks = visitor.acquireRollbackPacks();
-	predictedReplies.back().writtenPacks.push_back(std::move(packWriter));
+	NetworkLagPredictedPack predictedPack;
+	predictedPack.remember(pack);
+	predictedPack.rollbackPacks = visitor.acquireRollbackPacks();
+	predictedReplies.back().writtenPacks.push_back(std::move(predictedPack));
+
+	// Client reacts to PackageApplied by sending follow-up requests, such as next step of hero movement.
+	// Such requests can not be rolled back, so the client only receives PackageApplied once server confirms it
+	if(dynamic_cast<const PackageApplied *>(&pack) != nullptr)
+		return;
 
 	GAME->server().client->handlePack(pack);
 }

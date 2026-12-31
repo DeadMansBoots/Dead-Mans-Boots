@@ -9,15 +9,17 @@
  */
 #pragma once
 
+#include "Translator.h"
+
 #include "../lib/CStopWatch.h"
+#include "../lib/ConditionalWait.h"
 
 #include "../lib/network/NetworkInterface.h"
 #include "../lib/StartInfo.h"
 #include "../lib/mapping/CMapInfo.h"
 #include "../lib/mapping/CMapHeader.h"
+#include "../lib/mapping/ScenarioList.h"
 #include "../lib/gameState/GameStatistics.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 class GameConnection;
 class PlayerColor;
@@ -30,12 +32,13 @@ struct ClientPlayer;
 struct CPackForLobby;
 struct CPackForServer;
 struct CPackForClient;
+struct LobbyModsCheck;
+struct LobbyReloadMods;
 
 class HighScoreParameter;
 
-VCMI_LIB_NAMESPACE_END
-
 class NetworkLagCompensator;
+class GameplayReplayer;
 class CClient;
 class CBaseForLobbyApply;
 class GlobalLobbyClient;
@@ -56,6 +59,7 @@ enum class EClientState : ui8
 	STARTING, // Gameplay interfaces being created, we pause netpacks retrieving
 	GAMEPLAY, // In-game, used by some UI
 	DISCONNECTING, // We disconnecting, drop all netpacks
+	CAMPAIGN_SCENARIO_WON, // Campaign scenario is won and its game is destroyed, drop game netpacks until the lobby of the next scenario
 };
 
 enum class EServerMode : uint8_t
@@ -76,11 +80,12 @@ public:
 
 	virtual void sendClientConnecting() const = 0;
 	virtual void sendClientDisconnecting() = 0;
-	virtual void setCampaignState(std::shared_ptr<CampaignState> newCampaign) = 0;
+	virtual void startCampaign(const std::string & fileURI, const std::string & campaignSet) const = 0;
 	virtual void setCampaignMap(CampaignScenarioID mapId) const = 0;
 	virtual void setCampaignBonus(int bonusId) const = 0;
 	virtual void setBattleOnlyModeStartInfo(std::shared_ptr<BattleOnlyModeStartInfo> startInfo) const = 0;
-	virtual void setMapInfo(std::shared_ptr<CMapInfo> to, std::shared_ptr<CMapGenOptions> mapGenOpts = {}) const = 0;
+	/// reloadMods: accept reload of game library if the selection needs other mods
+	virtual void selectScenario(const ScenarioSelection & selection, std::shared_ptr<CMapGenOptions> mapGenOpts = {}, bool reloadMods = false) const = 0;
 	virtual void setPlayer(PlayerColor color) const = 0;
 	virtual void setPlayerName(PlayerColor color, const std::string & name) const = 0;
 	virtual void setPlayerHandicap(PlayerColor color, Handicap handicap) const = 0;
@@ -112,8 +117,21 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 	std::unique_ptr<GameChatHandler> gameChat;
 	std::shared_ptr<IServerRunner> serverRunner; // S757: shared, a thread that waits for a server's end keeps that server's own
 	std::unique_ptr<NetworkLagCompensator> networkLagCompensator;
-	std::shared_ptr<CMapInfo> mapToStart;
+	std::unique_ptr<GameplayReplayer> gameplayReplayer;
+	/// Selected once connected, and started once the server has loaded it
+	std::optional<ScenarioSelection> scenarioToStart;
+	bool reloadModsForScenarioToStart = false;
 	std::vector<std::string> localPlayerNames;
+	/// Quick save of the running game can be loaded, as reported by the server
+	bool quickSaveAvailable = false;
+
+	/// Texts of the map and campaign being set up. Rebuilt on every lobby update, since each one
+	/// replaces the lobby state, and texts of the map that is gone must stop shadowing the new one
+	std::vector<TranslatorOverlay> lobbyTextOverlays;
+	/// Texts of the running game, dropped when it ends
+	std::vector<TranslatorOverlay> gameplayTextOverlays;
+
+	void installLobbyTexts();
 
 	std::thread threadNetwork;
 	/// DMB (S254): set when the game program ends its network for good (endNetwork, the destructor); until then the network thread outlives a game
@@ -121,10 +139,23 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 	/// DMB (S254): games ended in this session (endGameplay), see leaveIfGameEnded
 	std::atomic<uint32_t> gamesEnded = 0;
 
+	/// Network thread waits on it while main thread reloads game library on LobbyReloadMods, so that next packs are read with the new library
+	ConditionalWait libraryReloadWait;
+	/// File of the selection that caused the last reload, to select in the list of the new lobby screen
+	std::string fileToSelectAfterReload;
+
 	std::atomic<EClientState> state;
+	bool lobbyPreviewMode = false;
+	std::function<void()> onLobbyPreviewJoin;
 
 	void threadRunNetwork();
 	void waitForServerShutdown();
+	/// Network thread, reloads game library with mods required by the server and returns once it is done
+	void reloadLibrary(const LobbyReloadMods & pack);
+	/// Replaces open windows with the lobby screen
+	void openLobbyScreen();
+	/// Closes connection to server, if any, without notifying the server
+	void closeConnection();
 
 	void onPacketReceived(const NetworkConnectionPtr &, const std::vector<std::byte> & message) override;
 	/// DMB (S084): the host's lobby state could not be read here (content this PC's mods do not have): says which, and leaves the lobby
@@ -144,6 +175,13 @@ class CServerHandler final : public IServerAPI, public LobbyInfo, public INetwor
 	void beginAutoRejoin(const std::string & addr, ui16 port);
 	/// DMB (Q1225B): the game that is being ended was not left by the player: the connection was lost
 	bool endedByLostConnection = false;
+	/// Stops replay and interfaces of the running game, they still exist afterwards
+	void stopGameplay();
+	/// Destroys interfaces and game state of a stopped game
+	void destroyGameplay();
+	/// Ends won scenario of an unfinished campaign, keeping the connection for the lobby of the next scenario
+	void endCampaignScenario();
+
 	std::string serverHostname;
 	ui16 serverPort;
 
@@ -161,8 +199,14 @@ public:
 	////////////////////
 	// FIXME: Bunch of crutches to glue it all together
 
-	// For starting non-custom campaign and continue to next mission
-	std::shared_ptr<CampaignState> campaignStateToSend;
+	/// Campaign started outside of the campaign list, for example from a campaign set
+	struct CampaignToStart
+	{
+		std::string fileURI;
+		std::string campaignSet;
+	};
+	/// Sent once connected, kept until the server selects it, or rejects it
+	std::optional<CampaignToStart> campaignToStart;
 
 	ESelectionScreen screenType; // To create lobby UI only after server is setup
 	EServerMode serverMode;
@@ -177,10 +221,13 @@ public:
 	CServerHandler();
 	~CServerHandler();
 	
+	/// Drops lobby state and windows that hold data of current LIBRARY. Requires no running game
+	void onLibraryUnloading();
+	/// Makes main menu the active interface and starts its music
+	void showMainMenu();
 	void resetStateForLobby(EStartMode mode, ESelectionScreen screen, EServerMode serverMode, const std::vector<std::string> & playerNames);
 	void startLocalServerAndConnect(bool connectToLobby);
 	void connectToServer(const std::string & addr, const ui16 port);
-	void enableLagCompensation(bool on);
 
 	GameChatHandler & getGameChat();
 	GlobalLobbyClient & getGlobalLobby();
@@ -194,6 +241,8 @@ public:
 
 	EClientState getState() const;
 	void setState(EClientState newState);
+	/// Aborts connection attempt requested by player, including already established connection to remote server
+	void cancelConnection();
 
 	bool isHost() const;
 	/// DMB (K, October 9th): the page the host's lobby shows, as the last LobbyGuiAction said (a guest's screen follows it; kept here
@@ -205,6 +254,9 @@ public:
 	std::string hostViewState; // the host's settings of that generator, as the last OPEN_GENERATOR that carried any said
 	std::string hostMode; // the random map mode the host last had open: a generator's mod id, empty for VCMI's own (whatever page the host is on now)
 	bool isGuest() const;
+	bool hasQuickSave() const;
+	/// Called after a quick save is written, before the server can be asked about it
+	void onQuickSaveWritten();
 	bool hasRemoteClientInLobby() const;
 	bool inLobbyRoom() const;
 	bool inGame() const;
@@ -228,11 +280,11 @@ public:
 
 	void sendClientConnecting() const override;
 	void sendClientDisconnecting() override;
-	void setCampaignState(std::shared_ptr<CampaignState> newCampaign) override;
+	void startCampaign(const std::string & fileURI, const std::string & campaignSet) const override;
 	void setCampaignMap(CampaignScenarioID mapId) const override;
 	void setCampaignBonus(int bonusId) const override;
 	void setBattleOnlyModeStartInfo(std::shared_ptr<BattleOnlyModeStartInfo> startInfo) const override;
-	void setMapInfo(std::shared_ptr<CMapInfo> to, std::shared_ptr<CMapGenOptions> mapGenOpts = {}) const override;
+	void selectScenario(const ScenarioSelection & selection, std::shared_ptr<CMapGenOptions> mapGenOpts = {}, bool reloadMods = false) const override;
 	void setPlayer(PlayerColor color) const override;
 	void setPlayerName(PlayerColor color, const std::string & name) const override;
 	void setPlayerHandicap(PlayerColor color, Handicap handicap) const override;
@@ -273,13 +325,14 @@ public:
 	mutable uint64_t aiQuestionChain = 0;
 	mutable bool aiAnsweredNow = false;
 
-	void startMapAfterConnection(std::shared_ptr<CMapInfo> to);
+	void startScenarioAfterConnection(const ScenarioSelection & selection, bool reloadMods = false);
+	/// Returns file to select in the list after a reload of game library, empty if there is none or it was already taken
+	std::string takeFileToSelectAfterReload();
 	bool validateGameStart(bool allowOnlyAI = false) const;
 	void debugStartTest(std::string filename, bool save = false);
 
 	void startGameplay(std::shared_ptr<CGameState> gameState);
-	std::optional<std::string> canQuickLoadGame(const std::string & path) const; // returns reason why not compatible, or nullopt if can
-	void quickLoadGame(const std::string & path);
+	void quickLoadGame() const;
 	void showHighScoresAndEndGameplay(PlayerColor player, bool victory, const StatisticDataSet & statistic);
 	/// DMB (S170): the question asked before this client leaves its game, with a warning while this PC hosts, stays to watch after its player's defeat, and a
 	/// human on another PC still plays (leaving ends the game for them)
@@ -288,6 +341,8 @@ public:
 	bool otherClientConnected() const;
 	/// DMB (S170): the watching host's game, which has ended, ends here too, as stock ends a defeated player's (high scores, main menu)
 	void endWatchedGame();
+	void stopNetwork();
+	void waitForNetworkThread();
 	void endNetwork();
 	void endGameplay();
 	/// DMB (S254): a thread that lets go of the interface lock to wait (a dialog, an animation, an AI's battle move) reads this before the wait and
@@ -296,7 +351,10 @@ public:
 	/// DMB (S254): throws TerminationRequestedException when a game ended after `before` was read, so the caller stops working in a deleted game
 	void leaveIfGameEnded(uint32_t before) const;
 	void restartGameplay();
-	void startCampaignScenario(HighScoreParameter param, std::shared_ptr<CampaignState> cs, const StatisticDataSet & statistic);
+	/// Called once the server has returned to lobby with the next scenario of the campaign
+	void openNextCampaignScenarioLobby();
+	void sendNextCampaignScenario() const;
+	void startCampaignScenario(std::shared_ptr<CampaignState> ourCampaign, const StatisticDataSet & statistic);
 	void showServerError(const std::string & txt) const;
 
 	// TODO: LobbyState must be updated within game so we should always know how many player interfaces our client handle
@@ -306,5 +364,15 @@ public:
 	void visitForLobby(CPackForLobby & lobbyPack);
 	void visitForClient(CPackForClient & clientPack);
 
+	GameplayReplayer & replayer();
+
+	/// Safe to call at any time, also outside of a running game
+	bool isReplayActive() const;
+
 	void sendGamePack(const CPackForServer & pack) const;
+
+	void startLobbyPreview(const std::string & addr, ui16 port, std::function<void()> onJoin);
+	/// DMB: the program is on its way back into a game it dropped out of (beginAutoRejoin)
+	bool isComingBack() const { return autoRejoin; }
+	void onLobbyPreviewResponse(LobbyModsCheck & pack);
 };

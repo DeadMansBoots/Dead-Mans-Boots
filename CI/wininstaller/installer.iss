@@ -494,7 +494,7 @@ end;
 /// Windows reports for the user (a moved or OneDrive Documents folder included), \My Games\vcmi, with config, Saves, Mods and Maps in it.
 const
   ReparsePointAttribute = $400;
-  DmbCatalogUrl = 'https://raw.githubusercontent.com/DeadMansBoots/DMB-Mods-Repository/main/dmb-1.7.json';
+  DmbCatalogUrl = 'https://raw.githubusercontent.com/DeadMansBoots/DMB-Mods-Repository/main/dmb-1.8.json';
   DmbUpdateUrl = 'https://raw.githubusercontent.com/DeadMansBoots/DMB-Mods-Repository/main/dmb-updates.json';
 
 function GetTickCount: Cardinal; external 'GetTickCount@kernel32.dll stdcall';

@@ -13,6 +13,7 @@
 #include "LobbyClientNetPackVisitors.h"
 #include "lobby/CSelectionBase.h"
 #include "lobby/CLobbyScreen.h"
+#include "lobby/CSavingScreen.h"
 
 #include "lobby/OptionsTab.h"
 #include "lobby/RandomMapTab.h"
@@ -21,10 +22,11 @@
 #include "lobby/SelectionTab.h"
 #include "lobby/CBonusSelection.h"
 #include "lobby/BattleOnlyModeTab.h"
-#include "globalLobby/GlobalLobbyWindow.h"
+#include "adventureMap/AdventureMapInterface.h"
 #include "globalLobby/GlobalLobbyServerSetup.h"
 #include "globalLobby/GlobalLobbyClient.h"
 
+#include "CMT.h"
 #include "CServerHandler.h"
 #include "DmbRejoin.h"
 #include "GameChatHandler.h"
@@ -42,7 +44,9 @@
 
 #include "../lib/CConfigHandler.h"
 #include "../lib/DmbRelease.h"
+#include "../lib/GameLibrary.h"
 #include "../lib/campaign/CampaignState.h"
+#include "../lib/modding/ModIncompatibility.h"
 #include "../lib/serializer/GameConnection.h"
 #include "../lib/texts/CGeneralTextHandler.h"
 
@@ -52,6 +56,24 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyQuickLoadGame(LobbyQuickLoadGa
 
 	handler.restartGameplay();
 	handler.sendStartGame();
+}
+
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyNextCampaignScenario(LobbyNextCampaignScenario & pack)
+{
+	if(handler.getState() != EClientState::CAMPAIGN_SCENARIO_WON)
+		throw std::runtime_error("Received next campaign scenario while not in finished campaign scenario!");
+
+	handler.openNextCampaignScenarioLobby();
+}
+
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyQuickLoadInfo(LobbyQuickLoadInfo & pack)
+{
+	if(!pack.error.empty())
+		logGlobal->debug("Quick save can not be loaded: %s", pack.error);
+
+	handler.quickSaveAvailable = pack.error.empty();
+	if(adventureInt)
+		adventureInt->updateActiveState();
 }
 
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientConnected & pack)
@@ -83,9 +105,18 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientCon
 		}
 		handler.logicConnection->setSerializationVersion(std::min(pack.version, ESerializationVersion::CURRENT));
 		handler.logicConnection->connectionID = pack.clientId;
-		if(handler.mapToStart)
+
+		// server of an older version does not reject clients of newer versions
+		if(pack.version < ESerializationVersion::MINIMAL_LOBBY)
 		{
-			handler.setMapInfo(handler.mapToStart);
+			handler.showServerError(LIBRARY->generaltexth->translate("vcmi.server.errors.incompatibleVersion"));
+			handler.sendClientDisconnecting();
+			return;
+		}
+
+		if(handler.scenarioToStart)
+		{
+			handler.selectScenario(*handler.scenarioToStart, {}, handler.reloadModsForScenarioToStart);
 		}
 		else if(!settings["session"]["headless"].Bool())
 		{
@@ -106,14 +137,7 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientConnected(LobbyClientCon
 					handler.getGlobalLobby().sendOpenRoom("public", roomPlayerLimit);
 			}
 
-			while (!ENGINE->windows().findWindows<GlobalLobbyWindow>().empty())
-			{
-				// if global lobby is open, pop all dialogs on top of it as well as lobby itself
-				ENGINE->windows().popWindows(1);
-			}
-
-			bool hideScreen = handler.campaignStateToSend && (!handler.campaignStateToSend->campaignSet.empty() || handler.campaignStateToSend->lastScenario());
-			ENGINE->windows().createAndPushWindow<CLobbyScreen>(handler.screenType, hideScreen);
+			handler.openLobbyScreen();
 		}
 		handler.setState(EClientState::LOBBY);
 		if(pack.clientId != pack.hostClientId)
@@ -130,6 +154,12 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyClientDisconnected(LobbyClient
 {
 }
 
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyReloadMods(LobbyReloadMods & pack)
+{
+	result = false;
+	handler.reloadLibrary(pack);
+}
+
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyClientConnected(LobbyClientConnected & pack)
 {
 	if(!lobby || pack.clientId == handler.logicConnection->connectionID)
@@ -144,23 +174,28 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyClientDisconnected(LobbyClientD
 	{
 		if(!ENGINE) // headless: no windows to close
 			return;
+
+		// DMB (S699) asked for the same: the lobby ends here, with whatever lies on it
+		if(!ENGINE->windows().findWindows<CLobbyScreen>().empty())
+		{
+			// pop lobby screen together with all dialogs and loading screen on top of it
+			while(!ENGINE->windows().findWindows<CLobbyScreen>().empty())
+				ENGINE->windows().popWindows(1);
+			return;
+		}
+
 		if(auto w = ENGINE->windows().topWindow<CLoadingScreen>())
 			ENGINE->windows().popWindow(w);
 
 		// DMB (S757): turned away at the door, the player reads why: the "Connecting..." window goes, the message on it stays. Stock closes the top window, the message
 		const auto joining = ENGINE->windows().findWindows<CSimpleJoinScreen>();
-		if(!joining.empty() && ENGINE->windows().findWindows<CLobbyScreen>().empty())
+		if(!joining.empty())
 		{
 			for(const auto & window : joining)
 				ENGINE->windows().removeWindow(window);
 			return;
 		}
 
-		// DMB (S699): the lobby ends here, with whatever lies on it. Stock closes the top window only: when the host left while a map was made, that was the
-		// message that the map was not made, and the guest stayed in a lobby without a host
-		if(!ENGINE->windows().findWindows<CLobbyScreen>().empty())
-			while(!ENGINE->windows().topWindow<CLobbyScreen>())
-				ENGINE->windows().popWindows(1);
 
 		if(ENGINE->windows().count() > 0)
 			ENGINE->windows().popWindows(1);
@@ -173,7 +208,7 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyClientDisconnected(LobbyClientD
 
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyChatMessage(LobbyChatMessage & pack)
 {
-	handler.getGameChat().onNewLobbyMessageReceived(pack.playerName, pack.message.toString());
+	handler.getGameChat().onNewLobbyMessageReceived(pack.playerName, pack.message.toString(&GAME->translator()));
 }
 
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyGuiAction(LobbyGuiAction & pack)
@@ -218,12 +253,8 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyStartGame(LobbyStartGame & pac
 	if(handler.client)
 		handler.restartGameplay();
 	handler.setState(EClientState::STARTING);
-	if(handler.si->mode != EStartMode::LOAD_GAME)
-	{
-		auto modeBackup = handler.si->mode;
-		handler.si = pack.initializedStartInfo;
-		handler.si->mode = modeBackup;
-	}
+	// lobby state is not updated on restart or quick load, so StartInfo of client may be from the previous game
+	handler.si = pack.initializedStartInfo;
 	handler.client = std::make_unique<CClient>();
 	handler.startGameplay(pack.initializedGameState);
 }
@@ -284,9 +315,64 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitRejoinOffer(RejoinOffer & pack)
 	CInfoWindow::showYesNoDialog("You were disconnected from this game. Rejoin as " + colours + "?", {}, [answer]() { answer(true); }, [answer]() { answer(false); });
 }
 
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyModsCheck(LobbyModsCheck & pack)
+{
+	handler.onLobbyPreviewResponse(pack);
+}
+
+/// DMB: the start of a map given on the command line, with what the test lanes pin for an unattended run
+static void startTestGame(CServerHandler & handler)
+{
+	// Difficulty for an unattended run. The lobby screen is the only thing
+	// that normally calls setDifficulty and --testmap skips the lobby, so
+	// every headless match used to run at whatever the scenario defaulted
+	// to. Pinning it is what lets one AI be matched against another at a
+	// chosen tier. The server owns StartInfo and clamps this to 0..4.
+	const JsonNode & difficulty = settings["ai"]["testmapDifficulty"];
+	if(difficulty.isNumber() && difficulty.Integer() >= 0 && difficulty.Integer() <= 4)
+	{
+		logGlobal->info("Test map difficulty pinned to %d", int(difficulty.Integer()));
+		handler.setDifficulty(int(difficulty.Integer()));
+	}
+
+	// DMB (S065, K 11-07: "as long is it started with the same conditions as nullkiller"): every seat's starting bonus pinned for an
+	// unattended run, as the difficulty is ("none", "gold", "resource", "artifact"; absent or anything else leaves the stock RANDOM)
+	const std::string bonus = settings["ai"]["testmapStartingBonus"].String();
+	const std::map<std::string, PlayerStartingBonus> names = {{"none", PlayerStartingBonus::NONE}, {"gold", PlayerStartingBonus::GOLD},
+		{"resource", PlayerStartingBonus::RESOURCE}, {"artifact", PlayerStartingBonus::ARTIFACT}};
+	const auto pin = names.find(bonus);
+	if(pin != names.end() && handler.si)
+	{
+		for(const auto & seat : handler.si->playerInfos)
+			handler.setPlayerOption(LobbyChangePlayerOption::BONUS_ID, static_cast<int32_t>(pin->second), seat.first);
+		logGlobal->info("Test map starting bonus pinned to %s for every seat", bonus);
+	}
+
+	// the packs above are read by the server before the start below
+	const bool headless = settings["session"]["headless"].Bool();
+	try
+	{
+		if(!handler.sendStartGame() && headless) // DMB: refused (an AI plugin the catalog does not vouch for, and no window to ask in): the run ends with a failure
+		{
+			logGlobal->error("The test map cannot start: see the AI plugin line above. The run ends.");
+			std::_Exit(3);
+		}
+	}
+	catch(const std::exception & e)
+	{
+		// DMB (S764): a map that asks for a mod part that is off looked like a program that stands still
+		const auto * mods = dynamic_cast<const ModIncompatibility *>(&e);
+		const std::string reason = mods ? mods->getFullErrorMsg() : std::string(e.what());
+		logGlobal->error("The test map cannot start: %s.", reason);
+		if(headless)
+			std::_Exit(3); // this is the network thread: an ordinary exit would wait for itself
+		handler.showServerError(reason);
+	}
+}
+
 void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & pack)
 {
-	pack.hostChanged = pack.state.hostClientId != handler.hostClientId;
+	pack.firstState = handler.hostClientId == GameConnectionID::INVALID;
 	const LobbyState before = handler;
 	static_cast<LobbyState &>(handler) = pack.state;
 	if(!handler.client) // in a game a seat is left for other reasons
@@ -295,11 +381,51 @@ void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState &
 	// DMB (S170): a watching host whose game is over waits for the other PCs to leave (NetPacksClient's visitPlayerEndsGame); the server says so here when one goes
 	if(handler.client && handler.client->watchEndStatistic && !handler.otherClientConnected() && ENGINE)
 		ENGINE->dispatchMainThread([](){ GAME->server().endWatchedGame(); });
-	if(handler.mapToStart && handler.mi)
+	if(handler.getState() == EClientState::LOBBY && handler.si->mode == EStartMode::CAMPAIGN && handler.si->campState)
 	{
-		handler.startMapAfterConnection(nullptr);
-		handler.sendStartGame();
+		handler.setState(EClientState::LOBBY_CAMPAIGN);
+		handler.campaignToStart.reset();
 	}
+	// the campaign state the previous texts came from is gone now
+	handler.installLobbyTexts();
+	if(handler.scenarioToStart && handler.mi)
+	{
+		// debug test games are played by AI only, so the player of this client leaves its color first
+		if(settings["session"]["onlyai"].Bool() && handler.myFirstColor() != PlayerColor::CANNOT_DETERMINE)
+		{
+			handler.setPlayer(handler.myFirstColor());
+			return;
+		}
+
+		handler.scenarioToStart.reset();
+		startTestGame(handler);
+	}
+}
+
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyUpdateMapInfo(LobbyUpdateMapInfo & pack)
+{
+	handler.mi = pack.mapInfo;
+	// the map info the previous texts came from is gone now
+	handler.installLobbyTexts();
+}
+
+void ApplyOnLobbyHandlerNetPackVisitor::visitLobbyShowMessage(LobbyShowMessage & pack)
+{
+	// game started from command line has no lobby screen, so the error that blocks the start can not be resolved
+	if(settings["session"]["testmap"].isNull() && settings["session"]["testsave"].isNull())
+		return;
+
+	const std::string message = pack.message.toString(&GAME->translator());
+	if(ENGINE)
+	{
+		ENGINE->dispatchMainThread([message](){ handleFatalError(message, false); });
+	}
+	else
+	{
+		logGlobal->error("Failed to start game: %s", message);
+		GAME->onShutdownRequested(false);
+	}
+	result = false;
 }
 
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & pack)
@@ -317,15 +443,15 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & 
 	{
 		auto bonusSel = std::make_shared<CBonusSelection>();
 		lobby->bonusSel = bonusSel;
-		if(!handler.si->campState->conqueredScenarios().size() && !handler.si->campState->getIntroVideo().empty() && ENGINE->video().open(handler.si->campState->getIntroVideo(), 1))
+		if(!handler.si->campState->conqueredScenarios().size() && !handler.si->campState->getCampaign().getIntroVideo().empty() && ENGINE->video().open(handler.si->campState->getCampaign().getIntroVideo(), 1))
 		{
 			ENGINE->music().stopMusic();
-			auto rim = handler.si->campState->getVideoRim().empty() ? ImagePath::builtin("INTRORIM") : handler.si->campState->getVideoRim();
-			if(handler.si->campState->getVideoRim() == ImagePath::builtin("NONE"))
+			auto rim = handler.si->campState->getCampaign().getVideoRim().empty() ? ImagePath::builtin("INTRORIM") : handler.si->campState->getCampaign().getVideoRim();
+			if(handler.si->campState->getCampaign().getVideoRim() == ImagePath::builtin("NONE"))
 				rim = ImagePath();
-			ENGINE->windows().createAndPushWindow<VideoWindow>(handler.si->campState->getIntroVideo(), rim, false, 1, [bonusSel](bool skipped){
-				if(!GAME->server().si->campState->getMusic().empty())
-					ENGINE->music().playMusic(GAME->server().si->campState->getMusic(), true, false);
+			ENGINE->windows().createAndPushWindow<VideoWindow>(handler.si->campState->getCampaign().getIntroVideo(), rim, false, 1, [bonusSel](bool skipped){
+				if(!GAME->server().si->campState->getCampaign().getMusic().empty())
+					ENGINE->music().playMusic(GAME->server().si->campState->getCampaign().getMusic(), true, false);
 				ENGINE->windows().pushWindow(bonusSel);
 			});
 		}
@@ -338,8 +464,26 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyUpdateState(LobbyUpdateState & 
 	else
 		lobby->updateAfterStateChange();
 
-	if(pack.hostChanged || pack.refreshList)
+	if(pack.firstState)
 		lobby->toggleMode(handler.isHost());
+
+	if(pack.firstState && handler.campaignToStart)
+		handler.startCampaign(handler.campaignToStart->fileURI, handler.campaignToStart->campaignSet);
+}
+
+void ApplyOnLobbyScreenNetPackVisitor::visitLobbyScenarioList(LobbyScenarioList & pack)
+{
+	// in-game save screen lists saves too, but it is not a lobby screen
+	auto * screen = dynamic_cast<CSelectionBase *>(SEL);
+	if(screen && screen->tabSel)
+		screen->tabSel->onScenarioListReceived(pack);
+}
+
+void ApplyOnLobbyScreenNetPackVisitor::visitLobbyScenarioInfo(LobbyScenarioInfo & pack)
+{
+	auto * screen = dynamic_cast<CSavingScreen *>(SEL);
+	if(screen)
+		screen->onScenarioInfoReceived(pack);
 }
 
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbyShowMessage(LobbyShowMessage & pack)
@@ -348,15 +492,24 @@ void ApplyOnLobbyScreenNetPackVisitor::visitLobbyShowMessage(LobbyShowMessage & 
 	{
 		// DMB: a player coming back to a running game is told by the server why it cannot yet (its seat is in a battle); the lobby screen is not open then
 		if(handler.getState() == EClientState::CONNECTING)
-			handler.showServerError(pack.message.toString());
+			handler.showServerError(pack.message.toString(&GAME->translator()));
 		// DMB (S009): the host and a watcher are told in the running game too (a seat that cannot be given, a watcher who said no)
 		else if(handler.getState() == EClientState::GAMEPLAY && ENGINE)
-			CInfoWindow::showInfoDialog(pack.message.toString(), {});
+			CInfoWindow::showInfoDialog(pack.message.toString(&GAME->translator()), {});
 		return;
 	}
 
-	lobby->buttonStart->block(handler.isGuest()); // DMB (S764M): a guest can get a message too, and "Begin" is the host's
-	handler.showServerError(pack.message.toString());
+	if(handler.campaignToStart)
+	{
+		// campaign started outside of the list was rejected, and its lobby is hidden
+		handler.sendClientDisconnecting();
+		lobby->close();
+	}
+	else
+	{
+		lobby->buttonStart->block(handler.isGuest()); // DMB (S764M): a guest can get a message too, and "Begin" is the host's
+	}
+	handler.showServerError(pack.message.toString(&GAME->translator()));
 }
 
 void ApplyOnLobbyScreenNetPackVisitor::visitLobbySetBattleOnlyModeStartInfo(LobbySetBattleOnlyModeStartInfo & pack)

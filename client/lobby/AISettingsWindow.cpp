@@ -315,11 +315,11 @@ class SeatBonusesWindow final : public CWindowObject
 			BuildingID::CAPITOL, BuildingID::MARKETPLACE, BuildingID::RESOURCE_SILO, BuildingID::BLACKSMITH};
 		for(int level = 0; level < 7; ++level)
 			ids.push_back(BuildingID::getDwellingFromLevel(level, 0));
-		const CTown * own = faction.isValid() && faction.toFaction() ? faction.toFaction()->town.get() : nullptr;
+		const CTown * own = faction.isValid() && faction.toFaction() ? faction.toFaction()->getTown() : nullptr;
 		const CTown * generic = nullptr;
-		for(const auto & f : LIBRARY->townh->objects)
-			if(f && f->town && !generic)
-				generic = f->town.get();
+		for(const auto & f : LIBRARY->townh->getObjects())
+			if(f && f->getTown() && !generic)
+				generic = f->getTown();
 		std::vector<std::pair<BuildingID, std::string>> choices;
 		for(size_t i = 0; i < ids.size(); ++i)
 		{
@@ -358,7 +358,7 @@ class SeatBonusesWindow final : public CWindowObject
 		{
 			std::vector<SpellID> ids{SpellID::NONE};
 			std::vector<std::string> names{seatText("none")};
-			for(const auto & s : LIBRARY->spellh->objects)
+			for(const auto & s : LIBRARY->spellh->getObjects())
 				if(s && !s->isSpecial() && !s->isCreatureAbility() && (s->isAdventure() || s->isCombat()))
 				{
 					ids.push_back(s->getId());
@@ -370,7 +370,7 @@ class SeatBonusesWindow final : public CWindowObject
 		{
 			std::vector<SecondarySkill> ids{SecondarySkill::NONE};
 			std::vector<std::string> names{seatText("none")};
-			for(const auto & s : LIBRARY->skillh->objects)
+			for(const auto & s : LIBRARY->skillh->getObjects())
 				if(s)
 				{
 					ids.push_back(s->getId());
@@ -382,7 +382,7 @@ class SeatBonusesWindow final : public CWindowObject
 		{
 			std::vector<CreatureID> ids{CreatureID::NONE};
 			std::vector<std::string> names{seatText("none")};
-			for(const auto & c : LIBRARY->creh->objects)
+			for(const auto & c : LIBRARY->creh->getObjects())
 				if(c && !c->special)
 				{
 					ids.push_back(c->getId());
@@ -395,7 +395,7 @@ class SeatBonusesWindow final : public CWindowObject
 			// S380: every artifact a hero can carry from the start (treasure, minor, major, relic), by name; the first entry is none
 			std::vector<ArtifactID> ids{ArtifactID::NONE};
 			std::vector<std::string> names{seatText("none")};
-			for(const auto & art : LIBRARY->arth->objects)
+			for(const auto & art : LIBRARY->arth->getObjects())
 			{
 				if(!art)
 					continue;
@@ -413,7 +413,7 @@ class SeatBonusesWindow final : public CWindowObject
 			// S495 item 17: any hero's portrait, by the hero's name; the first entry keeps the hero's own
 			std::vector<HeroTypeID> ids{HeroTypeID::NONE};
 			std::vector<std::string> names{seatText("portraitOwn")};
-			for(const auto & h : LIBRARY->heroh->objects)
+			for(const auto & h : LIBRARY->heroh->getObjects())
 				if(h && !h->special)
 				{
 					ids.push_back(h->getId());
@@ -676,7 +676,7 @@ public:
 		for(int i = 0; i < PlayerColor::PLAYER_LIMIT_I; ++i)
 		{
 			const int y = 1 + i * ROW;
-			const std::string name = LIBRARY->generaltexth->capColors[i];
+			const std::string name = LIBRARY->generaltexth->translate("vcmi.capitalColors", i);
 			rowBacks.push_back(std::make_shared<TransparentFilledRectangle>(Rect(1, y, width - 2, ROW - 1), ColorRGBA(0, 0, 0, 128), ColorRGBA(0, 0, 0, 128), 1));
 			marks.push_back(std::make_shared<TransparentFilledRectangle>(Rect(2, y + 1, width - 4, ROW - 3), GOLD_FILL, GOLD_LINE, 1));
 			swatches.push_back(std::make_shared<TransparentFilledRectangle>(Rect(6, y + 3, 13, 13), graphics->playerColors.own[i], ColorRGBA(0, 0, 0, 255), 1));
@@ -1362,7 +1362,7 @@ void AISettingsWindow::refresh()
 		OBJECT_CONSTRUCTION;
 		colourSwatch = std::make_shared<TransparentFilledRectangle>(Rect(345, 177, 12, 12), graphics->playerColors.own[shownIndex], ColorRGBA(0, 0, 0, 255), 1);
 		colourName->setColor(graphics->playerColors.own[shownIndex]);
-		colourName->setText(LIBRARY->generaltexth->capColors[shownIndex]);
+		colourName->setText(LIBRARY->generaltexth->translate("vcmi.capitalColors", shownIndex));
 	}
 	if(auto list = colourList.lock())
 		list->refresh();

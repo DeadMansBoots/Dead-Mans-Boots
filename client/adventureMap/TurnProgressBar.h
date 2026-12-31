@@ -27,10 +27,8 @@ class TurnTimerWidget;
 /// (AdventureMapInterface::show asks it to), and the bar is drawn over them: the glass darkens the terrain as it is in that frame, and nothing drawn earlier stays.
 class IImage;
 
-VCMI_LIB_NAMESPACE_BEGIN
 class CGHeroInstance;
 class CGTownInstance;
-VCMI_LIB_NAMESPACE_END
 
 class TurnProgressBar : public CIntObject
 {
@@ -263,6 +261,10 @@ public:
 
 	/// the screen areas whose tiles the map paints fresh this frame: every bar, and where a bar was before it moved or went
 	std::vector<Rect> takeRepaintAreas();
+	/// where the bars, their button and squares and the enemy timers box are drawn now
+	std::vector<Rect> overMapAreas() const;
+	/// what was drawn over the map in the last frame (graphics card only, see show)
+	std::vector<Rect> drawnLast;
 	/// reads the game state now (the members, and each bar's day and acting): called when a player's turn starts, before that player can act
 	void update();
 	/// a player ended the turn

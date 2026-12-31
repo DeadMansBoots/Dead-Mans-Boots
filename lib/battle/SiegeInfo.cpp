@@ -10,8 +10,6 @@
 #include "StdInc.h"
 #include "SiegeInfo.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 
 SiegeInfo::SiegeInfo()
 {
@@ -32,5 +30,3 @@ EWallState SiegeInfo::applyDamage(EWallState state, unsigned int value)
 	int reduced = static_cast<int>(state) - static_cast<int>(value);
 	return static_cast<EWallState>(std::max(reduced, static_cast<int>(EWallState::DESTROYED)));
 }
-
-VCMI_LIB_NAMESPACE_END

@@ -18,8 +18,6 @@
 #include <windows.h>
 #endif
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace DmbIssueReport
 {
 void send(const std::string & kind, const std::string & reason) noexcept
@@ -67,5 +65,3 @@ void send(const std::string & kind, const std::string & reason) noexcept
 	}
 }
 }
-
-VCMI_LIB_NAMESPACE_END

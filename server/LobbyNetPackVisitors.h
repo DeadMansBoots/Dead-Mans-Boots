@@ -11,11 +11,9 @@
 
 #include "../lib/networkPacks/NetPackVisitor.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class GameConnection;
-VCMI_LIB_NAMESPACE_END
 
-class ClientPermissionsCheckerNetPackVisitor : public VCMI_LIB_WRAP_NAMESPACE(ICPackVisitor)
+class ClientPermissionsCheckerNetPackVisitor : public ::ICPackVisitor
 {
 private:
 	std::shared_ptr<GameConnection> connection;
@@ -40,19 +38,25 @@ public:
 	void visitLobbyClientConnected(LobbyClientConnected & pack) override;
 	void visitLobbyClientDisconnected(LobbyClientDisconnected & pack) override;
 	void visitLobbyRestartGame(LobbyRestartGame & pack) override;
+	void visitLobbyNextCampaignScenario(LobbyNextCampaignScenario & pack) override;
 	void visitLobbyPrepareStartGame(LobbyPrepareStartGame & pack) override;
 	void visitLobbyStartGame(LobbyStartGame & pack) override;
-	void visitLobbyChangeHost(LobbyChangeHost & pack) override;
 	void visitLobbyChangePlayerOption(LobbyChangePlayerOption & pack) override;
 	void visitLobbyChatMessage(LobbyChatMessage & pack) override;
 	void visitLobbyGuiAction(LobbyGuiAction & pack) override;
 	void visitLobbyPvPAction(LobbyPvPAction & pack) override;
 	void visitLobbyDelete(LobbyDelete & pack) override;
 	void visitLobbyRename(LobbyRename & pack) override;
+	void visitLobbyRequestScenarioList(LobbyRequestScenarioList & pack) override;
+	void visitLobbyRequestScenarioInfo(LobbyRequestScenarioInfo & pack) override;
+	void visitLobbyRequestQuickLoadInfo(LobbyRequestQuickLoadInfo & pack) override;
+	void visitLobbyQueryState(LobbyQueryState & pack) override;
 	void visitLobbySetBattleOnlyModeStartInfo(LobbySetBattleOnlyModeStartInfo & pack) override;
+	void visitLobbySetMap(LobbySetMap & pack) override;
+	void visitLobbySetCampaign(LobbySetCampaign & pack) override;
 };
 
-class ApplyOnServerAfterAnnounceNetPackVisitor : public VCMI_LIB_WRAP_NAMESPACE(ICPackVisitor)
+class ApplyOnServerAfterAnnounceNetPackVisitor : public ::ICPackVisitor
 {
 private:
 	CVCMIServer & srv;
@@ -68,11 +72,12 @@ public:
 	void visitLobbyClientConnected(LobbyClientConnected & pack) override;
 	void visitLobbyClientDisconnected(LobbyClientDisconnected & pack) override;
 	void visitLobbyRestartGame(LobbyRestartGame & pack) override;
+	void visitLobbyNextCampaignScenario(LobbyNextCampaignScenario & pack) override;
 	void visitLobbyStartGame(LobbyStartGame & pack) override;
-	void visitLobbyChangeHost(LobbyChangeHost & pack) override;
+	void visitLobbyQueryState(LobbyQueryState & pack) override;
 };
 
-class ApplyOnServerNetPackVisitor : public VCMI_LIB_WRAP_NAMESPACE(ICPackVisitor)
+class ApplyOnServerNetPackVisitor : public ::ICPackVisitor
 {
 private:
 	std::shared_ptr<GameConnection> connection;
@@ -100,8 +105,8 @@ public:
 	void visitLobbySetCampaignMap(LobbySetCampaignMap & pack) override;
 	void visitLobbySetCampaignBonus(LobbySetCampaignBonus & pack) override;
 	void visitLobbyRestartGame(LobbyRestartGame & pack) override;
+	void visitLobbyNextCampaignScenario(LobbyNextCampaignScenario & pack) override;
 	void visitLobbyStartGame(LobbyStartGame & pack) override;
-	void visitLobbyChangeHost(LobbyChangeHost & pack) override;
 	void visitLobbyChangePlayerOption(LobbyChangePlayerOption & pack) override;
 	void visitLobbySetPlayer(LobbySetPlayer & pack) override;
 	void visitLobbySetPlayerName(LobbySetPlayerName & pack) override;
@@ -113,7 +118,12 @@ public:
 	void visitLobbySetSimturns(LobbySetSimturns & pack) override;
 	void visitLobbySetDifficulty(LobbySetDifficulty & pack) override;
 	void visitLobbyForceSetPlayer(LobbyForceSetPlayer & pack) override;
+	void visitLobbyQueryState(LobbyQueryState & pack) override;
 	void visitLobbyPvPAction(LobbyPvPAction & pack) override;
 	void visitLobbyDelete(LobbyDelete & pack) override;
 	void visitLobbyRename(LobbyRename & pack) override;
+	void visitLobbyRequestScenarioList(LobbyRequestScenarioList & pack) override;
+	void visitLobbyRequestScenarioInfo(LobbyRequestScenarioInfo & pack) override;
+	void visitLobbyRequestQuickLoadInfo(LobbyRequestQuickLoadInfo & pack) override;
+	void visitLobbySetBattleOnlyModeStartInfo(LobbySetBattleOnlyModeStartInfo & pack) override;
 };

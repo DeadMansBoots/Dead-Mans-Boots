@@ -14,7 +14,6 @@
 #include "BattleExchangeVariant.h"
 
 #include "StackWithBonuses.h"
-#include "EnemyInfo.h"
 #include "tbb/parallel_for.h"
 #include "../../lib/CStopWatch.h"
 #include "../../lib/CThreadHelper.h"
@@ -22,7 +21,6 @@
 #include "../../lib/callback/CBattleCallback.h"
 #include "../../lib/callback/IGameInfoCallback.h"
 #include "../../lib/mapObjects/CGTownInstance.h"
-#include "../../lib/spells/CSpellHandler.h"
 #include "../../lib/spells/ISpellMechanics.h"
 #include "../../lib/battle/BattleAction.h"
 #include "../../lib/battle/BattleStateInfoForRetreat.h"
@@ -41,20 +39,9 @@
 #define LOGL(text) print(text)
 #define LOGFL(text, formattingEl) print(boost::str(boost::format(text) % formattingEl))
 
-CBattleAI::CBattleAI()
-	: side(BattleSide::NONE),
-	wasWaitingForRealize(false)
-{
-}
+CBattleAI::CBattleAI() = default;
 
-CBattleAI::~CBattleAI()
-{
-	if(cb)
-	{
-		//Restore previous state of CB - it may be shared with the main AI (like VCAI)
-		cb->waitTillRealize = wasWaitingForRealize;
-	}
-}
+CBattleAI::~CBattleAI() = default;
 
 void logHexNumbers()
 {
@@ -71,10 +58,7 @@ void CBattleAI::initBattleInterface(std::shared_ptr<Environment> ENV, std::share
 {
 	env = ENV;
 	cb = CB;
-	playerID = *CB->getPlayerID();
-	wasWaitingForRealize = CB->waitTillRealize;
-	CB->waitTillRealize = false;
-	movesSkippedByDefense = 0;
+	playerID = CB->getPlayerID().value();
 	// DMB, test only: ai.battleAutoTacticsForAI gives AI players the human's auto-combat tactics placement, so a headless game can
 	// stand in for the human's side; the preferences the human's auto combat passes overwrite this
 	autobattlePreferences.placeInTactics = settings["ai"]["battleAutoTacticsForAI"].Bool();
@@ -88,27 +72,21 @@ void CBattleAI::initBattleInterface(std::shared_ptr<Environment> ENV, std::share
 	autobattlePreferences = autocombatPreferences;
 }
 
-BattleAction CBattleAI::useHealingTent(const BattleID & battleID, const CStack *stack)
-{
-	auto healingTargets = cb->getBattle(battleID)->battleGetStacks(CBattleInfoEssentials::ONLY_MINE);
-	std::map<int, const CStack*> woundHpToStack;
-	for(const auto * stack : healingTargets)
-	{
-		if(auto woundHp = stack->getMaxHealth() - stack->getFirstHPleft())
-			woundHpToStack[woundHp] = stack;
-	}
-
-	if(woundHpToStack.empty())
-		return BattleAction::makeDefend(stack);
-	else
-		return BattleAction::makeHeal(stack, woundHpToStack.rbegin()->second); //last element of the woundHpToStack is the most wounded stack
-}
-
 void CBattleAI::yourTacticPhase(const BattleID & battleID, int distance)
 {
-	if(autobattlePreferences.placeInTactics && cb->getBattle(battleID)->battleGetTacticDist() > 0)
+	// DMB: the human's auto and quick combat place their stacks as a player does; everybody else as VCMI has it (TacticsHandler)
+	if(autobattlePreferences.placeInTactics && autobattlePreferences.enableTacticsUsage && cb->getBattle(battleID)->battleGetTacticDist() > 0)
+	{
 		placeInTactics(battleID);
-	cb->battleMakeTacticAction(battleID, BattleAction::makeEndOFTacticPhase(cb->getBattle(battleID)->battleGetTacticsSide()));
+		cb->battleMakeTacticAction(battleID, BattleAction::makeEndTacticsPhase(cb->getBattle(battleID)->battleGetTacticsSide()));
+		return;
+	}
+	battles.at(battleID).tacticsHandler->onTacticsStarted();
+}
+
+void CBattleAI::actionFinished(const BattleID & battleID, const BattleAction & action)
+{
+	battles.at(battleID).tacticsHandler->onActionFinished(action);
 }
 
 // DMB: the tactics phase used as a player uses it (K's by-hand fights in his October 23rd play log, battles 53, 55, 61, 128 and 139: all
@@ -178,23 +156,22 @@ void CBattleAI::placeInTactics(const BattleID & battleID)
 	}
 }
 
-static float getStrengthRatio(std::shared_ptr<CBattleInfoCallback> cb, BattleSide side)
+float CBattleAI::getStrengthRatio(std::shared_ptr<CBattleInfoCallback> cb, BattleSide side)
 {
 	auto stacks = cb->battleGetAllStacks();
-	auto our = 0;
-	auto enemy = 0;
+	uint64_t our = 0;
+	uint64_t enemy = 0;
+
+	// evaluate each side against its actual opponent, to account for bonuses useful only against that opponent
+	const auto ourEnemy = CombatValueContext::against(*cb, side);
+	const auto theirEnemy = CombatValueContext::against(*cb, CBattleInfoEssentials::otherSide(side));
 
 	for(auto stack : stacks)
 	{
-		auto creature = stack->creatureId().toCreature();
-
-		if(!creature)
-			continue;
-
 		if(stack->unitSide() == side)
-			our += stack->getCount() * creature->getAIValue();
+			our += stack->estimateCombatValue(ourEnemy);
 		else
-			enemy += stack->getCount() * creature->getAIValue();
+			enemy += stack->estimateCombatValue(theirEnemy);
 	}
 
 	return enemy == 0 ? 1.0f : static_cast<float>(our) / enemy;
@@ -221,6 +198,7 @@ void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
 		return std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 	};
 
+	auto & state = battles.at(battleID);
 	BattleAction result = BattleAction::makeDefend(stack);
 
 	// DMB STOPGAP, NOT A FIX: the cause of the refused-spell loop is not found. The AI asks the server's own applicability functions (CSpell::canBeCast,
@@ -256,14 +234,14 @@ void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
 		return;
 	}
 
-	if(stack->creatureId() == CreatureID::CATAPULT)
+	if(stack->isCatapult())
 	{
 		cb->battleMakeUnitAction(battleID, useCatapult(battleID, stack));
 		return;
 	}
 	if(stack->hasBonusOfType(BonusType::SIEGE_WEAPON) && stack->hasBonusOfType(BonusType::HEALER))
 	{
-		cb->battleMakeUnitAction(battleID, useHealingTent(battleID, stack));
+		cb->battleMakeUnitAction(battleID, BattleAction::makeHeal(stack));
 		return;
 	}
 
@@ -272,40 +250,47 @@ void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
 #endif
 
 	BattleEvaluator evaluator(
-		env, cb, stack, playerID, battleID, side,
-		getStrengthRatio(cb->getBattle(battleID), side),
+		env, cb, stack, playerID, battleID, state.side,
+		getStrengthRatio(cb->getBattle(battleID), state.side),
 		getSimulationTurnsCount(env->game()->getStartInfo(), playerID));
 
 	result = evaluator.selectStackAction(stack);
 
-	// after two offers with nothing changed no spell is tried again: the plain action decided above is what is left
-	if(autobattlePreferences.enableSpellsUsage && unchangedOffers < 2 && evaluator.canCastSpell())
+	// re-evaluating spells after each cast is slow when hero has many casts per turn (e.g. from cheats)
+	if(autobattlePreferences.enableSpellsUsage && state.heroCastBeforeUnit != stack->unitId() && unchangedOffers < 2 && evaluator.canCastSpell())
 	{
 		auto spelCasted = evaluator.attemptCastingSpell(stack);
 
+		// only known while hero can cast, so kept until the next chance to cast
+		state.heroCanBreachWalls = evaluator.canBreachWalls();
+
 		if(spelCasted)
+		{
+			state.heroCastBeforeUnit = stack->unitId();
 			return;
+		}
 	}
+	state.heroCastBeforeUnit.reset();
 
 	logAi->trace("Spellcast attempt completed in %lld", timeElapsed(start));
 
 	if(auto action = considerFleeingOrSurrendering(battleID, result))
 	{
-		// DMB: NO_ACTION from the player's interface: it asked the player about a retreat and holds this stack's turn; the answer
+		// DMB: BattleActionID::NONE from the player's interface: it asked the player about a retreat and holds this stack's turn; the answer
 		// sends the retreat or surrender, or runs this AI again for the same stack (CPlayerInterface::answerRetreat)
-		if(action->actionType == EActionType::NO_ACTION)
+		if(action->actionType == BattleActionID::NONE)
 			return;
 		cb->battleMakeUnitAction(battleID, *action);
 		return;
 	}
 
-	if(result.actionType == EActionType::DEFEND)
+	if(result.actionType == BattleActionID::DEFEND)
 	{
-		movesSkippedByDefense++;
+		state.movesSkippedByDefense++;
 	}
-	else if(result.actionType != EActionType::WAIT)
+	else if(result.actionType != BattleActionID::WAIT)
 	{
-		movesSkippedByDefense = 0;
+		state.movesSkippedByDefense = 0;
 	}
 
 	logAi->trace("BattleAI decision made in %lld", timeElapsed(start));
@@ -315,56 +300,28 @@ void CBattleAI::activeStack(const BattleID & battleID, const CStack * stack )
 
 BattleAction CBattleAI::useCatapult(const BattleID & battleID, const CStack * stack)
 {
-	BattleAction attack;
-	BattleHex targetHex = BattleHex::INVALID;
-
-	if(cb->getBattle(battleID)->battleGetGateState() == EGateState::CLOSED)
-	{
-		targetHex = cb->getBattle(battleID)->wallPartToBattleHex(EWallPart::GATE);
-	}
-	else
-	{
-		std::array wallParts {
-			EWallPart::KEEP,
-			EWallPart::BOTTOM_TOWER,
-			EWallPart::UPPER_TOWER,
-			EWallPart::BELOW_GATE,
-			EWallPart::OVER_GATE,
-			EWallPart::BOTTOM_WALL,
-			EWallPart::UPPER_WALL
-		};
-
-		for(auto wallPart : wallParts)
-		{
-			auto wallState = cb->getBattle(battleID)->battleGetWallState(wallPart);
-
-			if(wallState != EWallState::NONE && wallState != EWallState::DESTROYED)
-			{
-				targetHex = cb->getBattle(battleID)->wallPartToBattleHex(wallPart);
-				break;
-			}
-		}
-	}
-
-	if(!targetHex.isValid())
-	{
+	if(cb->getBattle(battleID)->getAttackableWallParts().empty())
 		return BattleAction::makeDefend(stack);
-	}
 
-	attack.aimToHex(targetHex);
-	attack.actionType = EActionType::CATAPULT;
-	attack.side = side;
-	attack.stackNumber = stack->unitId();
+	battles.at(battleID).movesSkippedByDefense = 0;
 
-	movesSkippedByDefense = 0;
-
-	return attack;
+	// catapult will pick a target on its own, according to its targeting rules
+	return BattleAction::makeCatapultShot(stack);
 }
 
 void CBattleAI::battleStart(const BattleID & battleID, const CCreatureSet *army1, const CCreatureSet *army2, int3 tile, const CGHeroInstance *hero1, const CGHeroInstance *hero2, BattleSide Side, bool replayAllowed)
 {
 	LOG_TRACE(logAi);
-	side = Side;
+	auto tacticsSettings = TacticsHandler::Settings{.enabled = autobattlePreferences.enableTacticsUsage};
+	auto & state = battles[battleID];
+	state = BattleState();
+	state.side = Side;
+	state.tacticsHandler = std::make_unique<TacticsHandler>(cb, battleID, tacticsSettings);
+}
+
+void CBattleAI::battleEnd(const BattleID & battleID, const BattleResult * br, QuestionID queryID)
+{
+	battles.erase(battleID);
 }
 
 void CBattleAI::print(const std::string &text) const
@@ -538,6 +495,7 @@ std::optional<BattleAction> CBattleAI::considerFleeingOrSurrendering(const Battl
 	bs.ourSide = cb->getBattle(battleID)->battleGetMySide();
 	bs.ourHero = cb->getBattle(battleID)->battleGetMyHero();
 	bs.enemyHero = nullptr;
+	int enemyCreatureCount = 0;
 
 	for(auto stack : cb->getBattle(battleID)->battleGetAllStacks(false))
 	{
@@ -548,12 +506,27 @@ std::optional<BattleAction> CBattleAI::considerFleeingOrSurrendering(const Battl
 			else
 			{
 				bs.enemyStacks.push_back(stack);
+				enemyCreatureCount += stack->getCount();
 				bs.enemyHero = cb->getBattle(battleID)->battleGetOwnerHero(stack);
 			}
 		}
 	}
 
-	bs.turnsSkippedByDefense = movesSkippedByDefense / bs.ourStacks.size();
+	auto & state = battles.at(battleID);
+	int round = cb->getBattle(battleID)->battleGetRound();
+	if(enemyCreatureCount < state.lastEnemyCreatureCount)
+		state.lastEnemyLossRound = round;
+	state.lastEnemyCreatureCount = enemyCreatureCount;
+
+	// units wait behind intact walls while hero still has mana to breach them
+	if(state.heroCanBreachWalls)
+	{
+		state.movesSkippedByDefense = 0;
+		state.lastEnemyLossRound = round;
+	}
+
+	bs.turnsSkippedByDefense = state.movesSkippedByDefense / bs.ourStacks.size();
+	bs.turnsWithoutEnemyLosses = round - state.lastEnemyLossRound;
 
 	if(!bs.canFlee && !bs.canSurrender)
 	{
@@ -571,7 +544,7 @@ std::optional<BattleAction> CBattleAI::considerFleeingOrSurrendering(const Battl
 		for(const auto * unit : bs.ourStacks)
 			if(unit->unitId() == planned.stackNumber)
 				mover = unit;
-		if(mover && (planned.actionType == EActionType::WALK || planned.actionType == EActionType::WALK_AND_ATTACK) && !planned.target.empty())
+		if(mover && (planned.actionType == BattleActionID::MOVE || planned.actionType == BattleActionID::MELEE_ATTACK) && !planned.target.empty())
 			moveTo = planned.target.front().hexValue;
 		bs.isLastTurnBeforeDie = lastTurnBeforeDie(*cb->getBattle(battleID), bs.ourStacks, bs.enemyStacks, mover, moveTo);
 	}
@@ -580,26 +553,12 @@ std::optional<BattleAction> CBattleAI::considerFleeingOrSurrendering(const Battl
 			cb->getBattle(battleID)->battleGetRound(), static_cast<int>(bs.ourSide), bs.getOurStrength(), bs.getEnemyStrength());
 
 	auto result = cb->makeSurrenderRetreatDecision(battleID, bs);
-	if(result && result->actionType == EActionType::NO_ACTION)
+	if(result && result->actionType == BattleActionID::NONE)
 		logAi->info("Battle AI: round %d, side %d waits for the player's answer about a retreat", cb->getBattle(battleID)->battleGetRound(),
 			static_cast<int>(bs.ourSide));
 	else if(result)
 		logAi->info("Battle AI: round %d, side %d retreats or surrenders (our strength %d, enemy %d)",
 			cb->getBattle(battleID)->battleGetRound(), static_cast<int>(bs.ourSide), bs.getOurStrength(), bs.getEnemyStrength());
 
-	// DMB: the 30-defend-turn retreat is VCMI's guard against a battle that never ends; the basegame has no such rule and no round
-	// limit (a battle ends by destruction, retreat or surrender). A human player's side, in auto or quick combat, never retreats by
-	// it: that is the player's decision. AI sides keep the guard.
-	const bool humanSide = env->game()->getStartInfo()->getIthPlayersSettings(playerID).isControlledByHuman();
-	if(!result && !humanSide && bs.canFlee && bs.turnsSkippedByDefense > 30)
-	{
-		logAi->info("Battle AI: round %d, side %d retreats after %d defend turns per stack", cb->getBattle(battleID)->battleGetRound(),
-			static_cast<int>(bs.ourSide), bs.turnsSkippedByDefense);
-		return BattleAction::makeRetreat(bs.ourSide);
-	}
-
 	return result;
 }
-
-
-

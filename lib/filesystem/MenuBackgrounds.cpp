@@ -22,8 +22,6 @@
 
 #include "../VCMIDirs.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 const std::string PICTURE = "DATA/GAMSELBK.PCX";
@@ -1220,5 +1218,3 @@ bool MenuBackgrounds::decode(const std::vector<ui8> & pcx, int & width, int & he
 	}
 	return false;
 }
-
-VCMI_LIB_NAMESPACE_END

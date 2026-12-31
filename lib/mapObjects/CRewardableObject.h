@@ -13,8 +13,6 @@
 
 #include "../rewardable/Interface.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// Base class that can handle granting rewards to visiting heroes.
 /// Inherits from CArmedInstance for proper transfer of armies
 class DLL_LINKAGE CRewardableObject : public CArmedInstance, public Rewardable::Interface
@@ -23,12 +21,15 @@ protected:
 
 	bool onceVisitableObjectCleared = false;
 	
-	/// reward selected by player, no serialize
-	ui16 selectedReward = 0;
-	
 	void doStartBattle(IGameEventCallback & gameEvents, const CGHeroInstance * hero) const;
 
-	void grantReward(IGameEventCallback & gameEvents, ui32 rewardID, const CGHeroInstance * hero) const override;
+	/// Handles the answer to either of the questions a rewardable object asks. Returns true if
+	/// the visit is suspended until an activity it started finishes.
+	bool answerBlockingDialog(IGameEventCallback & gameEvents, const CGHeroInstance * hero, int32_t answer, const JsonNode & visitState) const;
+
+	/// Clears creatures the hero left behind and grants the rewards still pending. Returns true if the visit is suspended again.
+	bool closeGarrisonDialog(IGameEventCallback & gameEvents, const CGHeroInstance * hero, const JsonNode & visitState) const;
+
 	void markAsVisited(IGameEventCallback & gameEvents, const CGHeroInstance * hero) const override;
 
 	const IObjectInterface * getObject() const override;
@@ -40,13 +41,13 @@ protected:
 	
 	void serializeJsonOptions(JsonSerializeFormat & handler) override;
 	
-	std::string getDisplayTextImpl(PlayerColor player, const CGHeroInstance * hero, bool includeDescription) const;
-	std::string getScoutedDescriptionMessage(const CGHeroInstance * hero) const;
+	MetaString getDisplayTextImpl(PlayerColor player, const CGHeroInstance * hero, bool includeDescription) const;
+	MetaString getScoutedDescriptionMessage(const CGHeroInstance * hero) const;
 	/// DMB: the building's kind, guards, prize range and threat for the pop-up; empty when Settings turn it off.
 	/// A guarded building leaves out its guards, prize and threat until a hero of the player's team has visited it
 	std::string getBuildingInfoText(PlayerColor player, const CGHeroInstance * hero) const;
-	std::string getGenericDescriptionMessage() const;
-	std::string getDescriptionMessage(PlayerColor player, const CGHeroInstance * hero) const;
+	MetaString getGenericDescriptionMessage() const;
+	MetaString getDescriptionMessage(PlayerColor player, const CGHeroInstance * hero) const;
 	std::vector<Component> getPopupComponentsImpl(PlayerColor player, const CGHeroInstance * hero) const;
 
 	/// Returns true if this object is currently guarded
@@ -64,16 +65,16 @@ public:
 	void onHeroVisit(IGameEventCallback & gameEvents, const CGHeroInstance *h) const override;
 
 	void battleFinished(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const BattleResult &result) const override;
-	void garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const override;
+	void garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const override;
 
 	///possibly resets object state
 	void newTurn(IGameEventCallback & gameEvents, IGameRandomizer & gameRandomizer) const override;
 
 	/// gives second part of reward after hero level-ups for proper granting of spells/mana
-	void heroLevelUpDone(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const override;
+	void experienceApplied(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const override;
 
 	/// applies player selection of reward
-	void blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer) const override;
+	void blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance *hero, int32_t answer, const JsonNode & visitState) const override;
 
 	void initObj(IGameRandomizer & gameRandomizer) override;
 
@@ -85,11 +86,11 @@ public:
 
 	CRewardableObject(IGameInfoCallback *cb);
 	
-	std::string getHoverText(PlayerColor player) const override;
-	std::string getHoverText(const CGHeroInstance * hero) const override;
+	MetaString getHoverText(PlayerColor player) const override;
+	MetaString getHoverText(const CGHeroInstance * hero) const override;
 
-	std::string getPopupText(PlayerColor player) const override;
-	std::string getPopupText(const CGHeroInstance * hero) const override;
+	MetaString getPopupText(PlayerColor player) const override;
+	MetaString getPopupText(const CGHeroInstance * hero) const override;
 
 	std::vector<Component> getPopupComponents(PlayerColor player) const override;
 	std::vector<Component> getPopupComponents(const CGHeroInstance * hero) const override;
@@ -103,11 +104,7 @@ public:
 };
 
 //TODO:
-// class DLL_LINKAGE CGKeys : public CGObjectInstance //Base class for Keymaster and guards
-// class DLL_LINKAGE CGKeymasterTent : public CGKeys
-// class DLL_LINKAGE CGBorderGuard : public CGKeys, public IQuestObject
+// class DLL_LINKAGE KeymasterTent : public CGObjectInstance
 
 // POSSIBLE
 // class DLL_LINKAGE CGSignBottle : public CGObjectInstance //signs and ocean bottles
-
-VCMI_LIB_NAMESPACE_END

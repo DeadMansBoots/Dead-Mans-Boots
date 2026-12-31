@@ -11,8 +11,6 @@
 
 #include <boost/filesystem/path.hpp>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB (S093): the gameplay data framework. K, November 7th: "a switch that gets turned on in DMB for data acquisition for various outputs, with the
 /// framework supporting any outputs you all can think to build exporters for"; "it covers any and all information you might want to extract from a gameplay
 /// session"; "I want it built into dmb so other devs may use it as well (analytics or whatever)"; November 10th: "switch on whatever you need" and "yes,
@@ -127,5 +125,3 @@ struct DLL_LINKAGE HarvestAutoAdd
 };
 
 #define DMB_HARVEST_EXPORTER(Class) static HarvestAutoAdd dmbHarvestAutoAdd_##Class(std::make_shared<Class>());
-
-VCMI_LIB_NAMESPACE_END

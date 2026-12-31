@@ -34,7 +34,7 @@ private:
 	/// Currently visible texts in the overlay
 	std::vector<TextState> texts;
 
-	/// previously entered texts, for up/down arrows to work
+	/// previously entered texts, for up/down arrows to work; kept across game restarts
 	std::vector<std::string> previouslyEntered;
 
 	/// displayed entry from previouslyEntered - if none it's -1
@@ -52,6 +52,9 @@ private:
 	/// Returns true if console is active and player is currently entering text
 	bool isEnteringText() const;
 
+	void loadPreviouslyEntered();
+	void trimPreviouslyEntered();
+	void savePreviouslyEntered() const;
 	void showRecentChatHistory();
 public:
 	// DMB (S072): public, so a line from an AI seat can be added without the chime (GameChatHandler::onNewGameMessageReceived)

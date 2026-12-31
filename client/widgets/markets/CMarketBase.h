@@ -10,16 +10,14 @@
 #pragma once
 
 #include "TradePanels.h"
-#include "../../widgets/Slider.h"
-#include "../../widgets/CAmountInput.h"
-#include "../../render/EFont.h"
-#include "../../render/Colors.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
+#include "../Slider.h"
+#include "../CAmountInput.h"
+#include "render/EFont.h"
+#include "render/Colors.h"
 
 class IMarket;
 
-VCMI_LIB_NAMESPACE_END
+class CPlayerInterface;
 
 class CMarketBase : public CIntObject
 {
@@ -96,8 +94,11 @@ public:
 class CResourcesSelling : virtual public CMarketBase
 {
 public:
-	explicit CResourcesSelling(const CTradeableItem::ClickPressedFunctor & clickPressedCallback);
+	explicit CResourcesSelling(const CTradeableItem::ClickPressedFunctor & clickPressedCallback, CPlayerInterface * tradeInterface);
 	void updateSubtitles() const;
+
+private:
+	CPlayerInterface * tradeInterface;
 };
 
 class CMarketSlider : virtual public CMarketBase

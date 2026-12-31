@@ -12,10 +12,9 @@
 #include "IGameServer.h"
 
 #include "../lib/network/NetworkInterface.h"
+#include "../lib/networkPacks/PacksForLobby.h"
 #include "../lib/StartInfo.h"
 #include "../lib/DmbChatRouting.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 class CMapInfo;
 
@@ -38,12 +37,11 @@ class PlayerColor;
 class MetaString;
 struct PlayerMessageClient;
 
-VCMI_LIB_NAMESPACE_END
-
 class CGameHandler;
 class CBaseForServerApply;
 class CBaseForGHApply;
 class GlobalLobbyProcessor;
+class IServerLibraryReloader;
 
 class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INetworkTimerListener, public IServerDiscoveryAnnouncer, public IGameServer
 {
@@ -56,6 +54,9 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 
 	/// Handles connection with global lobby. Must be constructed and destroyed after network handler
 	std::unique_ptr<GlobalLobbyProcessor> lobbyProcessor;
+
+	/// Null if game library of this server can not be reloaded
+	std::unique_ptr<IServerLibraryReloader> libraryReloader;
 
 	EServerState state = EServerState::LOBBY;
 
@@ -79,6 +80,9 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	bool runByClient;
 
 	std::shared_ptr<IServerDiscoveryListener> discoveryListener;
+
+	/// Map info last sent to clients in LobbyUpdateMapInfo
+	std::shared_ptr<CMapInfo> announcedMapInfo;
 
 	bool loadSavedGame(CGameHandler & handler, const StartInfo & info);
 
@@ -136,6 +140,9 @@ class CVCMIServer : public LobbyInfo, public INetworkServerListener, public INet
 	/// S751: an inactive seat owes nobody an answer and holds no turn: open questions are answered with the first choice, and a turn it is in ends. A battle
 	/// goes to the host's stand-in first (updateBattleStandIns). Looked at with the timers
 	void settleInactiveSeats();
+
+	/// Drops lobby state that refers to entities of the game library, keeps options that do not
+	void resetLobbyForReload();
 public:
 	/// S611: the host's !waiting: the question about every seat that waits is asked again
 	void askAboutDroppedSeats() override;
@@ -197,6 +204,8 @@ public:
 
 	/// DMB: a chat line goes only where its channel reaches (DmbChatRouting.h); the line is stamped with the channel it went out on
 	void sendChatMessage(PlayerMessageClient & pack, GameConnectionID senderConnection, EChatChannel requested);
+	bool canSaveGame() const override;
+	void applyPackAfter(CPackForClient & pack, const std::function<void()> & taskBeforeApply) override;
 
 	/// List of all active connections
 	std::vector<std::shared_ptr<GameConnection>> activeConnections;
@@ -205,6 +214,12 @@ public:
 	std::shared_ptr<LobbyGuiAction> lastGuiAction;
 	std::shared_ptr<LobbyGuiAction> lastGeneratorAction; // the last OPEN_GENERATOR that carried settings
 	void replayLobbyView(GameConnectionID clientId);
+
+	/// Last list requested by the host, sent again after files are deleted
+	std::optional<LobbyRequestScenarioList> lastScenarioListRequest;
+
+	/// Heroes and battlefield of battle-only mode, last sent by a client
+	std::shared_ptr<BattleOnlyModeStartInfo> battleOnlyModeStartInfo;
 
 	uint16_t prepare(bool connectToLobby, bool listenForConnections);
 
@@ -216,7 +231,7 @@ public:
 
 	std::shared_ptr<CGameHandler> gh;
 
-	CVCMIServer(uint16_t port, bool runByClient);
+	CVCMIServer(uint16_t port, bool runByClient, std::unique_ptr<IServerLibraryReloader> libraryReloader);
 	~CVCMIServer();
 
 	void run();
@@ -236,7 +251,6 @@ public:
 	void threadHandleClient(std::shared_ptr<GameConnection> c);
 
 	void announcePack(CPackForLobby & pack);
-	bool passHost(GameConnectionID toConnectionId);
 
 	void announceTxt(const MetaString & txt, const std::string & playerName = "System");
 	void announceTxt(const std::string & txt, const std::string & playerName = "System");
@@ -244,7 +258,11 @@ public:
 	void setPlayerConnectedId(PlayerSettings & pset, PlayerConnectionID player) const;
 	void updateStartInfoOnMapChange(std::shared_ptr<CMapInfo> mapInfo, std::shared_ptr<CMapGenOptions> mapGenOpt = {});
 
-	void clientConnected(std::shared_ptr<GameConnection> c, std::vector<std::string> & names, const std::string & uuid, EStartMode mode);
+	/// Replaces game library with a library of provided mods, as "mods" section of scenario metadata. Clients reload theirs on LobbyReloadMods.
+	/// Returns false if the library is unchanged, after the reason is shown to the host. Disconnects the host if it has reloaded its library while this server has not
+	bool reloadLibrary(const JsonNode & mods, bool exact, const std::string & selectedFile, const std::shared_ptr<GameConnection> & host);
+
+	void clientConnected(std::shared_ptr<GameConnection> c, const std::vector<std::string> & names, const std::string & uuid, EStartMode mode);
 	void clientDisconnected(std::shared_ptr<GameConnection> c);
 
 	void announceMessage(const MetaString & txt);
@@ -272,6 +290,8 @@ public:
 	void optionSetCastle(PlayerColor player, FactionID id);
 
 	// Campaigns
+	/// Selects campaign and its first available scenario, or its current scenario if it can still be played
+	void setCampaign(std::shared_ptr<CampaignState> campaign);
 	void setCampaignMap(CampaignScenarioID mapId);
 	void setCampaignBonus(int bonusId);
 

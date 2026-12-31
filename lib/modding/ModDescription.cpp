@@ -16,10 +16,7 @@
 #include "ModVerificationInfo.h"
 
 #include "../json/JsonNode.h"
-#include "../texts/CGeneralTextHandler.h"
 #include "../texts/Languages.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 void ModDescription::mergeModDescriptions(JsonNode & modConfig, const std::string & fullDescription)
 {
@@ -139,7 +136,7 @@ const JsonNode & ModDescription::getLocalConfig() const
 
 const JsonNode & ModDescription::getLocalizedValue(const std::string & keyName) const
 {
-	const std::string language = CGeneralTextHandler::getPreferredLanguage();
+	const std::string language = Languages::getPreferredLanguage();
 	const JsonNode & languageNode = getValue(language);
 	const JsonNode & baseValue = getValue(keyName);
 	const JsonNode & localizedValue = languageNode[keyName];
@@ -152,7 +149,7 @@ const JsonNode & ModDescription::getLocalizedValue(const std::string & keyName) 
 
 const JsonNode & ModDescription::getLocalizedDescription() const
 {
-	const std::string language = CGeneralTextHandler::getPreferredLanguage();
+	const std::string language = Languages::getPreferredLanguage();
 	const JsonNode & localizedValue = getValue(language)["description"];
 	const JsonNode & englishValue = getValue("english")["description"];
 	const JsonNode & baseValue = getValue("description");
@@ -259,6 +256,11 @@ bool ModDescription::isTranslation() const
 	return getValue("modType").String() == "Translation";
 }
 
+bool ModDescription::isDemoSupport() const
+{
+	return getValue("modType").String() == "Demo";
+}
+
 bool ModDescription::keepDisabled() const
 {
 	return getValue("keepDisabled").Bool();
@@ -283,6 +285,7 @@ bool ModDescription::affectsGameplay() const
 		"mapLayers",
 		"rivers",
 		"roads",
+		"rumors",
 		"settings",
 		"skills",
 		"spells",
@@ -336,5 +339,3 @@ bool ModDescription::isUpdateAvailable() const
 
 	return false;
 }
-
-VCMI_LIB_NAMESPACE_END

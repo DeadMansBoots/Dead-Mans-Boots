@@ -15,6 +15,7 @@
 #include "../CGameHandler.h"
 #include "../CVCMIServer.h"
 #include "../TurnTimerHandler.h"
+#include "../battles/BattleProcessor.h"
 
 #include "../../lib/DmbSeatColours.h"
 #include "../../lib/CPlayerState.h"
@@ -26,6 +27,7 @@
 #include "../../lib/entities/building/CBuilding.h"
 #include "../../lib/entities/hero/CHeroHandler.h"
 #include "../../lib/entities/ResourceTypeHandler.h"
+#include "../../lib/filesystem/SavegamePath.h"
 #include "../../lib/gameState/CGameState.h"
 #include "../../lib/mapObjects/CGTownInstance.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
@@ -37,7 +39,7 @@
 #include "../../lib/networkPacks/StackLocation.h"
 #include "../../lib/spells/CSpellHandler.h"
 #include "../../lib/json/JsonUtils.h"
-#include "../lib/VCMIDirs.h"
+#include "../../lib/VCMIDirs.h"
 
 PlayerMessageProcessor::PlayerMessageProcessor(CGameHandler * gameHandler)
 	: gameHandler(gameHandler)
@@ -70,7 +72,7 @@ void PlayerMessageProcessor::playerMessage(PlayerColor player, const std::string
 		if(!gameHandler->gameInfo().getPlayerSettings(player)->isControlledByAI())
 		{
 			MetaString txt;
-			txt.appendLocalString(EMetaText::GENERAL_TXT, 260);
+			txt.appendTextID("core.genrltxt.260");
 			broadcastSystemMessage(txt);
 		}
 
@@ -109,7 +111,7 @@ void PlayerMessageProcessor::commandKick(PlayerColor player, const std::vector<s
 		int best = 0;
 		for (PlayerColor color : PlayerColor::ALL_PLAYERS())
 		{
-			const auto * state = gameHandler->gameInfo().getPlayerState(color, false);
+			const auto * state = gameHandler->gameInfo().tryGetPlayerState(color);
 			if(!state || state->status != EPlayerStatus::INGAME)
 				continue;
 			const auto & seats = gameHandler->gameInfo().getStartInfo()->playerInfos;
@@ -150,7 +152,9 @@ void PlayerMessageProcessor::commandSave(PlayerColor player, const std::vector<s
 
 	if(words.size() == 2)
 	{
-		gameHandler->save("Saves/" + words[1], PlayerColor::CANNOT_DETERMINE);
+		const auto savePath = SavegamePath::getPath(
+			*gameHandler->gameInfo().getStartInfo(), *gameHandler->gameInfo().getMapHeader(), words[1]);
+		gameHandler->save(savePath, PlayerColor::CANNOT_DETERMINE);
 		MetaString str;
 		str.appendTextID("vcmi.broadcast.gameSavedAs");
 		str.appendRawString(" ");
@@ -183,7 +187,7 @@ void PlayerMessageProcessor::commandStatistic(PlayerColor player, const std::vec
 	if(!isHost)
 		return;
 
-	std::string path = gameHandler->statistics->writeCsv();
+	std::string path = gameHandler->statistics->writeCsv(LIBRARY->staticTexts());
 
 	auto str = MetaString::createFromTextID("vcmi.broadcast.statisticFile");
 	str.replaceRawString(path);
@@ -215,7 +219,7 @@ void PlayerMessageProcessor::commandVote(PlayerColor player, const std::vector<s
 		return;
 	}
 
-	if(words[1] == "yes" || words[1] == "no" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.yes").toString() || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.no").toString())
+	if(words[1] == "yes" || words[1] == "no" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.yes").toString(LIBRARY->staticTexts()) || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.no").toString(LIBRARY->staticTexts()))
 	{
 		if(currentVote == ECurrentChatVote::NONE)
 		{
@@ -223,14 +227,14 @@ void PlayerMessageProcessor::commandVote(PlayerColor player, const std::vector<s
 			return;
 		}
 
-		if(words[1] == "yes" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.yes").toString())
+		if(words[1] == "yes" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.yes").toString(LIBRARY->staticTexts()))
 		{
 			awaitingPlayers.erase(player);
 			if(awaitingPlayers.empty())
 				finishVoting();
 			return;
 		}
-		if(words[1] == "no" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.no").toString())
+		if(words[1] == "no" || words[1] == MetaString::createFromTextID("vcmi.broadcast.vote.no").toString(LIBRARY->staticTexts()))
 		{
 			abortVoting();
 			return;
@@ -365,7 +369,7 @@ void PlayerMessageProcessor::startVoting(PlayerColor initiator, ECurrentChatVote
 
 	for(PlayerColor player(0); player < PlayerColor::PLAYER_LIMIT; ++player)
 	{
-		auto state = gameHandler->gameInfo().getPlayerState(player, false);
+		auto state = gameHandler->gameInfo().tryGetPlayerState(player);
 		if(state && state->isHuman() && initiator != player)
 			awaitingPlayers.insert(player);
 	}
@@ -471,6 +475,9 @@ void PlayerMessageProcessor::cheatGiveArmy(PlayerColor player, const CGHeroInsta
 	{
 	}
 
+	if (amountPerSlot.has_value() && *amountPerSlot < 1)
+		return;
+
 	std::optional<int32_t> creatureId = LIBRARY->identifiers()->getIdentifierCaseInsensitive(ModScope::scopeGame(), "creature", creatureIdentifier, false);
 
 	if(creatureId.has_value())
@@ -513,15 +520,15 @@ void PlayerMessageProcessor::cheatGiveArtifacts(PlayerColor player, const CGHero
 		for (auto const & word : words)
 		{
 			auto artID = LIBRARY->identifiers()->getIdentifierCaseInsensitive(ModScope::scopeGame(), "artifact", word, false);
-			if(artID &&  LIBRARY->arth->objects[*artID])
+			if(artID &&  (*LIBRARY->arth)[*artID])
 				gameHandler->giveHeroNewArtifact(hero, ArtifactID(*artID), ArtifactPosition::FIRST_AVAILABLE);
 		}
 	}
 	else
 	{
-		for(int g = 3; g < LIBRARY->arth->objects.size(); ++g)
+		for(int g = 3; g < LIBRARY->arth->size(); ++g)
 		{
-			if(LIBRARY->arth->objects[g]->canBePutAt(hero) && !LIBRARY->arth->objects[g]->getWarMachine().hasValue())
+			if((*LIBRARY->arth)[g]->canBePutAt(hero) && !(*LIBRARY->arth)[g]->getWarMachine().hasValue())
 				gameHandler->giveHeroNewArtifact(hero, ArtifactID(g), ArtifactPosition::FIRST_AVAILABLE);
 		}
 	}
@@ -532,7 +539,7 @@ void PlayerMessageProcessor::cheatGiveScrolls(PlayerColor player, const CGHeroIn
 	if(!hero)
 		return;
 
-	for(const auto & spell : LIBRARY->spellh->objects)
+	for(const auto & spell : LIBRARY->spellh->getObjects())
 		if(gameHandler->gameState().isAllowed(spell->getId()) && !spell->isSpecial())
 		{
 			gameHandler->giveHeroNewScroll(hero, spell->getId(), ArtifactPosition::FIRST_AVAILABLE);
@@ -545,6 +552,52 @@ void PlayerMessageProcessor::cheatColorSchemeChange(PlayerColor player, ColorSch
 	pc.player = player;
 	pc.colorScheme = scheme;
 	pc.localOnlyCheat = true;
+	gameHandler->sendAndApply(pc);
+}
+
+void PlayerMessageProcessor::cheatAiSolo(PlayerColor player, const std::vector<std::string> & words)
+{
+	// the toggle itself is client side - the server only relays who asked for it, and in which mode
+	static const std::map<std::string, EAiSoloMode> modes = {
+		{"infinite",               EAiSoloMode::CONTINUOUS},
+		{"skipbattles",            EAiSoloMode::SKIP_BATTLES},
+		{"hidden",                 EAiSoloMode::HIDDEN},
+	};
+
+	EAiSoloMode mode = EAiSoloMode::ASK_EACH_TURN;
+	if(!words.empty())
+	{
+		auto requested = modes.find(boost::to_lower_copy(words.front()));
+		if(requested == modes.end())
+		{
+			MetaString msg = MetaString::createFromTextID("vcmi.broadcast.aiSolo.unknownMode");
+			msg.replaceRawString(words.front());
+			broadcastSystemMessage(msg);
+			return;
+		}
+		mode = requested->second;
+	}
+
+	int humanPlayers = 0;
+	for(const auto & playerInfo : gameHandler->gameInfo().getStartInfo()->playerInfos)
+		if(playerInfo.second.isControlledByHuman())
+			humanPlayers++;
+
+	// the other modes either reveal the map or leave the player unable to act, neither of which
+	// is acceptable while somebody else is playing next to him
+	const bool sharedGame = humanPlayers > 1 || gameHandler->turnOrder->isSimturnsActive();
+
+	if(sharedGame && mode != EAiSoloMode::ASK_EACH_TURN && mode != EAiSoloMode::CONTINUOUS)
+	{
+		broadcastSystemMessage(MetaString::createFromTextID("vcmi.broadcast.aiSolo.sharedGame"));
+		return;
+	}
+
+	PlayerCheated pc;
+	pc.player = player;
+	pc.aiSolo = mode;
+	// alone, watching the enemies counts as cheating
+	pc.localOnlyCheat = sharedGame || mode == EAiSoloMode::HIDDEN;
 	gameHandler->sendAndApply(pc);
 }
 
@@ -563,7 +616,7 @@ void PlayerMessageProcessor::cheatLevelup(PlayerColor player, const CGHeroInstan
 		levelsToGain = 1;
 	}
 
-	gameHandler->giveExperience(hero, LIBRARY->heroh->reqExp(hero->level + levelsToGain) - LIBRARY->heroh->reqExp(hero->level));
+	gameHandler->giveExperience(hero, hero->experienceToGainLevels(levelsToGain));
 }
 
 void PlayerMessageProcessor::cheatExperience(PlayerColor player, const CGHeroInstance * hero, std::vector<std::string> words)
@@ -766,7 +819,7 @@ void PlayerMessageProcessor::cheatSkill(PlayerColor player, const CGHeroInstance
 
 	if(identifier == "every")
 	{
-		for(const auto & skill : LIBRARY->skillh->objects)
+		for(const auto & skill : LIBRARY->skillh->getObjects())
 			gameHandler->changeSecSkill(hero, SecondarySkill(skill->getId()), mastery, ChangeValueMode::ABSOLUTE);
 		return;
 	}
@@ -800,7 +853,7 @@ void PlayerMessageProcessor::cheatTeleport(PlayerColor player, const CGHeroInsta
 		return;
 
 	auto destTile = gameHandler->gameState().getMap().getTile(pos);
-	auto heroTile = gameHandler->gameState().getMap().getTile(hero->pos);
+	auto heroTile = gameHandler->gameState().getMap().getTile(hero->visitablePos());
 	if(!destTile.isClear(&heroTile))
 		return;
 
@@ -918,6 +971,7 @@ void PlayerMessageProcessor::executeCheatCode(const std::string & cheatName, Pla
 	const auto & doCheatExperience = [&]() { cheatExperience(player, hero, words); };
 	const auto & doCheatMovement = [&]() { cheatMovement(player, hero, words); };
 	const auto & doCheatResources = [&]() { cheatResources(player, words); };
+	const auto & doCheatBattleVictory = [&]() { gameHandler->battles->cheatBattleVictory(player); };
 	const auto & doCheatVictory = [&]() { cheatVictory(player); };
 	const auto & doCheatDefeat = [&]() { cheatDefeat(player); };
 	const auto & doCheatMapReveal = [&]() { cheatMapReveal(player, true); };
@@ -936,6 +990,7 @@ void PlayerMessageProcessor::executeCheatCode(const std::string & cheatName, Pla
 		cheatFly(player, hero);
 	};
 	const auto & doCheatColorSchemeChange = [&](ColorScheme filter) { cheatColorSchemeChange(player, filter); };
+	const auto & doCheatAiSolo = [&]() { cheatAiSolo(player, words); };
 	const auto & doCheatSkill = [&]() { cheatSkill(player, hero, words); };
 	const auto & doCheatTeleport = [&]() { cheatTeleport(player, hero, words); };
 	const auto & doCheatGiveGrail = [&]() { cheatGiveGrail(player, hero); };
@@ -957,11 +1012,11 @@ void PlayerMessageProcessor::executeCheatCode(const std::string & cheatName, Pla
 	auto key = getCheatKey(cheatName);
 
 	std::map<std::string, std::function<void()>> callbacks = {
-		{"giveArchangel",      [&] () {doCheatGiveArmyFixed({ "archangel",        "5" });} },
-		{"giveBlackKnight",    [&] () {doCheatGiveArmyFixed({ "blackKnight",     "10" });} },
-		{"giveCrystalDragon",  [&] () {doCheatGiveArmyFixed({ "crystalDragon", "5000" });} },
-		{"giveAzureDragon",    [&] () {doCheatGiveArmyFixed({ "azureDragon",   "5000" });} },
-		{"giveFairieDragon",   [&] () {doCheatGiveArmyFixed({ "fairieDragon",  "5000" });} },
+		{"giveArchangel",      [doCheatGiveArmyFixed] () {doCheatGiveArmyFixed({ "archangel",        "5" });} },
+		{"giveBlackKnight",    [doCheatGiveArmyFixed] () {doCheatGiveArmyFixed({ "blackKnight",     "10" });} },
+		{"giveCrystalDragon",  [doCheatGiveArmyFixed] () {doCheatGiveArmyFixed({ "crystalDragon", "5000" });} },
+		{"giveAzureDragon",    [doCheatGiveArmyFixed] () {doCheatGiveArmyFixed({ "azureDragon",   "5000" });} },
+		{"giveFairieDragon",   [doCheatGiveArmyFixed] () {doCheatGiveArmyFixed({ "fairieDragon",  "5000" });} },
 		{"giveArmy",           doCheatGiveArmyCustom                                       },
 		{"giveSpells",         doCheatGiveSpells                                           },
 		{"buildTown",          doCheatBuildTown                                            },
@@ -971,6 +1026,7 @@ void PlayerMessageProcessor::executeCheatCode(const std::string & cheatName, Pla
 		{"experience",         doCheatExperience                                           },
 		{"movement",           doCheatMovement                                             },
 		{"resources",          doCheatResources                                            },
+		{"battleVictory",      doCheatBattleVictory                                        },
 		{"defeat",             doCheatDefeat                                               },
 		{"victory",            doCheatVictory                                              },
 		{"mapReveal",          doCheatMapReveal                                            },
@@ -980,8 +1036,9 @@ void PlayerMessageProcessor::executeCheatCode(const std::string & cheatName, Pla
 		{"maxMorale",          doCheatMaxMorale                                            },
 		{"god",                doCheatTheOne                                               },
 		{"giveScrolls",        doCheatGiveScrolls                                          },
-		{"color",              [&] () {doCheatColorSchemeChange(ColorScheme::H2_SCHEME);}  },
-		{"gray",               [&] () {doCheatColorSchemeChange(ColorScheme::GRAYSCALE);}  },
+		{"color",              [doCheatColorSchemeChange] () {doCheatColorSchemeChange(ColorScheme::H2_SCHEME);}  },
+		{"gray",               [doCheatColorSchemeChange] () {doCheatColorSchemeChange(ColorScheme::GRAYSCALE);}  },
+		{"aiSolo",             doCheatAiSolo                                               },
 		{"skill",              doCheatSkill                                                },
 		{"teleport",           doCheatTeleport                                             },
 		{"grail",              doCheatGiveGrail                                            },

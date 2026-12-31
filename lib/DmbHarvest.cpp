@@ -23,8 +23,6 @@
 #include <boost/filesystem/fstream.hpp>
 #include <set>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 constexpr uint64_t GAME_LIMIT_BYTES = 100ull * 1024 * 1024; // one game's files stop here (as the play recorder's file did)
@@ -257,7 +255,7 @@ struct Harvest::Impl final : public HarvestGame
 		std::string mods;
 		try
 		{
-			if(LIBRARY && LIBRARY->modh)
+			if(LIBRARY && LIBRARY->modh.get())
 				for(const auto & mod : LIBRARY->modh->getActiveMods())
 					mods += std::string(mods.empty() ? "" : ",") + "{\"id\":" + jsonQuoted(mod) + ",\"version\":" + jsonQuoted(LIBRARY->modh->getModInfo(mod).getVersion().toString()) + "}";
 		}
@@ -487,5 +485,3 @@ boost::filesystem::path Harvest::gameFolder() const
 	std::lock_guard lock(impl->mutex);
 	return impl->open ? impl->gameFolder : boost::filesystem::path();
 }
-
-VCMI_LIB_NAMESPACE_END

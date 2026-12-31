@@ -10,40 +10,23 @@
 #include "StdInc.h"
 #include "CDynLibHandler.h"
 
+#include "AIFactory.h"
 #include "CGlobalAI.h"
 
-#include "../VCMIDirs.h"
 #include "../CConfigHandler.h"
 #include "../StartInfo.h"
 #include "../modding/AIPlugins.h"
 #include "../modding/AIAbi.h"
 
-#ifdef STATIC_AI
-#  ifdef ENABLE_NULLKILLER_AI
-#    include "../../AI/Nullkiller/AIGateway.h"
-#  endif
-#  ifdef ENABLE_NULLKILLER2_AI
-#    include "../../AI/Nullkiller2/AIGateway.h"
-#  endif
-#  ifdef ENABLE_BATTLE_AI
-#    include "../../AI/BattleAI/BattleAI.h"
-#  endif
-#  ifdef ENABLE_STUPID_AI
-#    include "../../AI/StupidAI/StupidAI.h"
-#  endif
-#  ifdef ENABLE_MMAI
-#    include "../../AI/MMAI/MMAI.h"
-#  endif
-#  include "../../AI/EmptyAI/CEmptyAI.h"
-#else
-# ifdef VCMI_WINDOWS
+// DMB: VCMI 1.8.0 builds its own computer players into the engine library (AIFactory.cpp) and dropped the loader for others. This file is that loader, for the
+// computer players that come as a mod (OmniAI). The engine is one shared library on the desktop, which a computer player's library links against
+#ifdef VCMI_DLL_STATIC
+#  define DMB_NO_AI_LIBRARIES
+#elif defined(VCMI_WINDOWS)
 #  include <windows.h> //for .dll libs
-# else
+#else
 #  include <dlfcn.h>
-# endif // VCMI_WINDOWS
-#endif // STATIC_AI
-
-VCMI_LIB_NAMESPACE_BEGIN
+#endif
 
 /// DMB: a library the game will not run (its ABI number is not the engine's, or its factory gave no AI); the game's own AI plays instead
 class AIRefused : public std::runtime_error
@@ -70,14 +53,22 @@ std::string CDynLibHandler::abiProblem(bool hasAbi, int abi, const char * builtF
 		+ ", and this game is AI ABI " + std::to_string(AIAbi::VERSION) + " (DMB " DMB_VERSION_STRING "); rebuild it against the SDK of this DMB";
 }
 
-/// `checkAbi`: an AI library carries the AI ABI number; a scripting module does not, and is not refused for that
-template<typename rett>
-std::shared_ptr<rett> createAny(const boost::filesystem::path & libpath, const std::string & methodName, bool checkAbi = true)
+std::string CDynLibHandler::libraryFile(const std::string & library)
 {
-#ifdef STATIC_AI
-	// android currently doesn't support loading libs dynamically, so the access to the known libraries
-	// is possible only via specializations of this template
-	throw std::runtime_error("Could not resolve ai library " + libpath.generic_string());
+#ifdef VCMI_WINDOWS
+	return library + ".dll";
+#elif defined(VCMI_APPLE)
+	return "lib" + library + ".dylib";
+#else
+	return "lib" + library + ".so";
+#endif
+}
+
+template<typename rett>
+static std::shared_ptr<rett> createAny(const boost::filesystem::path & libpath, const std::string & methodName)
+{
+#ifdef DMB_NO_AI_LIBRARIES
+	throw AIRefused("this build of the game cannot load AI libraries");
 #else
 	using TGetAIFun = void (*)(std::shared_ptr<rett> &);
 	using TGetNameFun = void (*)(char *);
@@ -142,7 +133,7 @@ std::shared_ptr<rett> createAny(const boost::filesystem::path & libpath, const s
 	}
 
 	// DMB: the library's ABI number is read from the library itself, before anything of it runs
-	if(const std::string problem = checkAbi ? CDynLibHandler::abiProblem(getAbi != nullptr, getAbi ? getAbi() : 0, getBuiltFor ? getBuiltFor() : nullptr) : std::string(); !problem.empty())
+	if(const std::string problem = CDynLibHandler::abiProblem(getAbi != nullptr, getAbi ? getAbi() : 0, getBuiltFor ? getBuiltFor() : nullptr); !problem.empty())
 	{
 		logGlobal->error("%s cannot be used: %s", libpath.string(), problem);
 #ifdef VCMI_WINDOWS
@@ -181,59 +172,13 @@ std::shared_ptr<rett> createAny(const boost::filesystem::path & libpath, const s
 	}
 
 	return ret;
-#endif // STATIC_AI
+#endif // DMB_NO_AI_LIBRARIES
 }
-
-#ifdef STATIC_AI
-
-template<>
-std::shared_ptr<CGlobalAI> createAny(const boost::filesystem::path & libpath, const std::string & methodName, bool checkAbi)
-{
-#ifdef ENABLE_NULLKILLER2_AI
-	if(libpath.stem() == "libNullkiller2")
-		return std::make_shared<NK2AI::AIGateway>();
-#endif
-
-#ifdef ENABLE_NULLKILLER_AI
-	if(libpath.stem() == "libNullkiller")
-		return std::make_shared<NKAI::AIGateway>();
-#endif
-
-	return std::make_shared<CEmptyAI>();
-}
-
-template<>
-std::shared_ptr<CBattleGameInterface> createAny(const boost::filesystem::path & libpath, const std::string & methodName, bool checkAbi)
-{
-#ifdef ENABLE_BATTLE_AI
-	if(libpath.stem() == "libBattleAI")
-		return std::make_shared<CBattleAI>();
-#endif
-
-#ifdef ENABLE_STUPID_AI
-	if(libpath.stem() == "libStupidAI")
-		return std::make_shared<CStupidAI>();
-#endif
-
-#ifdef ENABLE_MMAI
-	if(libpath.stem() == "libMMAI")
-		return std::make_shared<MMAI::BAI::Router>();
-#endif
-
-	return std::make_shared<CEmptyAI>();
-}
-
-#endif // STATIC_AI
 
 boost::filesystem::path CDynLibHandler::findAILibrary(const std::string & aiName, bool battle)
 {
-#ifdef STATIC_AI
-	// no libraries to look for: createAny picks the built-in AI by name
-	return VCMIDirs::get().fullLibraryPath("AI", aiName);
-#else
-	const boost::filesystem::path stock = VCMIDirs::get().fullLibraryPath("AI", aiName);
-	if(boost::filesystem::exists(stock))
-		return stock;
+	if(AIFactory::isBuiltIn(aiName, battle))
+		return aiName;
 
 	for(const auto & plugin : AIPlugins::active())
 	{
@@ -251,16 +196,15 @@ boost::filesystem::path CDynLibHandler::findAILibrary(const std::string & aiName
 		logGlobal->warn("AI plugin %s (mod %s) cannot load: %s", plugin.name, plugin.modID, plugin.problem);
 	}
 	return {};
-#endif
 }
 
 /// VCMI's own AIs, tried in this order when the one asked for cannot run
 static std::vector<std::string> aiFallbacks(bool battle)
 {
-	return battle ? std::vector<std::string>{"BattleAI", "StupidAI"} : std::vector<std::string>{"Nullkiller2", "Nullkiller", "EmptyAI"};
+	return battle ? std::vector<std::string>{"BattleAI", "StupidAI"} : std::vector<std::string>{"Nullkiller2", "EmptyAI"};
 }
 
-#ifndef STATIC_AI
+#ifndef DMB_NO_AI_LIBRARIES
 /// A plugin's library asked for its AI ABI number without making any AI: a mod.json can promise a version the library is not. Asked once for
 /// each file as it is (the lobby draws its seats often)
 static CDynLibHandler::Playing::Why probeLibrary(const boost::filesystem::path & libpath, bool battle, std::string & detail)
@@ -316,11 +260,23 @@ static CDynLibHandler::Playing::Why probeLibrary(const boost::filesystem::path &
 CDynLibHandler::Playing CDynLibHandler::whoPlays(const std::string & wanted, bool battle)
 {
 	Playing result{wanted, Playing::Why::LOADS, {}};
-#ifndef STATIC_AI
-	if(wanted.empty() || boost::filesystem::exists(VCMIDirs::get().fullLibraryPath("AI", wanted)))
+	if(AIFactory::isBuiltIn(wanted, battle))
 		return result;
+	const auto useOwn = [&result, battle]() // the first of VCMI's own that this build has
+	{
+		for(const auto & fallback : aiFallbacks(battle))
+			if(AIFactory::isBuiltIn(fallback, battle))
+			{
+				result.name = fallback;
+				break;
+			}
+		return result;
+	};
+	if(wanted.empty()) // nobody chose one: no fault, and the messages name the one that plays
+		return useOwn();
 	result.why = Playing::Why::NOT_INSTALLED;
-	result.detail = "no active mod provides it";
+	result.detail = wanted == "Nullkiller" ? "VCMI 1.8.0 no longer has the first Nullkiller" : "no active mod provides it";
+#ifndef DMB_NO_AI_LIBRARIES
 	for(const auto & plugin : AIPlugins::active())
 	{
 		if(plugin.name != wanted || !(battle ? plugin.battle : plugin.adventure))
@@ -339,14 +295,8 @@ CDynLibHandler::Playing CDynLibHandler::whoPlays(const std::string & wanted, boo
 			result.detail = plugin.problem;
 		}
 	}
-	for(const auto & fallback : aiFallbacks(battle))
-		if(boost::filesystem::exists(VCMIDirs::get().fullLibraryPath("AI", fallback)))
-		{
-			result.name = fallback;
-			break;
-		}
 #endif
-	return result;
+	return useOwn();
 }
 
 std::string CDynLibHandler::computerSeatAI(const PlayerSettings & seat, bool alliedToHuman)
@@ -361,82 +311,52 @@ std::string CDynLibHandler::computerSeatAI(const PlayerSettings & seat, bool all
 	return whoPlays(settings["ai"][alliedToHuman ? "adventureAlliedAI" : "adventureEnemyAI"].String(), false).name;
 }
 
+/// The computer player `name` out of an active mod; when none can run, VCMI's own plays and the log says why. A plugin DMB's mod catalog does not vouch for and the
+/// player has not allowed is refused by findAILibrary, and no other plays in its place
 template<typename rett>
-std::shared_ptr<rett> createAnyAI(const std::string & dllname, const std::string & methodName)
+static std::shared_ptr<rett> fromPlugin(const std::string & name, bool battle, std::shared_ptr<rett> (*builtIn)(const std::string &))
 {
-	const bool battle = methodName == "GetNewBattleAI";
-	std::string name = dllname;
-	boost::filesystem::path filePath = CDynLibHandler::findAILibrary(name, battle);
-
-	// DMB: an AI the settings name but the game does not have (a plugin removed, or built for another DMB, say)
-	// falls back to the first of VCMI's own that is here, where it used to end the game. A plugin DMB's mod
-	// catalog does not vouch for never gets here: findAILibrary refuses it
-	if(filePath.empty())
+	std::string why = "it is not installed or cannot load";
+	if(const boost::filesystem::path path = CDynLibHandler::findAILibrary(name, battle); !path.empty())
 	{
-		for(const auto & fallback : aiFallbacks(battle))
+		logGlobal->info("Opening %s from %s", name, path.string());
+		try
 		{
-			filePath = CDynLibHandler::findAILibrary(fallback, battle);
-			if(!filePath.empty())
-			{
-				logGlobal->warn("AI %s is not installed or cannot load; %s plays instead", dllname, fallback);
-				name = fallback;
-				break;
-			}
+			auto ret = createAny<rett>(path, battle ? "GetNewBattleAI" : "GetNewAI");
+			ret->dllName = name;
+			return ret;
 		}
-		if(filePath.empty())
-			filePath = VCMIDirs::get().fullLibraryPath("AI", dllname); // nothing better: fail as before
-	}
-
-	logGlobal->info("Opening %s from %s", name, filePath.string());
-	std::shared_ptr<rett> ret;
-	try
-	{
-		ret = createAny<rett>(filePath, methodName);
-	}
-	catch(const AIRefused & refusal)
-	{
-		// DMB: a library built for another AI ABI, or whose factory gave no AI, is not run; VCMI's own AI plays, as when the plugin is
-		// missing, and the log says why
-		logGlobal->warn("AI %s is refused: %s", name, refusal.what());
-		for(const auto & fallback : aiFallbacks(battle))
+		catch(const std::exception & e)
 		{
-			const auto path = CDynLibHandler::findAILibrary(fallback, battle);
-			if(path.empty() || fallback == name)
-				continue;
-			try
-			{
-				logGlobal->info("Opening %s from %s", fallback, path.string());
-				ret = createAny<rett>(path, methodName);
-				name = fallback;
-				break;
-			}
-			catch(const std::exception & e)
-			{
-				logGlobal->warn("AI %s cannot be used either: %s", fallback, e.what());
-			}
+			why = e.what();
 		}
-		if(!ret)
-			throw;
 	}
-	ret->dllName = name;
-	return ret;
+	for(const auto & fallback : aiFallbacks(battle))
+	{
+		if(fallback == name || !AIFactory::isBuiltIn(fallback, battle))
+			continue;
+		logGlobal->warn("AI %s cannot be used: %s; %s plays instead", name, why, fallback);
+		return builtIn(fallback);
+	}
+	throw std::runtime_error("AI " + name + " cannot be used: " + why + ", and this build has none of its own");
 }
 
-std::shared_ptr<CGlobalAI> CDynLibHandler::getNewAI(const std::string & dllname)
+std::shared_ptr<CGlobalAI> CDynLibHandler::pluginAdventureAI(const std::string & name)
 {
-	return createAnyAI<CGlobalAI>(dllname, "GetNewAI");
+	return fromPlugin<CGlobalAI>(name, false, &AIFactory::createAdventureAI);
 }
 
-std::shared_ptr<CBattleGameInterface> CDynLibHandler::getNewBattleAI(const std::string & dllname)
+std::shared_ptr<CBattleGameInterface> CDynLibHandler::pluginBattleAI(const std::string & name)
 {
-	return createAnyAI<CBattleGameInterface>(dllname, "GetNewBattleAI");
+	return fromPlugin<CBattleGameInterface>(name, true, &AIFactory::createBattleAI);
 }
 
-#if SCRIPTING_ENABLED
-std::shared_ptr<scripting::Module> CDynLibHandler::getNewScriptingModule(const boost::filesystem::path & dllname)
+std::shared_ptr<CGlobalAI> CDynLibHandler::getNewAI(const std::string & name)
 {
-	return createAny<scripting::Module>(dllname, "GetNewModule", false);
+	return AIFactory::createAdventureAI(name);
 }
-#endif
 
-VCMI_LIB_NAMESPACE_END
+std::shared_ptr<CBattleGameInterface> CDynLibHandler::getNewBattleAI(const std::string & name)
+{
+	return AIFactory::createBattleAI(name);
+}

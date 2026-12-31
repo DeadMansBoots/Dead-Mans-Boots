@@ -11,8 +11,7 @@
 #include "GameButtonLettering.h"
 
 #include "texts/CGeneralTextHandler.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
+#include "texts/Languages.h"
 
 const std::vector<GameButtonLettering::WordedButton> GameButtonLettering::WORDED_BUTTONS = {
 	{"SCNRBEG", "BEGIN", ""}, {"SCNRBACK", "BACK", ""}, {"SCNRLOD", "LOAD", ""}, {"SCNRNEX", "NEXT", ""},
@@ -687,7 +686,7 @@ GameButtonLettering::Lettering GameButtonLettering::harvest(const std::function<
 {
 	Lettering result;
 	// other languages' buttons carry other words, the game's own or a translation's
-	if(CGeneralTextHandler::getInstalledLanguage() != "english" || CGeneralTextHandler::getPreferredLanguage() != "english")
+	if(CGeneralTextHandler::getInstalledLanguage() != "english" || Languages::getPreferredLanguage() != "english")
 		return result;
 	for(const auto & button : WORDED_BUTTONS)
 	{
@@ -741,5 +740,3 @@ GameButtonLettering::Lettering GameButtonLettering::harvest(const std::function<
 	logGlobal->info("Gold button lettering: %d rows tall, letters %s", result.band, found);
 	return result;
 }
-
-VCMI_LIB_NAMESPACE_END

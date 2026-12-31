@@ -12,18 +12,16 @@
 
 #include "IGameInfoCallback.h"
 
-#include "../../lib/CRandomGenerator.h"
-#include "../../lib/GameLibrary.h"
-#include "../../lib/CCreatureHandler.h"
-#include "../../lib/CSkillHandler.h"
-#include "../../lib/IGameSettings.h"
-#include "../../lib/entities/artifact/CArtHandler.h"
-#include "../../lib/entities/artifact/EArtifactClass.h"
-#include "../../lib/entities/hero/CHeroClass.h"
-#include "../../lib/mapObjects/CGHeroInstance.h"
+#include "../CRandomGenerator.h"
+#include "../GameLibrary.h"
+#include "../CCreatureHandler.h"
+#include "../CSkillHandler.h"
+#include "../IGameSettings.h"
+#include "../entities/artifact/CArtHandler.h"
+#include "../entities/artifact/EArtifactClass.h"
+#include "../entities/hero/CHeroClass.h"
+#include "../mapObjects/CGHeroInstance.h"
 #include "mapObjectConstructors/CObjectClassesHandler.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 bool RandomizationBias::roll(vstd::RNG & generator, int successChance, int totalWeight, int biasValue)
 {
@@ -167,7 +165,17 @@ ArtifactID GameRandomizer::rollArtifact()
 		if(!LIBRARY->arth->legalArtifact(artifactID))
 			continue;
 
+		if(!gameInfo.isAllowed(artifactID))
+			continue;
+
 		potentialPicks.insert(artifactID);
+	}
+
+	// Grail can't be banned, so it is the last resort for maps that ban every artifact
+	if(potentialPicks.empty())
+	{
+		logGlobal->error("Failed to find any allowed artifact! Using Grail instead");
+		return ArtifactID::GRAIL;
 	}
 
 	return rollArtifact(potentialPicks);
@@ -198,12 +206,11 @@ ArtifactID GameRandomizer::rollArtifact(EArtifactClass type)
 
 ArtifactID GameRandomizer::rollArtifact(std::set<ArtifactID> potentialPicks)
 {
-	// No allowed artifacts at all - give Grail - this can't be banned (hopefully)
 	// FIXME: investigate how such cases are handled by H3 - some heavily customized user-made maps likely rely on H3 behavior
 	if(potentialPicks.empty())
 	{
-		logGlobal->warn("Failed to find artifact that matches requested parameters!");
-		return ArtifactID::GRAIL;
+		logGlobal->warn("Failed to find artifact that matches requested parameters! Picking artifact of any class instead");
+		return rollArtifact();
 	}
 
 	// Find how many times least used artifacts were picked by randomizer
@@ -253,11 +260,15 @@ PrimarySkill GameRandomizer::rollPrimarySkillForLevelup(const CGHeroInstance * h
 	if(!heroSkillSeed.count(hero->getHeroTypeID()))
 		heroSkillSeed.try_emplace(hero->getHeroTypeID(), getDefault().nextInt());
 
+	// Yog is a Wizard-class hero, but Birth of a Barbarian levels him up with Barbarian odds
+	const bool isYog = hero->isCampaignYog();
+	const auto * heroClass = isYog ? HeroClassID(HeroClassID::decode("barbarian")).toHeroClass() : hero->getHeroClass();
+
 	const bool isLowLevelHero = hero->level < GameConstants::HERO_HIGH_LEVEL;
-	const auto & skillChances = isLowLevelHero ? hero->getHeroClass()->primarySkillLowLevel : hero->getHeroClass()->primarySkillHighLevel;
+	const auto & skillChances = isLowLevelHero ? heroClass->primarySkillLowLevel : heroClass->primarySkillHighLevel;
 	auto & heroRng = heroSkillSeed.at(hero->getHeroTypeID());
 
-	if(hero->isCampaignYog())
+	if(isYog)
 	{
 		// Yog can only receive Attack or Defence on level-up
 		std::vector<int> yogChances = {skillChances[0], skillChances[1]};
@@ -273,37 +284,30 @@ SecondarySkill GameRandomizer::rollSecondarySkillForLevelup(const CGHeroInstance
 
 	auto & heroRng = heroSkillSeed.at(hero->getHeroTypeID());
 
-	auto getObligatorySkills = [](CSkill::Obligatory obl)
+	auto getObligatorySkills = [&options](bool magicSchools)
 	{
 		std::set<SecondarySkill> obligatory;
-		for(auto i = 0; i < LIBRARY->skillh->size(); i++)
-			if((*LIBRARY->skillh)[SecondarySkill(i)]->obligatory(obl))
-				obligatory.insert(i); //Always return all obligatory skills
+		for(const auto option : options)
+			if(magicSchools ? option.toSkill()->isSpellSchool() : option.toSkill()->isWisdom())
+				obligatory.insert(option); //Always return all obligatory skills
 
 		return obligatory;
 	};
 
-	auto intersect = [](const std::set<SecondarySkill> & left, const std::set<SecondarySkill> & right)
-	{
-		std::set<SecondarySkill> intersection;
-		std::set_intersection(left.begin(), left.end(), right.begin(), right.end(), std::inserter(intersection, intersection.begin()));
-		return intersection;
-	};
-
-	std::set<SecondarySkill> wisdomList = getObligatorySkills(CSkill::Obligatory::MAJOR);
-	std::set<SecondarySkill> schoolList = getObligatorySkills(CSkill::Obligatory::MINOR);
+	std::set<SecondarySkill> wisdomList = getObligatorySkills(false);
+	std::set<SecondarySkill> schoolList = getObligatorySkills(true);
 
 	bool wantsWisdom = heroRng.wisdomCounter >= hero->maxlevelsToWisdom();
 	bool wantsSchool = heroRng.magicSchoolCounter >= hero->maxlevelsToMagicSchool();
-	bool selectWisdom = wantsWisdom && !intersect(options, wisdomList).empty();
-	bool selectSchool = wantsSchool && !intersect(options, schoolList).empty();
+	bool selectWisdom = wantsWisdom && !wisdomList.empty();
+	bool selectSchool = !selectWisdom && wantsSchool && !schoolList.empty();
 
 	std::set<SecondarySkill> actualCandidates;
 
 	if(selectWisdom)
-		actualCandidates = intersect(options, wisdomList);
+		actualCandidates = wisdomList;
 	else if(selectSchool)
-		actualCandidates = intersect(options, schoolList);
+		actualCandidates = schoolList;
 	else
 		actualCandidates = options;
 
@@ -315,7 +319,7 @@ SecondarySkill GameRandomizer::rollSecondarySkillForLevelup(const CGHeroInstance
 	for(const auto & possible : actualCandidates)
 	{
 		skills.push_back(possible);
-		if(hero->getHeroClass()->secSkillProbability.count(possible) != 0)
+		if(hero->getHeroClass()->secSkillProbability.count(possible) != 0 && !hero->isSkillBannedOnLevelUp(possible))
 		{
 			int weight = hero->getHeroClass()->secSkillProbability.at(possible);
 			weights.push_back(std::max(1, weight));
@@ -327,9 +331,9 @@ SecondarySkill GameRandomizer::rollSecondarySkillForLevelup(const CGHeroInstance
 	int selectedIndex = RandomGeneratorUtil::nextItemWeighted(weights, heroRng.seed);
 	SecondarySkill selectedSkill = skills.at(selectedIndex);
 
-	if((*LIBRARY->skillh)[selectedSkill]->obligatory(CSkill::Obligatory::MAJOR))
+	if((*LIBRARY->skillh)[selectedSkill]->isWisdom())
 		heroRng.wisdomCounter = 0;
-	if((*LIBRARY->skillh)[selectedSkill]->obligatory(CSkill::Obligatory::MINOR))
+	if((*LIBRARY->skillh)[selectedSkill]->isSpellSchool())
 		heroRng.magicSchoolCounter = 0;
 
 	return selectedSkill;
@@ -350,7 +354,7 @@ std::vector<SecondarySkill> GameRandomizer::rollSecondarySkills(const CGHeroInst
 	if (hero->canLearnSkill())
 	{
 		for(int i = 0; i < LIBRARY->skillh->size(); i++)
-			if (hero->canLearnSkill(SecondarySkill(i)))
+			if (hero->canLearnSkillOnLevelUp(SecondarySkill(i)))
 				none.insert(SecondarySkill(i));
 	}
 
@@ -366,9 +370,26 @@ std::vector<SecondarySkill> GameRandomizer::rollSecondarySkills(const CGHeroInst
 	int newSkillsAvailable = none.size();
 	int upgradedSkillsToSelect = std::max(maxUpgradedSkills, maxTotalSkills - newSkillsAvailable);
 
+	// skills on offer cooldown are offered only if nothing else can be upgraded
+	std::set<SecondarySkill> withheld;
+	for(const auto & skill : basicAndAdv)
+	{
+		auto gainedAt = hero->secSkillsGainedAtLevel.find(skill);
+		if(gainedAt != hero->secSkillsGainedAtLevel.end() && hero->level < gainedAt->second + static_cast<ui32>(skill.toSkill()->offerCooldown))
+			withheld.insert(skill);
+	}
+
 	while (skills.size() < upgradedSkillsToSelect && !basicAndAdv.empty())
 	{
-		skills.push_back(rollSecondarySkillForLevelup(hero, basicAndAdv));
+		std::set<SecondarySkill> candidates;
+		for(const auto & skill : basicAndAdv)
+			if(!withheld.count(skill))
+				candidates.insert(skill);
+
+		if(candidates.empty())
+			candidates = basicAndAdv;
+
+		skills.push_back(rollSecondarySkillForLevelup(hero, candidates));
 		basicAndAdv.erase(skills.back());
 	}
 
@@ -379,5 +400,3 @@ std::vector<SecondarySkill> GameRandomizer::rollSecondarySkills(const CGHeroInst
 	}
 	return skills;
 }
-
-VCMI_LIB_NAMESPACE_END

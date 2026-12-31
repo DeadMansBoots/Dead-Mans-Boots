@@ -24,9 +24,9 @@
 #include "../GameInstance.h"
 #include "../gui/Shortcut.h"
 #include "../gui/WindowHandler.h"
-#include "../media/IVideoPlayer.h"
-#include "../render/CAnimation.h"
-#include "../render/IRenderHandler.h"
+#include "media/IVideoPlayer.h"
+#include "render/CAnimation.h"
+#include "render/IRenderHandler.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
 #include "../widgets/CComponent.h"
 #include "../widgets/CTextInput.h"
@@ -34,14 +34,13 @@
 #include "../widgets/Buttons.h"
 #include "../widgets/VideoWidget.h"
 #include "../adventureMap/AdventureMapInterface.h"
-#include "../eventsSDL/InputHandler.h"
+#include "events/InputHandler.h"
 
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/GameConstants.h"
 #include "../../lib/GameLibrary.h"
 #include "../../lib/battle/CPlayerBattleCallback.h"
 #include "../../lib/callback/CCallback.h"
-#include "../../lib/spells/CSpellHandler.h"
 #include "../../lib/spells/ISpellMechanics.h"
 #include "../../lib/spells/adventure/AdventureSpellEffect.h"
 #include "../../lib/spells/Problem.h"
@@ -49,6 +48,7 @@
 #include "../../lib/texts/CGeneralTextHandler.h"
 #include "../../lib/texts/TextOperations.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
+#include "../../lib/spells/CSpellHandler.h"
 
 // Ordering of spell school tabs in SpelTab.def
 static const std::array schoolTabOrder =
@@ -91,10 +91,10 @@ CSpellWindow::InteractiveArea::InteractiveArea(const Rect & myRect, const std::f
 	onLeft = funcL;
 	auto hoverTextTmp = MetaString::createFromTextID("vcmi.spellBook.tab.hover");
 	hoverTextTmp.replaceTextID(textId);
-	hoverText = hoverTextTmp.toString();
+	hoverText = hoverTextTmp.toString(&GAME->translator());
 	auto helpTextTmp = MetaString::createFromTextID("vcmi.spellBook.tab.help");
 	helpTextTmp.replaceTextID(textId);
-	helpText = helpTextTmp.toString();
+	helpText = helpTextTmp.toString(&GAME->translator());
 	owner = _owner;
 }
 
@@ -158,14 +158,31 @@ CSpellWindow::CSpellWindow(const CGHeroInstance * _myHero, CPlayerInterface * _m
 {
 	OBJECT_CONSTRUCTION;
 
-	for(const auto schoolId : LIBRARY->spellSchoolHandler->getAllObjects())
+	int maxCustomSchools = (isBigSpellbook ? MAX_CUSTOM_SPELL_SCHOOLS_BIG : MAX_CUSTOM_SPELL_SCHOOLS) * 2;
+	int customSchoolsAvailable = 0;
+	std::vector<SpellSchool> sortedSchools = LIBRARY->spellSchoolHandler->getAllObjects();
+	std::ranges::sort(sortedSchools, [&](SpellSchool a, SpellSchool b) {
+		auto cnt = [&](SpellSchool s) {
+			return std::ranges::count_if(LIBRARY->spellh->getObjects(), [&](auto const & sp) {
+				return myHero->canCastThisSpell(sp) && sp->schools.count(s);
+			});
+		};
+		return cnt(a) > cnt(b);
+	});
+	for(const auto schoolId : sortedSchools)
 		if(
 			!isLegacySpellSchool(schoolId) &&
-			customSpellSchools.size() < (isBigSpellbook ? MAX_CUSTOM_SPELL_SCHOOLS_BIG : MAX_CUSTOM_SPELL_SCHOOLS) &&
 			!LIBRARY->spellSchoolHandler->getById(schoolId)->getSchoolBookmarkPath().empty() &&
 			!LIBRARY->spellSchoolHandler->getById(schoolId)->getSchoolHeaderPath().empty()
 		)
-			customSpellSchools.push_back(schoolId);
+		{
+			customSchoolsAvailable++;
+			if(customSpellSchools.size() < maxCustomSchools)
+				customSpellSchools.push_back(schoolId);
+		}
+
+	if(customSchoolsAvailable > maxCustomSchools)
+		logGlobal->warn("Too many custom spell schools (%d) — showing only first %d", customSchoolsAvailable, maxCustomSchools);
 
 	if(isBigSpellbook)
 	{
@@ -211,8 +228,12 @@ CSpellWindow::CSpellWindow(const CGHeroInstance * _myHero, CPlayerInterface * _m
 	rightCorner = std::make_shared<CPicture>(ImagePath::builtin("SpelTrnR.bmp"), 487 + offR, 72 + offT);
 
 	schoolTab = std::make_shared<CAnimImage>(AnimationPath::builtin("SpelTab"), getAnimFrameFromSchool(selectedTab), 0, 524 + offR, 88);
-	for(int i = 0; i < customSpellSchools.size(); i++)
-		schoolTabCustom.push_back(std::make_shared<CAnimImage>(LIBRARY->spellSchoolHandler->getById(customSpellSchools[i])->getSchoolBookmarkPath(), i == 0 ? 0 : 1, 0, isBigSpellbook ? 0 : 15, 93 + 62 * i));
+	int customSchoolCount = customSpellSchools.size();
+	int yStart = 93;
+	int yEnd = yStart + (std::min(customSchoolCount, isBigSpellbook ? MAX_CUSTOM_SPELL_SCHOOLS_BIG : MAX_CUSTOM_SPELL_SCHOOLS) - 1) * 62;
+	int denom = std::max(customSchoolCount - 1, 1);
+	for(int i = 0; i < customSchoolCount; i++)
+		schoolTabCustom.push_back(std::make_shared<CAnimImage>(LIBRARY->spellSchoolHandler->getById(customSpellSchools[i])->getSchoolBookmarkPath(), i == 0 ? 0 : 1, 0, isBigSpellbook ? 0 : 15, yStart + ((yEnd - yStart) * i) / denom));
 	schoolPicture = std::make_shared<CAnimImage>(AnimationPath::builtin("Schools"), 0, 0, 117 + offL, 74 + offT);
 
 	mana = std::make_shared<CLabel>(435 + (isBigSpellbook ? 159 : 0), 426 + offB, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, std::to_string(myHero->mana));
@@ -232,8 +253,9 @@ CSpellWindow::CSpellWindow(const CGHeroInstance * _myHero, CPlayerInterface * _m
 	interactiveAreas.push_back(std::make_shared<InteractiveArea>( schoolRect + Point(0, 116), std::bind(&CSpellWindow::selectSchool,   this, SpellSchool::FIRE), 455, this));
 	interactiveAreas.push_back(std::make_shared<InteractiveArea>( schoolRect + Point(0, 176), std::bind(&CSpellWindow::selectSchool,   this, SpellSchool::WATER), 456, this));
 	interactiveAreas.push_back(std::make_shared<InteractiveArea>( schoolRect + Point(0, 236), std::bind(&CSpellWindow::selectSchool,   this, SpellSchool::ANY), 458, this));
-	for(int i = 0; i < customSpellSchools.size(); i++)
-		interactiveAreas.push_back(std::make_shared<InteractiveArea>(Rect(schoolTabCustom[i]->pos.topLeft(), Point(80, 60)), std::bind(&CSpellWindow::selectSchool, this, customSpellSchools[i]), LIBRARY->spellSchoolHandler->getById(customSpellSchools[i])->getNameTextID(), this));
+	int iaHeight = customSchoolCount > 1 ? std::min((yEnd - yStart) / denom, 60) : 60;
+	for(int i = 0; i < customSchoolCount; i++)
+		interactiveAreas.push_back(std::make_shared<InteractiveArea>(Rect(schoolTabCustom[i]->pos.topLeft(), Point(80, iaHeight)), std::bind(&CSpellWindow::selectSchool, this, customSpellSchools[i]), LIBRARY->spellSchoolHandler->getById(customSpellSchools[i])->getNameTextID(), this));
 
 	leftCornerArea = std::make_shared<InteractiveArea>( Rect(  97 + offL + pos.x, 77 + offT + pos.y, leftCorner->pos.h,  leftCorner->pos.w  ), std::bind(&CSpellWindow::fLcornerb, this), 450, this);
 	rightCornerArea = std::make_shared<InteractiveArea>( Rect( 487 + offR + pos.x, 72 + offT + pos.y, rightCorner->pos.h, rightCorner->pos.w ), std::bind(&CSpellWindow::fRcornerb, this), 451, this);
@@ -264,10 +286,7 @@ CSpellWindow::CSpellWindow(const CGHeroInstance * _myHero, CPlayerInterface * _m
 	}
 
 	SpellSchool school = battleSpellsOnly ? myInt->localState->getSpellbookSettings().spellbookLastTabBattle : myInt->localState->getSpellbookSettings().spellbookLastTabAdvmap;
-	bool schoolFound = false;
-	for(const auto schoolId : LIBRARY->spellSchoolHandler->getAllObjects()) // check if spellschool exists -> if not, then keep any
-		if(schoolId == school)
-			schoolFound = true;
+	bool schoolFound = isLegacySpellSchool(school) || std::find(customSpellSchools.begin(), customSpellSchools.end(), school) != customSpellSchools.end();
 	if(schoolFound)
 		selectedTab = school;
 	setSchoolImages(selectedTab);
@@ -306,27 +325,27 @@ void CSpellWindow::processSpells()
 	sitesPerTabBattle.clear();
 
 	//initializing castable spells
-	mySpells.reserve(LIBRARY->spellh->objects.size());
-	for(auto const & spell : LIBRARY->spellh->objects)
+	mySpells.reserve(LIBRARY->spellh->size());
+	for(auto const & spell : LIBRARY->spellh->getObjects())
 	{
-		bool searchTextFound = !searchBox || TextOperations::textSearchSimilarityScore(searchBox->getText(), spell->getNameTranslated());
+		bool searchTextFound = !searchBox || TextOperations::isFuzzyMatch(searchBox->getText(), spell->getNameTranslated());
 
 		if(onSpellSelect)
 		{
-			bool spellAvailable = myHero->canCastThisSpell(spell.get()) || (showAllSpells->isSelected() && !spell->isSpecial());
+			bool spellAvailable = myHero->canCastThisSpell(spell) || (showAllSpells->isSelected() && !spell->isSpecial());
 
 			if(spell->isCombat() == openOnBattleSpells
 				&& !spell->isCreatureAbility()
 				&& searchTextFound
 				&& spellAvailable)
 			{
-				mySpells.push_back(spell.get());
+				mySpells.push_back(spell);
 			}
 			continue;
 		}
 
-		if(!spell->isCreatureAbility() && myHero->canCastThisSpell(spell.get()) && searchTextFound)
-			mySpells.push_back(spell.get());
+		if(!spell->isCreatureAbility() && myHero->canCastThisSpell(spell) && searchTextFound)
+			mySpells.push_back(spell);
 	}
 
 	SpellbookSpellSorter spellsorter;
@@ -574,6 +593,10 @@ void CSpellWindow::setSchoolImages(SpellSchool school)
 	int pos = (it == customSpellSchools.end()) ? -1 : std::distance(customSpellSchools.begin(), it);
 	for(int i = 0; i < schoolTabCustom.size(); i++)
 		schoolTabCustom[i]->setFrame(i == pos ? 0 : 1, 0);
+	for(int i = 0; i < schoolTabCustom.size(); i++)
+		moveChildForeground(schoolTabCustom[i].get());
+	if(pos >= 0)
+		moveChildForeground(schoolTabCustom[pos].get());
 
 	schoolPicture->visible = school != SpellSchool::ANY && currentPage == 0 && isLegacySpellSchool(school);
 	if(school != SpellSchool::ANY && isLegacySpellSchool(school))
@@ -640,13 +663,15 @@ void CSpellWindow::keyPressed(EShortcut key)
 		case EShortcut::MOVE_DOWN:
 		{
 			bool down = key == EShortcut::MOVE_DOWN;
-			static const std::array schoolsOrder = { SpellSchool::AIR, SpellSchool::EARTH, SpellSchool::FIRE, SpellSchool::WATER, SpellSchool::ANY };
-			int index = -1;
-			while(schoolsOrder[++index] != selectedTab);
-			index += (down ? 1 : -1);
-			vstd::abetween<int>(index, 0, std::size(schoolsOrder) - 1);
-			if(selectedTab != schoolsOrder[index])
-				selectSchool(schoolsOrder[index]);
+			static const std::array legacyOrder = { SpellSchool::AIR, SpellSchool::EARTH, SpellSchool::FIRE, SpellSchool::WATER, SpellSchool::ANY };
+
+			auto order = customSpellSchools;
+			order.insert(order.begin(), legacyOrder.begin(), legacyOrder.end());
+
+			int idx = std::distance(order.begin(), std::find(order.begin(), order.end(), selectedTab));
+			idx = (idx + (down ? 1 : -1) + static_cast<int>(order.size())) % static_cast<int>(order.size());
+			if(selectedTab != order[idx])
+				selectSchool(order[idx]);
 			break;
 		}
 		case EShortcut::SPELLBOOK_TAB_COMBAT:
@@ -706,7 +731,10 @@ void CSpellWindow::SpellArea::clickPressed(const Point & cursorPosition)
 		auto spellCost = owner->myInt->cb->getSpellCost(mySpell, owner->myHero);
 		if(spellCost > owner->myHero->mana) //insufficient mana
 		{
-			GAME->interface()->showInfoDialog(boost::str(boost::format(LIBRARY->generaltexth->allTexts[206]) % spellCost % owner->myHero->mana));
+			MetaString message = MetaString::createFromTextID("core.genrltxt.206"); // That spell costs %d spell points. Your hero only has %d spell points...
+			message.replaceNumber(spellCost);
+			message.replaceNumber(owner->myHero->mana);
+			GAME->interface()->showInfoDialog(message.toString(&GAME->translator()));
 			return;
 		}
 
@@ -792,8 +820,9 @@ void CSpellWindow::SpellArea::showPopupWindow(const Point & cursorPosition)
 			dmgInfo.clear();
 		else
 		{
-			dmgInfo = LIBRARY->generaltexth->allTexts[343];
-			boost::algorithm::replace_first(dmgInfo, "%d", std::to_string(causedDmg));
+			MetaString dmgText = MetaString::createFromTextID("core.genrltxt.343");
+			dmgText.replaceNumber(causedDmg);
+			dmgInfo = dmgText.toString(&GAME->translator());
 		}
 
 		CRClickPopup::createAndPush(mySpell->getDescriptionTranslated(schoolLevel) + dmgInfo, std::make_shared<CComponent>(ComponentType::SPELL, mySpell->id));
@@ -805,7 +834,12 @@ void CSpellWindow::SpellArea::hover(bool on)
 	if(mySpell)
 	{
 		if(on)
-			owner->statusBar->write(boost::str(boost::format("%s (%s)") % mySpell->getNameTranslated() % LIBRARY->generaltexth->allTexts[171+mySpell->getLevel()]));
+		{
+			MetaString message = MetaString::createFromRawString("%s (%s)");
+			message.replaceTextID(mySpell->getNameTextID());
+			message.replaceTextID("core.genrltxt", 171 + mySpell->getLevel());
+			owner->statusBar->write(message.toString(&GAME->translator()));
+		}
 		else
 			owner->statusBar->clear();
 	}
@@ -832,7 +866,7 @@ void CSpellWindow::SpellArea::setSpell(const CSpell * spell)
 			OBJECT_CONSTRUCTION;
 
 			schoolBorder.reset();
-			if (!isLegacySpellSchool(owner->selectedTab) || owner->selectedTab == SpellSchool::ANY)
+			if (owner->selectedTab == SpellSchool::ANY)
 			{
 				if (whichSchool.hasValue())
 					schoolBorder = std::make_shared<CAnimImage>(LIBRARY->spellSchoolHandler->getById(whichSchool)->getSpellBordersPath(), schoolLevel);
@@ -857,22 +891,23 @@ void CSpellWindow::SpellArea::setSpell(const CSpell * spell)
 		name->setText(mySpell->getNameTranslated());
 
 		level->color = secondLineColor;
-		std::string levelStr = mySpell->getLevel() > 0 ? LIBRARY->generaltexth->allTexts[171 + mySpell->getLevel()]
-												   : LIBRARY->generaltexth->translate("vcmi.spellBook.zero_level.hint");
+		std::string levelTextID = mySpell->getLevel() > 0 ? TextIdentifier("core.genrltxt", 171 + mySpell->getLevel()).get()
+														  : "vcmi.spellBook.zero_level.hint";
 
 		if(schoolLevel > 0)
 		{
-			boost::format fmt("%s/%s");
-			fmt % levelStr;
-			fmt % LIBRARY->generaltexth->levels[3+(schoolLevel-1)];//lines 4-6
-			level->setText(fmt.str());
+			MetaString levelText = MetaString::createFromRawString("%s/%s");
+			levelText.replaceTextID(levelTextID);
+			levelText.replaceTextID("core.skilllev", 3 + (schoolLevel - 1)); //lines 4-6
+			level->setText(levelText.toString(&GAME->translator()));
 		}
 		else
-			level->setText(levelStr);
+			level->setText(GAME->translator().translate(levelTextID));
 
 		cost->color = secondLineColor;
-		boost::format costfmt("%s: %d");
-		costfmt % LIBRARY->generaltexth->allTexts[387] % spellCost;
-		cost->setText(costfmt.str());
+		MetaString costText = MetaString::createFromRawString("%s: %d");
+		costText.replaceTextID("core.genrltxt.387"); // Spell Points
+		costText.replaceNumber(spellCost);
+		cost->setText(costText.toString(&GAME->translator()));
 	}
 }

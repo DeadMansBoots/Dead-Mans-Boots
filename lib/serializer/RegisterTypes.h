@@ -29,7 +29,7 @@
 #include "../mapObjects/CGMarket.h"
 #include "../mapObjects/CGPandoraBox.h"
 #include "../mapObjects/CGTownInstance.h"
-#include "../mapObjects/CQuest.h"
+#include "../mapObjects/Quest.h"
 #include "../mapObjects/FlaggableMapObject.h"
 #include "../mapObjects/MiscObjects.h"
 #include "../mapObjects/TownBuildingInstance.h"
@@ -42,9 +42,8 @@
 #include "../networkPacks/SaveLocalState.h"
 #include "../networkPacks/DmbRejoin.h"
 #include "../networkPacks/SetRewardableConfiguration.h"
+#include "../networkPacks/SetScriptVariable.h"
 #include "../networkPacks/SetStackEffect.h"
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 /// This method defines all types that are part of Serializeable hieararchy and can be serialized as their base type
 /// Each class is registered with a unique index that is used to determine correct type on deserialization
@@ -62,10 +61,8 @@ void registerTypes(Serializer &s)
 	s.template registerType<CGSubterraneanGate>(5);
 	s.template registerType<CGWhirlpool>(6);
 	s.template registerType<CGSignBottle>(7);
-	s.template registerType<CGKeys>(8);
-	s.template registerType<CGKeymasterTent>(9);
-	s.template registerType<CGBorderGuard>(10);
-	s.template registerType<CGBorderGate>(12);
+	s.template registerType<KeymasterTent>(9);
+	s.template registerType<QuestGate>(12);
 	s.template registerType<CGBoat>(13);
 	s.template registerType<CGMagi>(14);
 	s.template registerType<CGSirens>(15);
@@ -90,8 +87,8 @@ void registerTypes(Serializer &s)
 	s.template registerType<CGArtifact>(36);
 	s.template registerType<CGResource>(37);
 	s.template registerType<CGMine>(38);
-	s.template registerType<CGSeerHut>(40);
-	s.template registerType<CGQuestGuard>(41);
+	s.template registerType<SeerHut>(40);
+	s.template registerType<QuestGuard>(41);
 	s.template registerType<IUpdater>(42);
 	s.template registerType<GrowsWithLevelUpdater>(43);
 	s.template registerType<TimesHeroLevelUpdater>(44);
@@ -130,6 +127,7 @@ void registerTypes(Serializer &s)
 	s.template registerType<CObstacleInstance>(79);
 	s.template registerType<SpellCreatedObstacle>(80);
 	s.template registerType<CPack>(82);
+	s.template registerType<QuestionResolved>(83);
 	s.template registerType<PackageApplied>(84);
 	s.template registerType<SystemMessage>(85);
 	s.template registerType<PlayerBlocked>(86);
@@ -238,7 +236,7 @@ void registerTypes(Serializer &s)
 	s.template registerType<SetFormation>(194);
 	s.template registerType<HireHero>(195);
 	s.template registerType<BuildBoat>(196);
-	s.template registerType<QueryReply>(197);
+	s.template registerType<QuestionAnswer>(197);
 	s.template registerType<MakeAction>(198);
 	s.template registerType<DigWithHero>(199);
 	s.template registerType<CastAdvSpell>(200);
@@ -266,7 +264,6 @@ void registerTypes(Serializer &s)
 	s.template registerType<LobbyRestartGame>(222);
 	s.template registerType<LobbyPrepareStartGame>(223);
 	s.template registerType<LobbyStartGame>(224);
-	s.template registerType<LobbyChangeHost>(225);
 	s.template registerType<LobbyUpdateState>(226);
 	s.template registerType<LobbyShowMessage>(227);
 	s.template registerType<LobbyChangePlayerOption>(228);
@@ -286,7 +283,6 @@ void registerTypes(Serializer &s)
 	s.template registerType<SetResearchedSpells>(242);
 	s.template registerType<SaveLocalState>(243);
 	s.template registerType<LobbyDelete>(244);
-	s.template registerType<LobbyRename>(265);
 	s.template registerType<TimesHeroLevelDivideStackLevelUpdater>(245);
 	s.template registerType<DivideStackLevelUpdater>(246);
 	s.template registerType<SetHeroExperience>(247);
@@ -307,6 +303,23 @@ void registerTypes(Serializer &s)
 	s.template registerType<ChangeTactics>(262);
 	s.template registerType<CompositeUpdater>(263);
 	s.template registerType<BonusParameters>(264);
+	s.template registerType<LobbyQueryState>(265);
+	s.template registerType<LobbyModsCheck>(266);
+	s.template registerType<SetScriptVariable>(267);
+	s.template registerType<SetQuestHint>(268);
+	s.template registerType<BattleAnimationPlayed>(269);
+	s.template registerType<SimturnsContactStatus>(270);
+	s.template registerType<BattleTacticsEnded>(271);
+	s.template registerType<DisableMapEvent>(272);
+	s.template registerType<LobbyUpdateMapInfo>(273);
+	s.template registerType<LobbyRequestScenarioList>(274);
+	s.template registerType<LobbyScenarioList>(275);
+	s.template registerType<LobbyRequestScenarioInfo>(276);
+	s.template registerType<LobbyScenarioInfo>(277);
+	s.template registerType<LobbyRequestQuickLoadInfo>(278);
+	s.template registerType<LobbyQuickLoadInfo>(279);
+	s.template registerType<LobbyNextCampaignScenario>(280);
+	s.template registerType<LobbyReloadMods>(281);
 	s.template registerType<RejoinSecret>(310);
 	s.template registerType<RejoinProof>(311);
 	s.template registerType<PlayerBack>(312);
@@ -328,6 +341,5 @@ void registerTypes(Serializer &s)
 	s.template registerType<SeatOfferAnswer>(328); // DMB (S009): the watcher's answer
 	s.template registerType<SeatPlayerChanged>(329); // DMB (S009): who plays a seat from now on
 	s.template registerType<ModFilesOfPlayer>(330); // DMB (S764M): the numbers of a player's mods
+	s.template registerType<LobbyRename>(331); // DMB: was 265, which VCMI 1.8.0 gave to LobbyQueryState
 }
-
-VCMI_LIB_NAMESPACE_END

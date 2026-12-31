@@ -110,6 +110,15 @@ public:
 	void setTypeFilter(ModFilterMask filterMask);
 	/// DMB: which of the mods page's tabs is shown: 0 every mod, 1 VCMI's, 2 DMB's
 	void setOrigins(int tab);
+	void reloadFilter()
+	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+		beginFilterChange();
+		endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+		invalidateFilter();
+#endif
+	}
 
 	CModFilterModel(ModStateItemModel * model, QObject * parent = nullptr);
 };

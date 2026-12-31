@@ -9,8 +9,6 @@
  */
 #pragma once
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB: the code an addon mod brings (an AI plugin's "ai" folder, a map generator's "generator" folder)
 /// runs without a question only when DMB's mod catalog vouches for it (K, September 26th; October 18th: "we should never
 /// lock the user out": a mismatch is a notice the player answers, with Run it anyway always offered, never a refusal;
@@ -70,5 +68,3 @@ namespace AddonCode
 	/// listed, or is not the listed code): a folder that cannot be read is a plain error, since running it anyway could not work.
 	DLL_LINKAGE std::string trustProblem(const std::string & modID, const boost::filesystem::path & folder, bool * answerable = nullptr);
 }
-
-VCMI_LIB_NAMESPACE_END

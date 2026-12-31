@@ -60,7 +60,7 @@ namespace
 /// on another PC (a guest's), or for VCMI's own generator, the lobby's generator options stand in
 std::string randomMapText(const StartInfo & startInfo, const CMapHeader * header)
 {
-	const std::string name = header ? header->name.toString() : std::string();
+	const std::string name = header ? header->name.toString(&GAME->translator()) : std::string();
 	const auto value = [](const JsonNode & node) -> std::string
 	{
 		if(node.isString())
@@ -197,7 +197,13 @@ const CGObjectInstance * objectOf(ObjectInstanceID id)
 {
 	if(!GAME || !GAME->interface() || !GAME->interface()->cb || !id.hasValue())
 		return nullptr;
-	return GAME->interface()->cb->getObj(id, false);
+	return GAME->interface()->cb->tryGetObj(id);
+}
+
+template<typename T>
+std::string nameOf(const T * heroOrTown)
+{
+	return GAME->translator().translate(heroOrTown->getNameTextID());
 }
 
 std::string objectName(ObjectInstanceID id)
@@ -208,11 +214,11 @@ std::string objectName(ObjectInstanceID id)
 	if(const auto * obj = objectOf(id))
 	{
 		if(const auto * hero = dynamic_cast<const CGHeroInstance *>(obj))
-			name = hero->getNameTranslated() + name;
+			name = nameOf(hero) + name;
 		else if(const auto * town = dynamic_cast<const CGTownInstance *>(obj))
-			name = town->getNameTranslated() + name;
+			name = nameOf(town) + name;
 		else
-			name = obj->getObjectName() + name;
+			name = obj->getObjectName().toString(&GAME->translator()) + name;
 	}
 	return name;
 }
@@ -393,10 +399,10 @@ public:
 	void visitSetTownName(SetTownName & pack) override { set("SetTownName"); line.str("town", objectName(pack.tid)).str("name", pack.name); }
 	void visitHireHero(HireHero & pack) override { set("HireHero"); line.str("tavern", objectName(pack.tid)).num("hero", pack.hid.getNum()); }
 	void visitBuildBoat(BuildBoat &) override { set("BuildBoat"); }
-	void visitQueryReply(QueryReply & pack) override
+	void visitQuestionAnswer(QuestionAnswer & pack) override
 	{
-		set("QueryReply");
-		line.num("query", pack.qid.getNum());
+		set("QuestionAnswer");
+		line.num("query", pack.questionID.getNum());
 		if(pack.reply)
 			line.num("reply", *pack.reply);
 	}
@@ -540,8 +546,8 @@ public:
 	void visitAssembledArtifact(AssembledArtifact & pack) override { set("AssembledArtifact"); line.str("holder", objectName(pack.al.artHolder)).str("artifact", artifactName(pack.artId)); }
 	void visitDisassembledArtifact(DisassembledArtifact & pack) override { set("DisassembledArtifact"); line.str("holder", artifactLocation(pack.al)); }
 	void visitNewArtifact(NewArtifact & pack) override { set("NewArtifact"); line.str("holder", objectName(pack.artHolder)).str("artifact", artifactName(pack.artId)); }
-	void visitInfoWindow(InfoWindow & pack) override { set("InfoWindow"); line.str("player", pack.player.toString()).str("text", pack.text.toString()); }
-	void visitBlockingDialog(BlockingDialog & pack) override { set("BlockingDialog"); line.str("player", pack.player.toString()).str("text", pack.text.toString()); }
+	void visitInfoWindow(InfoWindow & pack) override { set("InfoWindow"); line.str("player", pack.player.toString()).str("text", pack.text.toString(&GAME->translator())); }
+	void visitBlockingDialog(BlockingDialog & pack) override { set("BlockingDialog"); line.str("player", pack.player.toString()).str("text", pack.text.toString(&GAME->translator())); }
 	void visitOpenWindow(OpenWindow & pack) override { set("OpenWindow"); line.num("window", static_cast<int>(pack.window)).str("object", objectName(pack.object)).str("visitor", objectName(pack.visitor)); }
 	void visitChangeObjPos(ChangeObjPos & pack) override { set("ChangeObjPos"); line.str("object", objectName(pack.objid)).str("to", pos(pack.nPos)); }
 	void visitHeroRecruited(HeroRecruited & pack) override { set("HeroRecruited"); line.num("hero", pack.hid.getNum()).str("town", objectName(pack.tid)).str("player", pack.player.toString()); }
@@ -567,7 +573,7 @@ public:
 			{
 				std::string who = pack.info->getSidePlayer(sides[i]).toString();
 				if(const auto * hero = pack.info->getSideHero(sides[i]))
-					who += " " + hero->getNameTranslated();
+					who += " " + nameOf(hero);
 				line.str(names[i], who);
 				if(const auto * army = pack.info->getSideArmy(sides[i]))
 					line.raw(std::string(names[i]) + "Army", armyList(*army));
@@ -745,7 +751,7 @@ void PlayRecorder::startGame(PlayerColor seat)
 	// the mods in use, with their versions
 	try
 	{
-		if(Harvest::get().wanted("mods") && LIBRARY && LIBRARY->modh)
+		if(Harvest::get().wanted("mods") && LIBRARY && LIBRARY->modh.get())
 		{
 			std::vector<std::string> mods;
 			for(const auto & mod : LIBRARY->modh->getActiveMods())
@@ -780,7 +786,7 @@ void PlayRecorder::writeTopic(const std::string & topic, const std::string & kin
 		try
 		{
 			if(GAME && GAME->interface() && GAME->interface()->cb)
-				Harvest::get().setDay(GAME->interface()->cb->getDate(Date::DAY));
+				Harvest::get().setDay(GAME->interface()->cb->getCalendar().getCurrentDay());
 		}
 		catch(...)
 		{
@@ -892,7 +898,7 @@ void PlayRecorder::snapshot(PlayerColor seat, const std::string & reason)
 		try
 		{
 			if(GAME && GAME->interface() && GAME->interface()->cb)
-				day = GAME->interface()->cb->getDate(Date::DAY);
+				day = GAME->interface()->cb->getCalendar().getCurrentDay();
 		}
 		catch(...)
 		{
@@ -913,7 +919,7 @@ void PlayRecorder::snapshot(PlayerColor seat, const std::string & reason)
 		if(!GAME || !GAME->server().client)
 			return;
 		const auto & gs = GAME->server().client->gameState();
-		const PlayerState * ps = gs.getPlayerState(seat, false);
+		const PlayerState * ps = gs.tryGetPlayerState(seat);
 		if(!ps)
 			return;
 		const auto heroes = ps->getHeroes();
@@ -952,11 +958,11 @@ void PlayRecorder::snapshot(PlayerColor seat, const std::string & reason)
 		for(const auto * hero : heroes)
 		{
 			Line h;
-			h.str("name", hero->getNameTranslated()).num("id", hero->id.getNum()).num("level", hero->level).num("exp", hero->exp).str("at", pos(hero->visitablePos()));
+			h.str("name", nameOf(hero)).num("id", hero->id.getNum()).num("level", hero->level).num("exp", hero->exp).str("at", pos(hero->visitablePos()));
 			h.num("attack", hero->getPrimSkillLevel(PrimarySkill::ATTACK)).num("defense", hero->getPrimSkillLevel(PrimarySkill::DEFENSE))
 				.num("power", hero->getPrimSkillLevel(PrimarySkill::SPELL_POWER)).num("knowledge", hero->getPrimSkillLevel(PrimarySkill::KNOWLEDGE));
 			h.num("morale", hero->moraleVal()).num("luck", hero->luckVal());
-			h.num("mana", hero->mana).num("manaLimit", hero->manaLimit()).num("movement", hero->movementPointsRemaining()).num("movementLimit", hero->movementPointsLimit(true));
+			h.num("mana", hero->mana).num("manaLimit", hero->manaLimit()).num("movement", hero->movementPointsRemaining()).num("movementLimit", hero->movementPointsLimit());
 			h.num("armyStrength", static_cast<int64_t>(hero->getArmyStrength())).raw("army", armyList(*hero));
 			std::vector<std::string> worn, pack, skills;
 			for(const auto & slot : hero->artifactsWorn)
@@ -976,7 +982,7 @@ void PlayRecorder::snapshot(PlayerColor seat, const std::string & reason)
 		for(const auto * town : towns)
 		{
 			Line t;
-			t.str("name", town->getNameTranslated()).num("id", town->id.getNum()).str("at", pos(town->visitablePos())).num("fort", town->fortLevel());
+			t.str("name", nameOf(town)).num("id", town->id.getNum()).str("at", pos(town->visitablePos())).num("fort", town->fortLevel());
 			t.str("faction", town->getFaction() ? town->getFaction()->getNameTranslated() : "?");
 			std::vector<std::string> built;
 			for(const auto & b : town->getBuildings())
@@ -991,7 +997,7 @@ void PlayRecorder::snapshot(PlayerColor seat, const std::string & reason)
 				built.push_back(jsonString(name));
 			}
 			t.raw("buildings", array(built)).raw("garrison", armyList(*town));
-			t.str("visitingHero", town->getVisitingHero() ? town->getVisitingHero()->getNameTranslated() : "").str("garrisonHero", town->getGarrisonHero() ? town->getGarrisonHero()->getNameTranslated() : "");
+			t.str("visitingHero", town->getVisitingHero() ? nameOf(town->getVisitingHero()) : "").str("garrisonHero", town->getGarrisonHero() ? nameOf(town->getGarrisonHero()) : "");
 			townTexts.push_back(object(t));
 		}
 		line.raw("townList", array(townTexts));

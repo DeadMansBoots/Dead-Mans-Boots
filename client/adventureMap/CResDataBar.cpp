@@ -11,9 +11,9 @@
 #include "CResDataBar.h"
 
 #include "../CPlayerInterface.h"
-#include "../render/Canvas.h"
-#include "../render/Colors.h"
-#include "../render/EFont.h"
+#include "render/Canvas.h"
+#include "render/Colors.h"
+#include "render/EFont.h"
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 #include "../gui/TextAlignment.h"
@@ -68,24 +68,28 @@ void CResDataBar::setResourcePosition(const GameResID & resource, const Point & 
 
 std::string CResDataBar::buildDateString()
 {
-	std::string pattern = "%s: %d, %s: %d, %s: %d";
+	auto calendar = GAME->interface()->cb->getCalendar();
 
-	auto formatted = boost::format(pattern)
-		% LIBRARY->generaltexth->translate("core.genrltxt.62") % GAME->interface()->cb->getDate(Date::MONTH)
-		% LIBRARY->generaltexth->translate("core.genrltxt.63") % GAME->interface()->cb->getDate(Date::WEEK)
-		% LIBRARY->generaltexth->translate("core.genrltxt.64") % GAME->interface()->cb->getDate(Date::DAY_OF_WEEK);
+	MetaString date;
+	date.appendTextID("vcmi.adventureMap.dateFormat");
+	date.replaceTokenTextID("%MONTH", "core.genrltxt.62");
+	date.replaceTokenNumber("%MONTHNUMBER", calendar.getMonth());
+	date.replaceTokenTextID("%WEEK", "core.genrltxt.63");
+	date.replaceTokenNumber("%WEEKNUMBER", calendar.getWeek());
+	date.replaceTokenTextID("%DAY", "core.genrltxt.64");
+	date.replaceTokenNumber("%DAYNUMBER", calendar.getDayOfWeek());
 
-	return boost::str(formatted);
+	return date.toString(&GAME->translator());
 }
 
 void CResDataBar::showAll(Canvas & to)
 {
 	CIntObject::showAll(to);
 
-	// a spectator has no player state: a dash for each resource, and no query (each one logged "No player info", thousands a minute in a watched game)
-	const bool spectator = !GAME->interface()->cb->getPlayerState(GAME->interface()->playerID, false);
+	// a spectator has no resources of its own: a dash for each (since VCMI 1.8.0 its interface carries a real player's colour)
+	const bool spectator = settings["session"]["spectate"].Bool();
 	// DMB (S070): a shown player (an observer's Kingdom Overview) is read from its own state
-	const PlayerState * shown = shownPlayer ? GAME->interface()->cb->getPlayerState(*shownPlayer, false) : nullptr;
+	const PlayerState * shown = shownPlayer ? GAME->interface()->cb->tryGetPlayerState(*shownPlayer) : nullptr;
 	//TODO: all this should be labels, but they require proper text update on change
 	for (auto & entry : resourcePositions)
 	{
@@ -119,13 +123,12 @@ void CResDataBar::showPopupWindow(const Point & cursorPosition)
 	// only daily income
 	ResourceSet income;
 	const PlayerColor whose = shownPlayer ? *shownPlayer : GAME->interface()->playerID;
-	auto playerState = GAME->interface()->cb->getPlayerState(whose, false);
+	auto playerState = GAME->interface()->cb->tryGetPlayerState(whose);
 	if(!playerState)
 		return; // a spectator: no income to show
 	auto playerSettings = GAME->interface()->cb->getPlayerSettings(whose);
 	for(auto & k : LIBRARY->resourceTypeHandler->getAllObjects())
 	{
-		// DMB (S380): each resource's boost to that resource only, as upstream develop has it (1.7.5 added it to every resource)
 		income[k] += playerState->valOfBonuses(BonusType::RESOURCES_CONSTANT_BOOST, BonusSubtypeID(k));
 		income[k] += playerState->valOfBonuses(BonusType::RESOURCES_TOWN_MULTIPLYING_BOOST, BonusSubtypeID(k)) * playerState->getTowns().size();
 	}

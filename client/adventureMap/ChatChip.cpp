@@ -11,7 +11,7 @@
 #include "../GameEngine.h"
 #include "../GameInstance.h"
 #include "../gui/WindowHandler.h"
-#include "../render/Canvas.h"
+#include "render/Canvas.h"
 #include "../render/Colors.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
 #include "../widgets/TextControls.h"

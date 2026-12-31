@@ -27,10 +27,8 @@ class TurnTimerWidget;
 /// (AdventureMapInterface::show asks it to), and the bar is drawn over them: the glass darkens the terrain as it is in that frame, and nothing drawn earlier stays.
 class IImage;
 
-VCMI_LIB_NAMESPACE_BEGIN
 class CGHeroInstance;
 class CGTownInstance;
-VCMI_LIB_NAMESPACE_END
 
 class TurnProgressBar : public CIntObject
 {

@@ -18,17 +18,20 @@
 #include "../CBonusTypeHandler.h"
 #include "../CSkillHandler.h"
 #include "../callback/GameRandomizer.h"
+#include "../entities/ResourceTypeHandler.h"
 #include "../entities/artifact/CArtifact.h"
 #include "../spells/CSpellHandler.h"
 #include "../texts/CGeneralTextHandler.h"
+#include "../texts/Languages.h"
 #include "../IGameSettings.h"
 #include "../battle/BattleLayout.h"
 #include "../callback/IGameInfoCallback.h"
 #include "../callback/IGameEventCallback.h"
+#include "../json/JsonNode.h"
 #include "../gameState/CGameState.h"
 #include "../mapObjectConstructors/AObjectTypeHandler.h"
 #include "../mapObjectConstructors/CRewardableConstructor.h"
-#include "../mapObjects/CGHeroInstance.h"
+#include "CGHeroInstance.h"
 #include "../networkPacks/PacksForClient.h"
 #include "../networkPacks/PacksForClientBattle.h"
 #include "../networkPacks/StackLocation.h"
@@ -38,8 +41,6 @@
 
 #include <cctype>
 #include <mutex>
-
-VCMI_LIB_NAMESPACE_BEGIN
 
 const IObjectInterface * CRewardableObject::getObject() const
 {
@@ -84,13 +85,13 @@ void CRewardableObject::onHeroVisit(IGameEventCallback & gameEvents, const CGHer
 		bd.text = guardedReward.message;
 		bd.components = getPopupComponents(hero->getOwner());
 
-		gameEvents.showBlockingDialog(this, &bd);
+		gameEvents.showBlockingDialog(&bd);
 	}
 }
 
-void CRewardableObject::heroLevelUpDone(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const
+void CRewardableObject::experienceApplied(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const
 {
-	grantRewardAfterLevelup(gameEvents, configuration.info.at(selectedReward), this, hero);
+	resumeAfterExperience(gameEvents, hero, visitState);
 }
 
 void CRewardableObject::battleFinished(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const BattleResult &result) const
@@ -107,12 +108,19 @@ void CRewardableObject::battleFinished(IGameEventCallback & gameEvents, const CG
 	}
 }
 
-void CRewardableObject::garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero) const
+void CRewardableObject::garrisonDialogClosed(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const
+{
+	closeGarrisonDialog(gameEvents, hero, visitState);
+}
+
+bool CRewardableObject::closeGarrisonDialog(IGameEventCallback & gameEvents, const CGHeroInstance *hero, const JsonNode & visitState) const
 {
 	// if visitor received creatures as rewards, but does not have free slots, he will leave some units
 	// inside rewardable object, which might get treated as guards later
 	while(!stacks.empty())
 		gameEvents.eraseStack(StackLocation(id, stacks.begin()->first));
+
+	return resumeAfterGarrison(gameEvents, hero, visitState);
 }
 
 void CRewardableObject::doStartBattle(IGameEventCallback & gameEvents, const CGHeroInstance * hero) const
@@ -121,17 +129,25 @@ void CRewardableObject::doStartBattle(IGameEventCallback & gameEvents, const CGH
 	gameEvents.startBattle(hero, this, visitablePos(), hero, nullptr, layout, nullptr);
 }
 
-void CRewardableObject::blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance * hero, int32_t answer) const
+void CRewardableObject::blockingDialogAnswered(IGameEventCallback & gameEvents, const CGHeroInstance * hero, int32_t answer, const JsonNode & visitState) const
 {
-	if(isGuarded())
-	{
-		if (answer)
-			doStartBattle(gameEvents, hero);
-	}
-	else
-	{
-		onBlockingDialogAnswered(gameEvents, hero, answer);
-	}
+	answerBlockingDialog(gameEvents, hero, answer, visitState);
+}
+
+bool CRewardableObject::answerBlockingDialog(IGameEventCallback & gameEvents, const CGHeroInstance * hero, int32_t answer, const JsonNode & visitState) const
+{
+	// A reward choice carries what it offered, the question whether to attack the guards nothing
+	if(!visitState.isNull())
+		return onBlockingDialogAnswered(gameEvents, hero, answer, visitState);
+
+	if(!isGuarded())
+		throw std::runtime_error("Object at " + visitablePos().toString() + " got an answer to a question it did not ask");
+
+	if(!answer)
+		return false;
+
+	doStartBattle(gameEvents, hero);
+	return true;
 }
 
 void CRewardableObject::markAsVisited(IGameEventCallback & gameEvents, const CGHeroInstance * hero) const
@@ -140,18 +156,6 @@ void CRewardableObject::markAsVisited(IGameEventCallback & gameEvents, const CGH
 
 	ChangeObjectVisitors cov(ChangeObjectVisitors::VISITOR_ADD_HERO, id, hero->id);
 	gameEvents.sendAndApply(cov);
-}
-
-void CRewardableObject::grantReward(IGameEventCallback & gameEvents, ui32 rewardID, const CGHeroInstance * hero) const
-{
-	gameEvents.setObjPropertyValue(id, ObjProperty::REWARD_SELECT, rewardID);
-	grantRewardBeforeLevelup(gameEvents, configuration.info.at(rewardID), hero);
-	
-	// hero is not blocked by levelup dialog - grant remainder immediately
-	if(!gameEvents.isVisitCoveredByAnotherQuery(this, hero))
-	{
-		grantRewardAfterLevelup(gameEvents, configuration.info.at(rewardID), this, hero);
-	}
 }
 
 bool CRewardableObject::wasVisitedBefore(const CGHeroInstance * contextHero) const
@@ -447,7 +451,7 @@ void addReward(PrizeSummary & summary, const Rewardable::VisitInfo & info)
 					description.pop_back();
 				// the sentence says what the bonus does, not how long it lasts (Reviewer pass 49: the Swan Pond's Forest Power lasts one battle)
 				// only the English wording is known here (Reviewer pass 55): in another language the sentence stays as the translation gives it
-					const std::string lasts = LIBRARY->generaltexth->getPreferredLanguage() == "english" ? bonusDuration(*bonus) : std::string();
+					const std::string lasts = Languages::getPreferredLanguage() == "english" ? bonusDuration(*bonus) : std::string();
 				if(!lasts.empty() && description.compare(0, 12, "permanently ") == 0)
 					description.erase(0, 12); // "permanently affected by Bless" for a bonus that lasts one battle
 				summary.bonusTexts.insert(description + lasts);
@@ -473,8 +477,7 @@ PrizeSummary summarizeTypeTable(const CRewardableObject & object, IGameInfoCallb
 	PrizeSummary summary;
 	try
 	{
-		const auto handler = object.getObjectHandler();
-		const auto * constructor = dynamic_cast<const CRewardableConstructor *>(handler.get());
+		const auto * constructor = dynamic_cast<const CRewardableConstructor *>(&object.getObjectHandler());
 		if(constructor && cb)
 		{
 			GameRandomizer randomizer(*cb);
@@ -575,7 +578,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 	{
 		// among other alternatives (the Treasure Pile: wood or ore, experience, an artifact) each kind is its own choice with its amount, not "4 to 8 of one of wood or ore"
 		for(const auto & [res, range] : prize.resources)
-			gives.push_back(range.text() + " " + boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+			gives.push_back(range.text() + " " + boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated()));
 	}
 	else if(prize.resources.size() > 1 && prize.mostResourceKinds == 1 && sameAmounts)
 	{
@@ -586,7 +589,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 		{
 			amount.add(range.lo);
 			amount.add(range.hi);
-			kinds.push_back(boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+			kinds.push_back(boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated()));
 		}
 		gives.push_back(amount.text() + " of one of " + joinWords(kinds, "or"));
 	}
@@ -595,13 +598,13 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 		// one roll gives one kind, and the amounts differ by kind: each kind with its own amount, as alternatives (not "up to the largest of any")
 		std::vector<std::string> each;
 		for(const auto & [res, range] : prize.resources)
-			each.push_back(range.text() + " " + boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+			each.push_back(range.text() + " " + boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated()));
 		gives.push_back(joinWords(each, "or"));
 	}
 	else
 	{
 		for(const auto & [res, range] : prize.resources)
-			gives.push_back(range.text() + " " + boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+			gives.push_back(range.text() + " " + boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated()));
 	}
 	for(const auto & [creature, range] : prize.creatures)
 		gives.push_back(range.text() + " " + (range.hi == 1 ? creature.toEntity(LIBRARY)->getNameSingularTranslated() : creature.toEntity(LIBRARY)->getNamePluralTranslated()));
@@ -610,7 +613,7 @@ std::vector<std::string> prizeParts(const PrizeSummary & prize, bool alternative
 	if(prize.levels.any())
 		gives.push_back(prize.levels.hi == 1 ? "a level" : prize.levels.text() + " levels");
 	for(const auto & [skill, range] : prize.primary)
-		gives.push_back("+" + range.text() + " " + LIBRARY->generaltexth->primarySkillNames[skill]);
+		gives.push_back("+" + range.text() + " " + LIBRARY->generaltexth->translate("core.priskill", skill));
 	if(prize.secondary)
 		gives.push_back("a secondary skill");
 	if(prize.mana.any())
@@ -703,7 +706,7 @@ std::string oneOfFewResources(const PrizeSummary & prize)
 	{
 		all.add(range.lo);
 		all.add(range.hi);
-		names.push_back(boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]));
+		names.push_back(boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated()));
 	}
 	for(const auto & [res, range] : kinds)
 		if(range.lo > all.lo + 1 || range.hi < all.hi - 1)
@@ -749,7 +752,7 @@ bool limiterWords(const Rewardable::Limiter & limiter, std::vector<std::string> 
 		out.push_back("a free skill slot");
 	for(int i = 0; i < static_cast<int>(GameResID::COUNT); ++i)
 		if(limiter.resources[static_cast<size_t>(i)] > 0)
-			out.push_back(std::to_string(limiter.resources[static_cast<size_t>(i)]) + " " + boost::to_lower_copy(LIBRARY->generaltexth->restypes[i]));
+			out.push_back(std::to_string(limiter.resources[static_cast<size_t>(i)]) + " " + boost::to_lower_copy(GameResID(i).toResource()->getNameTranslated()));
 	for(const auto & artifact : limiter.artifacts)
 		out.push_back("the " + artifact.toEntity(LIBRARY)->getNameTranslated());
 	for(const auto & creature : limiter.creatures)
@@ -793,7 +796,7 @@ bool levelChoiceWords(const Rewardable::Limiter & limiter, std::vector<std::stri
 			const auto & [skill, level] = *branch->secondary.begin();
 			if(level < 1 || level > 3)
 				return false;
-			lowered.push_back(std::to_string(branch->heroLevel) + " with " + LIBRARY->generaltexth->levels[level - 1] + " " + skill.toEntity(LIBRARY)->getNameTranslated());
+			lowered.push_back(std::to_string(branch->heroLevel) + " with " + LIBRARY->generaltexth->translate("core.skilllev", level - 1) + " " + skill.toEntity(LIBRARY)->getNameTranslated());
 		}
 	}
 	if(plain < 0)
@@ -809,7 +812,7 @@ std::string costText(const PrizeSummary & prize, const std::string & description
 	std::vector<std::string> costs;
 	for(const auto & [res, range] : prize.costs)
 	{
-		const std::string cost = range.text() + " " + boost::to_lower_copy(LIBRARY->generaltexth->restypes[res]);
+		const std::string cost = range.text() + " " + boost::to_lower_copy(GameResID(res).toResource()->getNameTranslated());
 		if(lowered.find(cost) == std::string::npos)
 			costs.push_back(cost);
 	}
@@ -821,7 +824,7 @@ std::string quantityWord(int count)
 	const auto quantityId = CCreature::getQuantityID(count);
 	if(settings["gameTweaks"]["numericCreaturesQuantities"].Bool())
 		return CCreature::getQuantityRangeStringForId(quantityId);
-	return LIBRARY->generaltexth->arraytxt[172 + 3 * static_cast<int>(quantityId)];
+	return LIBRARY->generaltexth->translate("core.arraytxt", 172 + 3 * static_cast<int>(quantityId));
 }
 
 /// upstream's wording of a wandering monster's threat, for any guard army
@@ -850,7 +853,7 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 	const bool hidden = guarded && player.isValidPlayer() && !wasScouted(player);
 	const auto prize = summarizeTypeTable(*this, cb);
 	// when the visited state is cleared on a period, the use is per week (or per N days), not for good
-	const int period = configuration.resetParameters.period;
+	const int period = static_cast<int>(configuration.getResetDuration(cb->getCalendar()));
 	const bool renews = period > 0 && configuration.resetParameters.visitors;
 	const std::string every = period == 7 ? "each week" : period == 1 ? "each day" : "every " + std::to_string(period) + " days";
 	bool learnsSpell = false; // the shrines: the pop-up already names the spell and shows its picture
@@ -889,8 +892,8 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		}
 		default:
 			kind = "It can be used again and again.";
-			if(configuration.resetParameters.period > 0)
-				kind = "It renews every " + std::to_string(configuration.resetParameters.period) + (configuration.resetParameters.period == 1 ? " day." : " days.");
+			if(period > 0)
+				kind = "It renews every " + std::to_string(period) + (period == 1 ? " day." : " days.");
 			break;
 	}
 	// the object's OWN rewards say whether taking one removes it: a map-placed Pandora's Box has no type table (summarizeTypeTable knows nothing about it) but
@@ -956,7 +959,7 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 		const auto parts = prizeParts(prize, alternatives, learnsSpell);
 		// the prize is not said twice: when the object's own description already states every part of it (K: "too redundant for a basegame heroes
 		// entry"), the Gives line is left out, as costText leaves out a price the description states
-		const std::string description = getDescriptionMessage(player, hero);
+		const std::string description = getDescriptionMessage(player, hero).toString(LIBRARY->staticTexts());
 		const bool alreadySaid = !parts.empty() && std::all_of(parts.begin(), parts.end(), [&description](const std::string & part) { return statedIn(part, description); });
 		// S615 (K, November 28th: "extremely long descriptions for randomized drops list should instead give a summary that says "gives a wide range of
 		// random benefits" or something generic like that instead of giving a list of anything and everything someone might get"): a prize drawn by chance
@@ -991,52 +994,48 @@ std::string CRewardableObject::getBuildingInfoText(PlayerColor player, const CGH
 					break;
 				}
 		}
-		const std::string costs = costText(prize, getDescriptionMessage(player, hero));
+		const std::string costs = costText(prize, description);
 		if(!costs.empty())
 			text += "\nCosts: " + costs;
 	}
 
 	if(guarded && hero)
-		text += "\nThreat: " + threatWord(getArmyStrength(), hero->getTotalStrength());
+		text += "\nThreat: " + threatWord(estimateCombatValue(), hero->estimateHeroCombatValue());
 
 	return text;
 }
 
-std::string CRewardableObject::getDisplayTextImpl(PlayerColor player, const CGHeroInstance * hero, bool includeDescription) const
+MetaString CRewardableObject::getDisplayTextImpl(PlayerColor player, const CGHeroInstance * hero, bool includeDescription) const
 {
-	std::string result = getObjectName();
+	MetaString result = getObjectName();
+
+	auto appendOnNewLine = [&result](const MetaString & text)
+	{
+		result.appendEOL();
+		result.append(text);
+	};
 
 	if (includeDescription)
 	{
 		if (!getDescriptionMessage(player, hero).empty())
-			result += "\n" + getDescriptionMessage(player, hero);
+			appendOnNewLine(getDescriptionMessage(player, hero));
 	}
 	else
 	{
 		// scouted version is included unconditionally into hover text (e.g. Shrines - "learn X spell")
 		if (!getScoutedDescriptionMessage(hero).empty())
-			result += "\n" + getDescriptionMessage(player, hero);
+			appendOnNewLine(getDescriptionMessage(player, hero));
 	}
 
 	if (hero)
 	{
 		if(configuration.visitMode != Rewardable::VISIT_UNLIMITED)
-		{
-			if (wasVisited(hero))
-				result += "\n" + configuration.visitedTooltip.toString();
-			else
-				result += "\n" + configuration.notVisitedTooltip.toString();
-		}
+			appendOnNewLine(wasVisited(hero) ? configuration.visitedTooltip : configuration.notVisitedTooltip);
 	}
 	else
 	{
 		if(configuration.visitMode == Rewardable::VISIT_PLAYER || configuration.visitMode == Rewardable::VISIT_ONCE || configuration.visitMode == Rewardable::VISIT_PLAYER_GLOBAL)
-		{
-			if (wasVisited(player))
-				result += "\n" + configuration.visitedTooltip.toString();
-			else
-				result += "\n" + configuration.notVisitedTooltip.toString();
-		}
+			appendOnNewLine(wasVisited(player) ? configuration.visitedTooltip : configuration.notVisitedTooltip);
 	}
 	// DMB: what the building does, its guards, its prize and the threat (the pop-up only)
 	if(includeDescription)
@@ -1044,7 +1043,7 @@ std::string CRewardableObject::getDisplayTextImpl(PlayerColor player, const CGHe
 		// an odd mod building must never cost the player the pop-up (or the game): the extra text is left out
 		try
 		{
-			result += getBuildingInfoText(player, hero);
+			result.appendRawString(getBuildingInfoText(player, hero));
 		}
 		catch(const std::exception & e)
 		{
@@ -1054,47 +1053,47 @@ std::string CRewardableObject::getDisplayTextImpl(PlayerColor player, const CGHe
 	return result;
 }
 
-std::string CRewardableObject::getHoverText(PlayerColor player) const
+MetaString CRewardableObject::getHoverText(PlayerColor player) const
 {
 	return getDisplayTextImpl(player, nullptr, false);
 }
 
-std::string CRewardableObject::getHoverText(const CGHeroInstance * hero) const
+MetaString CRewardableObject::getHoverText(const CGHeroInstance * hero) const
 {
 	return getDisplayTextImpl(hero->getOwner(), hero, false);
 }
 
-std::string CRewardableObject::getPopupText(PlayerColor player) const
+MetaString CRewardableObject::getPopupText(PlayerColor player) const
 {
 	return getDisplayTextImpl(player, nullptr, true);
 }
 
-std::string CRewardableObject::getPopupText(const CGHeroInstance * hero) const
+MetaString CRewardableObject::getPopupText(const CGHeroInstance * hero) const
 {
 	return getDisplayTextImpl(hero->getOwner(), hero, true);
 }
 
-std::string CRewardableObject::getScoutedDescriptionMessage(const CGHeroInstance * hero) const
+MetaString CRewardableObject::getScoutedDescriptionMessage(const CGHeroInstance * hero) const
 {
 	if (configuration.info.empty())
 		return {};
 
 	auto rewardIndices = getAvailableRewards(hero, Rewardable::EEventType::EVENT_FIRST_VISIT);
 	if (rewardIndices.empty() || !configuration.info[0].description.empty())
-		return configuration.info[0].description.toString();
+		return configuration.info[0].description;
 
 	if (!configuration.info[rewardIndices.front()].description.empty())
-		return configuration.info[rewardIndices.front()].description.toString();
+		return configuration.info[rewardIndices.front()].description;
 
 	return {};
 }
 
-std::string CRewardableObject::getGenericDescriptionMessage() const
+MetaString CRewardableObject::getGenericDescriptionMessage() const
 {
-	return configuration.description.toString();
+	return configuration.description;
 }
 
-std::string CRewardableObject::getDescriptionMessage(PlayerColor player, const CGHeroInstance * hero) const
+MetaString CRewardableObject::getDescriptionMessage(PlayerColor player, const CGHeroInstance * hero) const
 {
 	if (!wasScouted(player) || configuration.info.empty())
 		return getGenericDescriptionMessage();
@@ -1165,9 +1164,6 @@ void CRewardableObject::setPropertyDer(ObjProperty what, ObjPropertyID identifie
 {
 	switch (what)
 	{
-		case ObjProperty::REWARD_SELECT:
-			selectedReward = identifier.getNum();
-			break;
 		case ObjProperty::REWARD_CLEARED:
 			onceVisitableObjectCleared = identifier.getNum();
 			break;
@@ -1176,12 +1172,15 @@ void CRewardableObject::setPropertyDer(ObjProperty what, ObjPropertyID identifie
 
 void CRewardableObject::newTurn(IGameEventCallback & gameEvents, IGameRandomizer & gameRandomizer) const
 {
-	if (configuration.resetParameters.period != 0 && cb->getDate(Date::DAY) > 1 && ((cb->getDate(Date::DAY)-1) % configuration.resetParameters.period) == 0)
+	auto calendar = cb->getCalendar();
+	int currentDay = calendar.getCurrentDay();
+	ui32 resetDuration = configuration.getResetDuration(calendar);
+	if (resetDuration != 0 && currentDay > 1 && ((currentDay-1) % resetDuration) == 0)
 	{
 		if (configuration.resetParameters.rewards)
 		{
-			auto handler = std::dynamic_pointer_cast<const CRewardableConstructor>(getObjectHandler());
-			auto newConfiguration = handler->generateConfiguration(cb, gameRandomizer, ID, configuration.variables.preset);
+			const auto & handler = dynamic_cast<const CRewardableConstructor &>(getObjectHandler());
+			auto newConfiguration = handler.generateConfiguration(cb, gameRandomizer, ID, configuration.variables.preset);
 			gameEvents.setRewardableObjectConfiguration(id, newConfiguration);
 		}
 		if (configuration.resetParameters.visitors)
@@ -1195,7 +1194,7 @@ void CRewardableObject::newTurn(IGameEventCallback & gameEvents, IGameRandomizer
 
 void CRewardableObject::initObj(IGameRandomizer & gameRandomizer)
 {
-	getObjectHandler()->configureObject(this, gameRandomizer);
+	getObjectHandler().configureObject(this, gameRandomizer);
 }
 
 CRewardableObject::CRewardableObject(IGameInfoCallback *cb)
@@ -1215,7 +1214,7 @@ void CRewardableObject::initializeGuards()
 	// Workaround for default creature banks strings that has placeholder for object name
 	// TODO: find better location for this code
 	for (auto & visitInfo : configuration.info)
-		visitInfo.message.replaceRawString(getObjectName());
+		visitInfo.message.replaceTextID(getObjectNameTextID());
 
 	for (auto const & visitInfo : configuration.info)
 	{
@@ -1234,5 +1233,3 @@ bool CRewardableObject::isCoastVisitable() const
 {
 	return configuration.coastVisitable;
 }
-
-VCMI_LIB_NAMESPACE_END

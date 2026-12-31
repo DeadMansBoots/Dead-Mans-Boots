@@ -11,14 +11,12 @@
 #include "UpgradeInfo.h"
 #include "CCreatureHandler.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 void UpgradeInfo::addUpgrade(const CreatureID & upgradeID, const Creature * creature, int costPercentageModifier)
 {
 	const bool upgradeAvaiable = costPercentageModifier >= 0;
 
 	ResourceSet upgradeCost = (upgradeID.toCreature()->getFullRecruitCost() - creature->getFullRecruitCost()) * costPercentageModifier / 100;
-	upgradeCost.positive(); //upgrade cost can't be negative, ignore missing resources
+	upgradeCost.removeNegative(); //upgrade cost can't be negative, ignore missing resources
 
 	auto idIt = std::find(upgradesIDs.begin(), upgradesIDs.end(), upgradeID);
 	if(idIt != upgradesIDs.end())
@@ -26,9 +24,11 @@ void UpgradeInfo::addUpgrade(const CreatureID & upgradeID, const Creature * crea
 		auto pos = std::distance(upgradesIDs.begin(), idIt);
 		ResourceSet & existingCost = upgradesCosts[pos];
 
+		// Prefer an available offer over an unavailable one;
+		// otherwise replace only with an offer no more expensive in any resource.
 		if (upgradeAvaiable && (!isAvailable || existingCost.canAfford(upgradeCost)))
 		{
-			existingCost = std::move(upgradeCost);
+			existingCost = upgradeCost;
 			isAvailable = true;
 		}
 
@@ -48,5 +48,3 @@ void UpgradeInfo::addUpgrade(const CreatureID & upgradeID, const Creature * crea
 		--pos;
 	}
 }
-
-VCMI_LIB_NAMESPACE_END

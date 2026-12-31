@@ -9,8 +9,6 @@
 
 #include "constants/EntityIdentifiers.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 struct StartInfo;
 
 /// DMB (S303, S424; K 11-17: "the ability to swap any color out for any player seat, regardless of how many seats are present in the game. If
@@ -28,5 +26,3 @@ namespace DmbSeatColours
 	/// take the picks of every seat of this StartInfo (nullptr: back to stock)
 	DLL_LINKAGE void update(const StartInfo * info);
 }
-
-VCMI_LIB_NAMESPACE_END

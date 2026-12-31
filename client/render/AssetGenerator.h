@@ -13,11 +13,9 @@ class ColorFilter;
 
 #include "ImageLocator.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class PlayerColor;
-struct MenuEra;  // lib/filesystem/MenuBackgrounds.h: in the library's namespace, which is VCMI on Android and iOS
+struct MenuEra;  // lib/filesystem/MenuBackgrounds.h
 struct MenuFile;
-VCMI_LIB_NAMESPACE_END
 
 class ISharedImage;
 class CanvasImage;
@@ -40,12 +38,17 @@ public:
 	std::map<ImagePath, std::shared_ptr<ISharedImage>> generateAllImages();
 	std::map<AnimationPath, AnimationLayoutMap> generateAllAnimations();
 
+	/// Frames of all palette-animated terrains and rivers. Every entry holds frames made from one source tile
+	const std::vector<std::vector<ImageLocator>> & getPaletteShiftedFrames() const;
+
+	bool hasAnimationFile(const AnimationPath & path) const;
 	void addImageFile(const ImagePath & path, ImageGenerationFunctor & img);
 	void addAnimationFile(const AnimationPath & path, AnimationLayoutMap & anim);
 	void addBackpackBackground(const std::string & fileName, const Point & size);
 	void addDialogBackground(const std::string & fileName, const Point & size);
 	void addSpellResearchBackground(const std::string & fileName, const Point & size);
 	void addRecruitmentBackground(const std::string & fileName, const Point & size);
+	void addQuickRecruitmentBackground(const std::string & fileName, const Point & size, int creatureCount);
 	void addUniversityBackground(const std::string & fileName, const Point & size, int skillColumns);
 	void addUniversityConfirmBackground(const std::string & fileName, const Point & size, int costElements);
 
@@ -64,6 +67,7 @@ private:
 
 	std::map<ImagePath, ImageGenerationFunctor> imageFiles;
 	std::map<AnimationPath, AnimationLayoutMap> animationFiles;
+	std::vector<std::vector<ImageLocator>> paletteShiftedFrames;
 
 	CanvasPtr createAdventureOptionsCleanBackground() const;
 	CanvasPtr createMapGenBackground() const;
@@ -81,6 +85,7 @@ private:
 	CanvasPtr createDialogBackground(const Point & size, bool withStatusBar = false) const;
 	CanvasPtr createStackExperienceDialogBackground(const Point & size, int rowCount) const;
 	CanvasPtr createRecruitmentDialogBackground(const Point & size) const;
+	CanvasPtr createQuickRecruitmentDialogBackground(const Point & size, int creatureCount) const;
 	CanvasPtr createUniversityDialogBackground(const Point & size, int skillColumns) const;
 	CanvasPtr createUniversityConfirmDialogBackground(const Point & size, int costElements) const;
 	enum CreateResourceWindowType{ ARTIFACTS_BUYING, ARTIFACTS_SELLING, MARKET_RESOURCES, FREELANCERS_GUILD, TRANSFER_RESOURCES };
@@ -106,6 +111,7 @@ private:
 	/// `enhanceOnly`: `source` already carries `text` as its own real letter; add the same shadow and
 	/// highlight passes without erasing and redrawing the face (nothing asks for it now).
 	AnimationLayoutMap createSizeButton(const std::string & name, const std::string & source, const std::string & text, int width = 0, bool enhanceOnly = false, int iconFrame = -1);
+	AnimationLayoutMap createQuickRecruitmentMinButton();
 	CanvasPtr createGateListColored(PlayerColor color, PlayerColor backColor) const;
 	CanvasPtr createHeroSlotsColored(PlayerColor backColor) const;
 	CanvasPtr createStackArtifactIndicator(const Point & size) const;
@@ -114,7 +120,8 @@ private:
 	CanvasPtr createMenuFile(const MenuFile & file) const;
 	CanvasPtr createStackExperienceIcon(const std::string & iconId) const;
 	CanvasPtr createStackExperienceInactiveOverlay() const;
-	CanvasPtr createAdventureOptionsBackground(PlayerColor color) const;
+	CanvasPtr createAdventureOptionsBackground() const;
+	CanvasPtr createDeadCommanderOverlay() const;
 
 	void createPaletteShiftedSprites();
 	void generatePaletteShiftedAnimation(const AnimationPath & source, const std::vector<PaletteAnimation> & animation);

@@ -16,7 +16,11 @@
 #include "../../lib/filesystem/Filesystem.h"
 #include "../../lib/Point.h"
 
+#ifdef VCMI_SDL3
+#include <SDL3/SDL_pixels.h>
+#else
 #include <SDL_pixels.h>
+#endif
 
 enum class DefType : uint32_t
 {
@@ -37,12 +41,13 @@ enum class DefType : uint32_t
  *************************************************************************/
 
 CDefFile::CDefFile(const AnimationPath & Name):
-	CDefFile(Name, CResourceHandler::get()->load(Name)->readAll().first)
+	CDefFile(Name, CResourceHandler::get()->load(Name)->readAll())
 {
 }
 
-CDefFile::CDefFile(const AnimationPath & Name, std::unique_ptr<ui8[]> bytes):
-	data(std::move(bytes)),
+CDefFile::CDefFile(const AnimationPath & Name, std::pair<std::unique_ptr<ui8[]>, si64> bytes):
+	data(std::move(bytes.first)),
+	dataSize(bytes.second),
 	palette(nullptr)
 {
 
@@ -287,6 +292,20 @@ CDefFile::SSpriteDef CDefFile::getFrameInfo(size_t frame, size_t group) const
 }
 
 CDefFile::~CDefFile() = default;
+
+size_t CDefFile::bytesUsed() const
+{
+	size_t result = dataSize + 256 * sizeof(SDL_Color) + sizeof(CDefFile);
+
+	for(const auto & group : offset)
+		result += group.second.size() * sizeof(size_t);
+
+	for(const auto & group : name)
+		for(const auto & entry : group.second)
+			result += entry.capacity() + sizeof(std::string);
+
+	return result;
+}
 
 const std::map<size_t, size_t > CDefFile::getEntries() const
 {

@@ -10,8 +10,7 @@
 #include "StdInc.h"
 #include "GraphPaths.h"
 #include "AIPathfinderConfig.h"
-#include "../../../lib/CRandomGenerator.h"
-#include "../../../lib/mapObjects/CQuest.h"
+#include "../../../lib/mapObjects/Quest.h"
 #include "../../../lib/mapping/CMap.h"
 #include "../Engine/Nullkiller.h"
 #include "../../../lib/logging/VisualLogger.h"
@@ -58,7 +57,7 @@ void GraphPaths::calculatePaths(const CGHeroInstance * targetHero, const Nullkil
 	graph.copyFrom(*aiNk->baseGraph);
 	graph.connectHeroes(aiNk);
 
-	visualKey = std::to_string(aiNk->playerID.getNum()) + ":" + targetHero->getNameTranslated();
+	visualKey = std::to_string(aiNk->playerID.getNum()) + ":" + targetHero->getNameTextID();
 	pathNodes.clear();
 
 	GraphNodeComparer cmp(pathNodes);
@@ -77,23 +76,20 @@ void GraphPaths::calculatePaths(const CGHeroInstance * targetHero, const Nullkil
 
 		if(node.obj)
 		{
-			if(node.obj->ID == Obj::QUEST_GUARD
-				|| node.obj->ID == Obj::BORDERGUARD
-				|| node.obj->ID == Obj::BORDER_GATE)
+			if(const auto * source = node.obj->asQuestSource(); source && source->requiresQuestToPass())
 			{
-				auto questObj = dynamic_cast<const IQuestObject *>(node.obj);
-				auto questInfo = QuestInfo(node.obj->id);
-
-				if(node.obj->ID == Obj::QUEST_GUARD
-					&& questObj->getQuest().mission == Rewardable::Limiter{}
-					&& questObj->getQuest().killTarget == ObjectInstanceID::NONE)
-				{
+				// skip a blocker with no actual requirements (empty quest guard)
+				if(!source->getActiveQuest() || source->getActiveQuest()->mission == Rewardable::Limiter{})
 					continue;
-				}
 
+				// TODO: the AI cannot weigh a toll gate's per-pass resource cost yet; treat toll
+				//       gates as impassable for now rather than paying the toll on every transit.
+				if(!node.obj->isBlockedVisitable() && source->getActiveQuest()->isToll())
+					continue;
+
+				auto questInfo = QuestInfo(node.obj->id);
 				auto questAction = std::make_shared<AIPathfinding::QuestAction>(questInfo);
-
-				if(!questAction->canAct(aiNk, targetHero))
+				if(source->requiresVisitBeforePassing(targetHero->getOwner()) || !questAction->canAct(aiNk, targetHero))
 				{
 					transitionAction = questAction;
 				}
@@ -122,7 +118,7 @@ void GraphPaths::calculatePaths(const CGHeroInstance * targetHero, const Nullkil
 
 					if(targetGraphNode.objID.hasValue())
 					{
-						targetNode.obj = aiNk->cc->getObj(targetGraphNode.objID, false);
+						targetNode.obj = aiNk->cc->tryGetObj(targetGraphNode.objID);
 
 						if(targetNode.obj && targetNode.obj->ID == Obj::HERO)
 							return;
@@ -295,7 +291,7 @@ void GraphPaths::addChainInfo(std::vector<AIPath> & paths, int3 tile, const CGHe
 			const bool checkTargetTileGuards = !hasDangerousGraphTransition;
 			path.targetObjectDanger = aiNk->dangerEvaluator->evaluateDanger(tile, path.targetHero, checkTargetTileGuards);
 			// TODO: Mircea: This is similar same as 263, so what's happening here? Why strength is passed differently?
-			path.targetObjectArmyLoss = aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->getArmyStrength(), path.targetObjectDanger);
+			path.targetObjectArmyLoss = aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->estimateCombatValue(), path.targetObjectDanger);
 
 			paths.push_back(path);
 		}
@@ -357,12 +353,12 @@ void GraphPaths::quickAddChainInfoWithBlocker(std::vector<AIPath> & paths, int3 
 			path.targetHero = entryPath.targetHero;
 			path.heroArmy = entryPath.heroArmy;
 			path.exchangeCount = entryPath.exchangeCount;
-			path.armyLoss = entryPath.armyLoss + aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->getArmyStrength(), danger);
+			path.armyLoss = entryPath.armyLoss + aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->estimateCombatValue(), danger);
 			// TODO: Preserve endpoint visit semantics in graph paths so this can distinguish visit actions
 			// from true target-tile guard checks instead of relying on graph transition type.
 			const bool checkTargetTileGuards = !hasDangerousGraphTransition;
 			path.targetObjectDanger = aiNk->dangerEvaluator->evaluateDanger(tile, path.targetHero, checkTargetTileGuards);
-			path.targetObjectArmyLoss = aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->getArmyStrength(), path.targetObjectDanger);
+			path.targetObjectArmyLoss = aiNk->pathfinder->getStorage()->evaluateArmyLoss(path.targetHero, path.heroArmy->estimateCombatValue(), path.targetObjectDanger);
 
 			AIPathNodeInfo n;
 

@@ -16,12 +16,12 @@
 #include "../CPlayerInterface.h"
 #include "../GameEngine.h"
 #include "../GameInstance.h"
-#include "../gui/ShortcutHandler.h"
-#include "../gui/Shortcut.h"
-#include "../gui/WindowHandler.h"
-#include "../render/Graphics.h"
-#include "../render/IFont.h"
-#include "../render/IRenderHandler.h"
+#include "ShortcutHandler.h"
+#include "Shortcut.h"
+#include "WindowHandler.h"
+#include "render/Graphics.h"
+#include "render/IFont.h"
+#include "render/IRenderHandler.h"
 #include "../widgets/CComponent.h"
 #include "../widgets/ComboBox.h"
 #include "../widgets/Buttons.h"
@@ -1427,7 +1427,7 @@ std::shared_ptr<CIntObject> LayoutPages::createPage(size_t index)
 	{
 		const auto * files = page.scope.empty() ? CResourceHandler::get() : CResourceHandler::get(page.scope);
 		if(files->existsResource(path))
-			return std::make_shared<LayoutPage>(owner, page.scope.empty() ? JsonNode(path) : JsonNode(path, page.scope), page.scope);
+			return std::make_shared<LayoutPage>(owner, JsonNode(path, *files), page.scope);
 	}
 	catch(const std::out_of_range &)
 	{

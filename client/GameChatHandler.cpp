@@ -206,7 +206,7 @@ void GameChatHandler::onNewLobbyMessageReceived(const std::string & senderName, 
 		formatted.replaceRawString(senderName);
 		formatted.replaceRawString(messageText);
 
-		lobby->card->chat->addNewMessage(formatted.toString());
+		lobby->card->chat->addNewMessage(formatted.toString(&GAME->translator()));
 		if (!lobby->card->showChat)
 				lobby->toggleChat();
 	}
@@ -221,7 +221,8 @@ void GameChatHandler::onNewGameMessageReceived(PlayerColor sender, const std::st
 	std::string timeFormatted = TextOperations::getCurrentFormattedTimeLocal();
 	std::string playerName = "<UNKNOWN>";
 
-	if (sender.isValidPlayer())
+	// no player interface while an AI plays for us, e.g. after the `gosolo` command
+	if (sender.isValidPlayer() && GAME->interface())
 		playerName = GAME->interface()->cb->getStartInfo()->playerInfos.at(sender).name;
 
 	if (sender.isSpectator())
@@ -242,6 +243,9 @@ void GameChatHandler::onNewGameMessageReceived(PlayerColor sender, const std::st
 	chatHistory.push_back({playerName, messageText, timeFormatted, channel, sender});
 	if(!consoleWindowOpen)
 		unreadLines++;
+
+	if(!GAME->interface())
+		return;
 
 	// DMB (S072, K 11-07: "omniai's messages don't make the heroes 3 message sound...that's so annoying getting spammed constantly with
 	// them", then "should have the ability to toggle sound for ai entries in the chat (off by default)"): a line from a seat an AI plays

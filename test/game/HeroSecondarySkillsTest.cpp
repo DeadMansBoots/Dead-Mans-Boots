@@ -11,14 +11,174 @@
 
 #include "GameStateTest.h"
 
+#include "../../lib/CPlayerState.h"
+#include "../../lib/GameLibrary.h"
 #include "../../lib/constants/EntityIdentifiers.h"
+#include "../../lib/entities/hero/CHeroHandler.h"
 #include "../../lib/json/JsonNode.h"
 #include "../../lib/mapObjects/CGHeroInstance.h"
 #include "../../lib/serializer/JsonSerializer.h"
 
 class HeroSecondarySkillsTest : public GameStateTest
 {
+protected:
+	/// Skill of the vcmi-test mod that is withheld from level-up offers for 1 level after it was gained
+	static SecondarySkill cooldownSkill()
+	{
+		return SecondarySkill(SecondarySkill::decode("vcmi-test:offerCooldownOne"));
+	}
+
+	/// First hero of first player with given skills at basic level
+	CGHeroInstance * prepareHeroWithSkills(const std::vector<SecondarySkill> & skills)
+	{
+		const auto heroes = gameState->getPlayerState(PlayerColor(0))->getHeroes();
+		if(heroes.empty())
+			return nullptr;
+
+		auto * hero = gameState->getHero(heroes.front()->id);
+		hero->secSkills.clear();
+		for(const auto & skill : skills)
+			hero->setSecSkillLevel(skill, MasteryLevel::BASIC, ChangeValueMode::ABSOLUTE);
+		return hero;
+	}
+
+	/// Rolls level-up offers like CGameHandler::levelUpHero
+	std::vector<SecondarySkill> rollLevelUpOffers(GameRandomizer & randomizer, const CGHeroInstance * hero)
+	{
+		randomizer.rollPrimarySkillForLevelup(hero); // creates per-hero skill seed
+		return randomizer.rollSecondarySkills(hero);
+	}
 };
+
+TEST_F(HeroSecondarySkillsTest, skillWithOfferCooldownIsWithheldOnFollowingLevelUp)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown = cooldownSkill();
+	const SecondarySkill wisdom(SecondarySkill::WISDOM);
+
+	auto * hero = prepareHeroWithSkills({cooldown, wisdom});
+	ASSERT_NE(hero, nullptr);
+	hero->secSkillsGainedAtLevel[cooldown] = hero->level; // gained on the previous level-up
+
+	GameRandomizer randomizer(*gameState);
+	for(int i = 0; i < 30; ++i)
+	{
+		const auto offered = rollLevelUpOffers(randomizer, hero);
+		EXPECT_FALSE(vstd::contains(offered, cooldown)) << "roll " << i;
+		EXPECT_TRUE(vstd::contains(offered, wisdom)) << "roll " << i;
+	}
+}
+
+TEST_F(HeroSecondarySkillsTest, skillWithOfferCooldownIsOfferedAgainOnceCooldownPassed)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown = cooldownSkill();
+	const SecondarySkill wisdom(SecondarySkill::WISDOM);
+
+	auto * hero = prepareHeroWithSkills({cooldown, wisdom});
+	ASSERT_NE(hero, nullptr);
+	hero->secSkillsGainedAtLevel[cooldown] = hero->level - 1; // gained two level-ups ago, cooldown is 1
+
+	GameRandomizer randomizer(*gameState);
+	int cooldownOffers = 0;
+	for(int i = 0; i < 40; ++i)
+		cooldownOffers += vstd::contains(rollLevelUpOffers(randomizer, hero), cooldown) ? 1 : 0;
+
+	EXPECT_GT(cooldownOffers, 0);
+}
+
+TEST_F(HeroSecondarySkillsTest, longerOfferCooldownWithholdsSkillForMoreLevelUps)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown(SecondarySkill::decode("vcmi-test:offerCooldownTwo"));
+	const SecondarySkill wisdom(SecondarySkill::WISDOM);
+
+	auto * hero = prepareHeroWithSkills({cooldown, wisdom});
+	ASSERT_NE(hero, nullptr);
+	hero->secSkillsGainedAtLevel[cooldown] = hero->level - 1; // gained two level-ups ago, cooldown is 2
+
+	GameRandomizer randomizer(*gameState);
+	for(int i = 0; i < 30; ++i)
+		EXPECT_FALSE(vstd::contains(rollLevelUpOffers(randomizer, hero), cooldown)) << "roll " << i;
+}
+
+TEST_F(HeroSecondarySkillsTest, gainingSkillWithOfferCooldownRecordsHeroLevel)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown = cooldownSkill();
+	const SecondarySkill wisdom(SecondarySkill::WISDOM);
+
+	auto * hero = prepareHeroWithSkills({});
+	ASSERT_NE(hero, nullptr);
+	hero->level = 5;
+
+	hero->setSecSkillLevel(cooldown, MasteryLevel::BASIC, ChangeValueMode::ABSOLUTE);
+	hero->setSecSkillLevel(wisdom, MasteryLevel::BASIC, ChangeValueMode::ABSOLUTE);
+	ASSERT_EQ(hero->secSkillsGainedAtLevel.count(cooldown), 1u);
+	EXPECT_EQ(hero->secSkillsGainedAtLevel.at(cooldown), 5u);
+	EXPECT_EQ(hero->secSkillsGainedAtLevel.count(wisdom), 0u) << "no cooldown, not tracked";
+
+	hero->level = 7;
+	hero->setSecSkillLevel(cooldown, MasteryLevel::ADVANCED, ChangeValueMode::ABSOLUTE);
+	EXPECT_EQ(hero->secSkillsGainedAtLevel.at(cooldown), 7u) << "upgrade refreshes record";
+
+	hero->level = 9;
+	hero->setSecSkillLevel(cooldown, MasteryLevel::ADVANCED, ChangeValueMode::ABSOLUTE);
+	EXPECT_EQ(hero->secSkillsGainedAtLevel.at(cooldown), 7u) << "same mastery is not a gain";
+}
+
+TEST_F(HeroSecondarySkillsTest, skillWithOfferCooldownIsOfferedIfNothingElseCanBeUpgraded)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown = cooldownSkill();
+
+	auto * hero = prepareHeroWithSkills({cooldown});
+	ASSERT_NE(hero, nullptr);
+	hero->secSkillsGainedAtLevel[cooldown] = hero->level;
+
+	GameRandomizer randomizer(*gameState);
+	for(int i = 0; i < 10; ++i)
+		EXPECT_TRUE(vstd::contains(rollLevelUpOffers(randomizer, hero), cooldown)) << "roll " << i;
+}
+
+TEST_F(HeroSecondarySkillsTest, experienceToGainLevelsSpansWholeLevels)
+{
+	startTestGame();
+
+	auto * hero = prepareHeroWithSkills({});
+	ASSERT_NE(hero, nullptr);
+
+	const auto & heroes = *LIBRARY->heroh;
+	EXPECT_EQ(hero->experienceToGainLevels(1), heroes.reqExp(hero->level + 1) - heroes.reqExp(hero->level));
+	EXPECT_EQ(hero->experienceToGainLevels(2), heroes.reqExp(hero->level + 2) - heroes.reqExp(hero->level));
+	EXPECT_EQ(hero->experienceToGainLevels(0), 0u);
+
+	hero->level = heroes.maxSupportedLevel();
+	EXPECT_EQ(hero->experienceToGainLevels(1), 0u);
+}
+
+TEST_F(HeroSecondarySkillsTest, startingSkillsRecordStartingLevel)
+{
+	startTestGame();
+
+	const SecondarySkill cooldown = cooldownSkill();
+
+	CGHeroInstance hero(gameState.get());
+	hero.secSkills = {{cooldown, MasteryLevel::EXPERT}}; // expert, so auto level-up can not upgrade it
+	hero.exp = LIBRARY->heroh->reqExp(5);
+
+	GameRandomizer randomizer(*gameState);
+	hero.initHero(randomizer, HeroTypeID(0), true);
+
+	EXPECT_EQ(hero.level, 5u);
+	ASSERT_EQ(hero.secSkillsGainedAtLevel.count(cooldown), 1u);
+	EXPECT_EQ(hero.secSkillsGainedAtLevel.at(cooldown), 1u);
+}
 
 // Regression test for GitHub issue #7598.
 // A freshly created hero carries a {NONE, -1} "use hero type default skills" marker in

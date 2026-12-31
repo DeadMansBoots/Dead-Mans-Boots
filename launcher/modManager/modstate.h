@@ -11,9 +11,7 @@
 
 #include "../../lib/modding/AIPlugins.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 class ModDescription;
-VCMI_LIB_NAMESPACE_END
 
 /// Class that represent current state of mod in Launcher
 /// Provides Qt-based interface to library class ModDescription
@@ -38,7 +36,9 @@ public:
 	QStringList getScreenshots() const;
 
 	QString getBaseLanguage() const;
-	QStringList getSupportedLanguages() const;
+	/// Returns translation progress into specified language in percents, or -1 if unknown
+	int getTranslationProgress(const QString & language) const;
+	bool hasTranslation(const QString & language) const;
 
 	QMap<QString, QStringList> getChangelog() const;
 
@@ -48,12 +48,13 @@ public:
 	QString getInstalledVersion() const;
 	QString getRepositoryVersion() const;
 	QString getVersion() const;
+	QString getUpdateDate() const;
 	int getGithubStars() const;
 
 	double getDownloadSizeMegabytes() const;
 	size_t getDownloadSizeBytes() const;
 	QString getDownloadSizeFormatted() const;
-	QString getAuthors() const;
+	QStringList getAuthors() const;
 	QString getContact() const;
 	QString getLicenseUrl() const;
 	QString getLicenseName() const;
@@ -62,9 +63,12 @@ public:
 
 	QPair<QString, QString> getCompatibleVersionRange() const;
 
+	/// Returns true if mod repository reported that this mod failed automatic validation
+	bool isValidationFailed() const;
 	bool isSubmod() const;
 	bool isCompatibility() const;
 	bool isTranslation() const;
+	bool isDemoSupport() const;
 
 	bool isVisible() const;
 	bool isHidden() const;

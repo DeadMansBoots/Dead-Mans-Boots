@@ -14,8 +14,6 @@ namespace Load
 class Progress;
 }
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 class ModDescription;
 class CMapGenOptions;
 class JsonNode;
@@ -151,5 +149,3 @@ namespace MapGenerators
 	/// prefix; empty when it said nothing
 	DLL_LINKAGE std::string errorLine(const boost::filesystem::path & logPath);
 }
-
-VCMI_LIB_NAMESPACE_END

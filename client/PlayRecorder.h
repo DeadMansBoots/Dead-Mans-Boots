@@ -12,10 +12,8 @@
 #include "../lib/json/JsonNode.h"
 #include "../lib/constants/EntityIdentifiers.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
 struct CPackForServer;
 struct CPackForClient;
-VCMI_LIB_NAMESPACE_END
 
 /// The play recorder (K, October 8th 2026: "if i do something in game, you all should know about it, even if its changing a system setting
 /// or moving a item into a slot, then out of it"). One JSON line per event in

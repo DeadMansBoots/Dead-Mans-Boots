@@ -173,7 +173,7 @@ QByteArray GameFont::trueType(const QByteArray & fnt, const QString & family, co
 	std::map<uint32_t, int> characters; // code point, glyph
 	for(int c = 32; c < glyphCount; ++c)
 	{
-		const uint32_t codepoint = TextOperations::getUnicodeCodepoint(static_cast<char>(c), encoding);
+		const uint32_t codepoint = TextOperations::getUnicodeCodepoint(static_cast<char>(c), encoding).value_or(0); // none: skipped below
 		if(codepoint >= 32 && codepoint < 0xFFFF && !characters.count(codepoint))
 			characters[codepoint] = c + 1;
 	}

@@ -20,8 +20,6 @@
 #include <mutex>
 #include <set>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 /// SHA-256 (FIPS 180-4). The engine links no cryptography library, and this is all it needs of one.
@@ -477,5 +475,3 @@ std::string AddonCode::trustProblem(const std::string & modID, const boost::file
 		boost::algorithm::join(accepted, ", "));
 	return "its files are not the ones DMB's mod catalog lists";
 }
-
-VCMI_LIB_NAMESPACE_END

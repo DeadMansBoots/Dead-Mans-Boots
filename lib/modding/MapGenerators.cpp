@@ -55,8 +55,6 @@
 #include <windows.h>
 #endif
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 namespace
 {
 /// S699, S701, S702: the generator is a tree of programs (cmd.exe starts node through generate.cmd), and ending the child ends cmd.exe
@@ -185,7 +183,7 @@ void readPhases(const MapGeneratorInfo & generator, const boost::filesystem::pat
 		if(!(fields >> phase.step >> slash >> phase.total >> id) || slash != '/' || phase.step < 1 || phase.total < phase.step)
 			continue;
 		const TextIdentifier textID("vcmi.mapGen.phase." + id);
-		if(LIBRARY && LIBRARY->generaltexth && LIBRARY->generaltexth->identifierExists(textID))
+		if(LIBRARY && LIBRARY->generaltexth.get() && LIBRARY->generaltexth->identifierExists(textID))
 			phase.text = LIBRARY->generaltexth->translate(textID.get());
 		latest = phase;
 	}
@@ -253,7 +251,7 @@ std::optional<MapGeneratorInfo> MapGenerators::read(const ModDescription & mod)
 std::vector<MapGeneratorInfo> MapGenerators::active()
 {
 	std::vector<MapGeneratorInfo> result;
-	if(!LIBRARY || !LIBRARY->modh)
+	if(!LIBRARY || !LIBRARY->modh.get())
 		return result;
 
 	for(const auto & modID : LIBRARY->modh->getActiveMods())
@@ -627,5 +625,3 @@ std::string MapGenerators::errorLine(const boost::filesystem::path & logPath)
 			reason = boost::algorithm::trim_right_copy(line.substr(7));
 	return reason;
 }
-
-VCMI_LIB_NAMESPACE_END

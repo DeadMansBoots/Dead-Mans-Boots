@@ -11,11 +11,12 @@
 #include "GameLettering.h"
 
 #include "CAnimation.h"
-#include "Canvas.h"
-#include "CanvasImage.h"
-#include "IImage.h"
+#include "DmbSdl.h"
 #include "IRenderHandler.h"
-#include "IScreenHandler.h"
+#include "render/Canvas.h"
+#include "render/CanvasImage.h"
+#include "render/IImage.h"
+#include "render/IScreenHandler.h"
 #include "../GameEngine.h"
 
 #include "../../lib/GameLibrary.h"
@@ -25,10 +26,76 @@
 #include "../../lib/texts/TextOperations.h"
 #include "../../lib/vcmi_endian.h"
 
+#ifdef VCMI_SDL3
+#include <SDL3_ttf/SDL_ttf.h>
+#else
 #include <SDL_ttf.h>
+#endif
 
 namespace
 {
+// the calls that have another name in SDL3
+bool startFonts()
+{
+#ifdef VCMI_SDL3
+	return TTF_Init();
+#else
+	return TTF_WasInit() || TTF_Init() == 0;
+#endif
+}
+
+TTF_Font * openFont(const std::pair<std::unique_ptr<ui8[]>, ui64> & data, int size)
+{
+#ifdef VCMI_SDL3
+	return TTF_OpenFontIO(SDL_IOFromConstMem(data.first.get(), data.second), true, static_cast<float>(size));
+#else
+	return TTF_OpenFontRW(SDL_RWFromConstMem(data.first.get(), static_cast<int>(data.second)), 1, size);
+#endif
+}
+
+/// the capital H's top above the line, 0 when the font cannot say
+int capitalTop(TTF_Font * font)
+{
+	int minX = 0;
+	int maxX = 0;
+	int minY = 0;
+	int maxY = 0;
+	int advance = 0;
+#ifdef VCMI_SDL3
+	return TTF_GetGlyphMetrics(font, 'H', &minX, &maxX, &minY, &maxY, &advance) ? maxY : 0;
+#else
+	return TTF_GlyphMetrics32(font, 'H', &minX, &maxX, &minY, &maxY, &advance) == 0 ? maxY : 0;
+#endif
+}
+
+int fontAscent(TTF_Font * font)
+{
+#ifdef VCMI_SDL3
+	return TTF_GetFontAscent(font);
+#else
+	return TTF_FontAscent(font);
+#endif
+}
+
+bool hasLetter(TTF_Font * font, uint32_t c)
+{
+#ifdef VCMI_SDL3
+	return TTF_FontHasGlyph(font, c);
+#else
+	return TTF_GlyphIsProvided32(font, c) != 0;
+#endif
+}
+
+DmbSdl::Surface drawnText(TTF_Font * font, const std::string & text)
+{
+	const SDL_Color white{255, 255, 255, 255};
+#ifdef VCMI_SDL3
+	return DmbSdl::Surface(TTF_RenderText_Blended(font, text.c_str(), text.size(), white));
+#else
+	return DmbSdl::Surface(TTF_RenderUTF8_Blended(font, text.c_str(), white));
+#endif
+}
+
 // the colours of the words the game carves into its gold buttons (RANSHOW, around its S)
 const ColorRGBA CARVED_LETTER(0, 0, 0);
 const ColorRGBA CARVED_EDGE(104, 88, 49);
@@ -66,7 +133,12 @@ GameLettering::Letters GameLettering::letters(EFonts font, const std::string & t
 	Letters result;
 	result.height = bytes[5];
 
-	const std::string encoded = TextOperations::fromUnicode(text, LIBRARY->modh->findResourceEncoding(resource));
+	// the font's glyph of each letter, by the encoding of the mod the font is from (as CBitmapFont reads it)
+	const std::string encoding = LIBRARY->modh->findResourceEncoding(resource);
+	std::map<uint32_t, size_t> glyphOf;
+	for(size_t c = 0; c < glyphs; ++c)
+		if(const auto codepoint = TextOperations::getUnicodeCodepoint(static_cast<char>(c), encoding))
+			glyphOf.emplace(*codepoint, c);
 	struct Placed
 	{
 		int x, width;
@@ -79,9 +151,10 @@ GameLettering::Letters GameLettering::letters(EFonts font, const std::string & t
 	constexpr int GLYPH_RANGE = 255;
 	constexpr int64_t MAX_LETTERING_WIDTH = 65536;
 	int64_t x = 0;
-	for(const char character : encoded)
+	for(size_t at = 0; at < text.size(); at += std::max<size_t>(1, TextOperations::getUnicodeCharacterSize(text[at])))
 	{
-		const size_t c = static_cast<ui8>(character);
+		const auto known = glyphOf.find(TextOperations::getUnicodeCodepoint(text.data() + at, text.size() - at));
+		const size_t c = known == glyphOf.end() ? '?' : known->second;
 		const int before = static_cast<int32_t>(read_le_u32(bytes + widthsAt + c * 12));
 		const int width = static_cast<int32_t>(read_le_u32(bytes + widthsAt + c * 12 + 4));
 		const int after = static_cast<int32_t>(read_le_u32(bytes + widthsAt + c * 12 + 8));
@@ -184,29 +257,30 @@ const ButtonFace * buttonFace(int capitals = CAPITALS)
 	const ResourcePath path("Data/DMBButtonFace.ttf", EResType::TTF_FONT);
 	if(!CResourceHandler::get()->existsResource(path))
 		return nullptr;
-	if(!TTF_WasInit() && TTF_Init() == -1)
+	static const bool fontsStarted = startFonts();
+	if(!fontsStarted)
 		return nullptr;
 	face.data = CResourceHandler::get()->load(path)->readAll();
 	// the type size whose capitals are CAPITALS * factor pixels tall, from the capital H of a large probe
 	constexpr int probe = 200;
-	std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> big(TTF_OpenFontRW(SDL_RWFromConstMem(face.data.first.get(), face.data.second), 1, probe), TTF_CloseFont);
-	int minX = 0, maxX = 0, minY = 0, maxY = 0, advance = 0;
-	if(!big || TTF_GlyphMetrics32(big.get(), 'H', &minX, &maxX, &minY, &maxY, &advance) != 0 || maxY <= 0)
+	std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> big(openFont(face.data, probe), TTF_CloseFont);
+	const int probeTop = big ? capitalTop(big.get()) : 0;
+	if(probeTop <= 0)
 		return nullptr;
-	const int size = std::max(4, static_cast<int>(std::lround(static_cast<double>(capitals * factor) * probe / maxY)));
-	face.font.reset(TTF_OpenFontRW(SDL_RWFromConstMem(face.data.first.get(), face.data.second), 1, size));
+	const int size = std::max(4, static_cast<int>(std::lround(static_cast<double>(capitals * factor) * probe / probeTop)));
+	face.font.reset(openFont(face.data, size));
 	if(!face.font)
 		return nullptr;
 	TTF_SetFontHinting(face.font.get(), TTF_HINTING_NONE);
 	face.factor = factor;
-	face.ascent = TTF_FontAscent(face.font.get());
-	if(TTF_GlyphMetrics32(face.font.get(), 'H', &minX, &maxX, &minY, &maxY, &advance) != 0)
+	face.ascent = fontAscent(face.font.get());
+	face.capHeight = capitalTop(face.font.get());
+	if(face.capHeight <= 0)
 	{
 		// DMB: nothing half made stays cached: the test above took a face with its font set as ready, capital height 0
 		face = ButtonFace();
 		return nullptr;
 	}
-	face.capHeight = maxY;
 	return &face;
 }
 
@@ -266,7 +340,7 @@ GameLettering::ButtonWords GameLettering::buttonWords(const std::string & text, 
 		const size_t length = TextOperations::getUnicodeCharacterSize(trimmed[at]);
 		const uint32_t c = capital(TextOperations::getUnicodeCodepoint(trimmed.data() + at, trimmed.size() - at));
 		at += std::max<size_t>(1, length);
-		if(c == ' ' || (c > ' ' && TTF_GlyphIsProvided32(face->font.get(), c) != 0))
+		if(c == ' ' || (c > ' ' && hasLetter(face->font.get(), c)))
 			capitals += utf8(c);
 		else
 			return result;
@@ -274,10 +348,10 @@ GameLettering::ButtonWords GameLettering::buttonWords(const std::string & text, 
 	if(capitals.empty())
 		return result;
 
-	std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> rendered(TTF_RenderUTF8_Blended(face->font.get(), capitals.c_str(), SDL_Color{255, 255, 255, 255}), SDL_FreeSurface);
+	const auto rendered = drawnText(face->font.get(), capitals);
 	if(!rendered)
 		return result;
-	std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> argb(SDL_ConvertSurfaceFormat(rendered.get(), SDL_PIXELFORMAT_ARGB8888, 0), SDL_FreeSurface);
+	const auto argb = DmbSdl::converted(rendered.get(), SDL_PIXELFORMAT_ARGB8888);
 	if(!argb)
 		return result;
 	const int w = argb->w;

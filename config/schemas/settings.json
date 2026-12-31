@@ -30,9 +30,7 @@
 				"loadingScreen",
 				"language",
 				"gameDataLanguage",
-				"lastSave",
 				"lastSettingsTab",
-				"lastCampaign",
 				"lastDifficulty",
 				"saveFrequency",
 				"notifications",
@@ -42,8 +40,6 @@
 				"hapticFeedback",
 				"longTouchTimeMilliseconds",
 				"autosaveCountLimit",
-				"useSavePrefix",
-				"savePrefix",
 				"saveBeforeVisit",
 				"startTurnAutosave",
 				"enableUiEnhancements",
@@ -71,7 +67,8 @@
 				"chatColourTeam",
 				"chatColourSpectators",
 				"chatFontSize",
-				"chatFadeSeconds"
+				"chatFadeSeconds",
+				"chatInputHistoryLimit"
 			],
 			"properties" : {
 				// DMB (chat console, phase 2): the console window's own settings
@@ -218,25 +215,17 @@
 				},
 				"language" : {
 					"type" : "string",
-					"enum" : [ "english", "belarusian", "bulgarian", "czech", "chinese", "dutch", "filipino", "finnish", "french", "german", "greek", "hungarian", "italian", "japanese", "korean", "latvian", "norwegian", "polish", "portuguese", "romanian", "russian", "serbian", "spanish", "swedish", "turkish", "ukrainian", "vietnamese" ],
+					"enum" : [ "english", "belarusian", "bulgarian", "czech", "chinese", "tchinese", "dutch", "faroese", "filipino", "finnish", "french", "german", "greek", "hungarian", "italian", "japanese", "korean", "latvian", "lithuanian", "norwegian", "polish", "portuguese", "romanian", "russian", "serbian", "spanish", "swedish", "turkish", "ukrainian", "vietnamese" ],
 					"default" : "english"
 				},
 				"gameDataLanguage" : {
 					"type" : "string",
-					"enum" : [ "auto", "english", "belarusian", "bulgarian", "czech", "chinese", "dutch", "filipino", "finnish", "french", "german", "greek", "hungarian", "italian", "japanese", "korean", "latvian", "norwegian", "polish", "portuguese", "romanian", "russian", "serbian", "spanish", "swedish", "turkish", "ukrainian", "vietnamese" ],
+					"enum" : [ "auto", "english", "belarusian", "bulgarian", "czech", "chinese", "tchinese", "dutch", "faroese", "filipino", "finnish", "french", "german", "greek", "hungarian", "italian", "japanese", "korean", "latvian", "lithuanian", "norwegian", "polish", "portuguese", "romanian", "russian", "serbian", "spanish", "swedish", "turkish", "ukrainian", "vietnamese" ],
 					"default" : "auto"
-				},
-				"lastSave" : {
-					"type" : "string",
-					"default" : "NEWGAME"
 				},
 				"lastSettingsTab" : {
 					"type" : "number",
 					"default" : 0
-				},
-				"lastCampaign" : {
-					"type" : "string",
-					"default" : ""
 				},
 				"lastDifficulty" : {
 					"type" : "number",
@@ -277,14 +266,6 @@
 				"autosaveCountLimit" : {
 					"type" : "number",
 					"default": 5
-				},
-				"useSavePrefix" : {
-					"type": "boolean",
-					"default": true
-				},
-				"savePrefix" : {
-					"type": "string",
-					"default": ""
 				},
 				"startTurnAutosave" : {
 					"type": "boolean",
@@ -327,6 +308,10 @@
 					"type" : "number",
 					"default" : 15
 				},
+				"chatInputHistoryLimit" : {
+					"type" : "number",
+					"default" : 10
+				},
 				"enableDiscordRichPresence" : {
 					"type" : "boolean",
 					"default" : true
@@ -366,7 +351,8 @@
 				"resolution",
 				"reservedWidth",
 				"fullscreen",
-				"realFullscreen",
+				"fullscreenExclusive",
+				"windowMaximized",
 				"cursor",
 				"showIntro",
 				"spellbookAnimation",
@@ -379,11 +365,13 @@
 				"cursorScalingFactor",
 				"fontScalingFactor",
 				"upscalingFilter",
+				"upscalingFilterSharpness",
 				"fontUpscalingFilter",
 				"downscalingFilter",
 				"allowPortrait",
 				"asyncUpscaling",
-				"useHdTextures"
+				"useHdTextures",
+				"assetCacheSize"
 			],
 			"properties" : {
 				"resolution" : {
@@ -404,7 +392,11 @@
 					"type" : "boolean",
 					"default" : true
 				},
-				"realFullscreen" : {
+				"fullscreenExclusive" : {
+					"type" : "boolean",
+					"default" : false
+				},
+				"windowMaximized" : {
 					"type" : "boolean",
 					"default" : false
 				},
@@ -423,9 +415,8 @@
 				},
 				"driver" : {
 					"type" : "string",
-					"defaultWindows" : "",
-					"default" : "opengl",
-					"description" : "preferred graphics backend driver name for SDL2"
+					"default" : "",
+					"description" : "preferred graphics backend driver name, empty to let SDL choose"
 				},
 				"displayIndex" : {
 					"type" : "number",
@@ -470,8 +461,13 @@
 				},
 				"upscalingFilter" : {
 					"type" : "string",
-					"enum" : [ "auto", "none", "xbrz2", "xbrz3", "xbrz4" ],
+					"enum" : [ "auto", "none", "xbrz2", "xbrz2rcas", "xbrz3", "xbrz3rcas", "xbrz4", "xbrz4rcas" ],
 					"default" : "auto"
+				},
+				"upscalingFilterSharpness" : {
+					"type" : "number",
+					"default" : 0.2,
+					"description" : "Sharpen strength for upscaling filters that support it (currently AMD FSR RCAS, used by the *rcas filters); 0 is strongest, higher values are weaker"
 				},
 				"downscalingFilter" : {
 					"type" : "string",
@@ -489,6 +485,11 @@
 				"useHdTextures" : {
 					"type" : "boolean",
 					"default" : true
+				},
+				"assetCacheSize" : {
+					"type" : "number",
+					"description" : "Memory budget in MiB for cached images and def files; 0 derives it from system RAM",
+					"default" : 0
 				}
 			}
 		},
@@ -570,7 +571,7 @@
 			"type" : "object",
 			"additionalProperties" : false,
 			"default" : {},
-			"required" : [ "heroMoveTime", "enemyMoveTime", "scrollSpeedPixels", "heroReminder", "quickCombat", "objectAnimation", "terrainAnimation", "forceQuickCombat", "borderScroll", "leftButtonDrag", "rightButtonDrag", "smoothDragging", "backgroundDimLevel", "hideBackground", "backgroundDimSmallWindows", "tileZoom", "minimapShowHeroes", "showMovePath", "turnBarFolded" ],
+			"required" : [ "heroMoveTime", "enemyMoveTime", "scrollSpeedPixels", "heroReminder", "quickCombat", "objectAnimation", "terrainAnimation", "forceQuickCombat", "borderScroll", "leftButtonDrag", "rightButtonDrag", "smoothDragging", "backgroundDimLevel", "hideBackground", "backgroundDimSmallWindows", "tileZoom", "minimapShowIcons", "showMovePath", "replayShowBattles" , "turnBarFolded"],
 			"properties" : {
 				"heroMoveTime" : {
 					"type" : "number",
@@ -635,7 +636,7 @@
 					"type" : "boolean",
 					"default" : false
 				},
-				"minimapShowHeroes" : {
+				"minimapShowIcons" : {
 					"type" : "boolean",
 					"default" : true
 				},
@@ -651,6 +652,10 @@
 				"turnBarFolded" : {
 					"type" : "boolean",
 					"default" : false
+				},
+				"replayShowBattles" : {
+					"type" : "boolean",
+					"default" : true
 				}
 			}
 		},
@@ -658,7 +663,7 @@
 			"type" : "object",
 			"additionalProperties" : false,
 			"default" : {},
-			"required" : [ "speedFactor", "mouseShadow", "cellBorders", "stackRange", "movementHighlightOnHover", "rangeLimitHighlightOnHover", "showQueue", "swipeAttackDistance", "queueSize", "stickyHeroInfoWindows", "enableAutocombatSpells", "endWithAutocombat", "queueSmallSlots", "queueSmallOutside", "enableQuickSpellPanel", "showHealthBar" ],
+			"required" : [ "speedFactor", "mouseShadow", "cellBorders", "stackRange", "movementHighlightOnHover", "rangeLimitHighlightOnHover", "showQueue", "swipeAttackDistance", "queueSize", "stickyHeroInfoWindows", "stackInfoBasicPanel", "enableAutocombatSpells", "enableAutocombatTactics", "endWithAutocombat", "queueSmallSlots", "queueSmallOutside", "enableQuickSpellPanel", "showHealthBar" ],
 			"properties" : {
 				"speedFactor" : {
 					"type" : "number",
@@ -701,7 +706,15 @@
 					"type" : "boolean",
 					"default" : true
 				},
+				"stackInfoBasicPanel" : {
+					"type" : "boolean",
+					"default" : true
+				},
 				"enableAutocombatSpells" : {
+					"type": "boolean",
+					"default": true
+				},
+				"enableAutocombatTactics" : {
 					"type": "boolean",
 					"default": true
 				},
@@ -731,7 +744,7 @@
 			"type" : "object",
 			"additionalProperties" : false,
 			"default" : {},
-			"required" : [ "localHostname", "localPort", "remoteHostname", "remotePort", "seed", "allowRejoin", "allowJoin", "lanDiscovery"],
+			"required" : [ "localHostname", "localPort", "remoteHostname", "remotePort", "seed", "replayRoundsKept", "allowRejoin", "allowJoin", "lanDiscovery"],
 			"properties" : {
 				"localHostname" : {
 					"type" : "string",
@@ -772,6 +785,11 @@
 				"lanDiscovery" : {
 					"type" : "boolean",
 					"default" : true
+				},
+				// number of past game days that stay replayable on top of the current one
+				"replayRoundsKept" : {
+					"type" : "number",
+					"default" : 1
 				}
 			}
 		},
@@ -954,7 +972,7 @@
 				},
 				"loggers" : {
 					"type" : "array",
-					"default" : [ { "domain" : "global", "level" : "trace" }, { "domain" : "rng", "level" : "info" } ],
+					"default" : [ { "domain" : "global", "level" : "trace" }, { "domain" : "rng", "level" : "info" }, { "domain" : "rmg", "level" : "info" } ],
 					"items" : {
 						"type" : "object",
 						"additionalProperties" : false,
@@ -973,11 +991,13 @@
 			"default" : {},
 			"additionalProperties" : false,
 			"required" : [ 
+				"mainWindow",
 				"setupCompleted", 
 				"defaultRepositoryEnabled",
 				"defaultRepositoryURL",
 				"extraRepositoryURL",
 				"extraRepositoryEnabled",
+				"httpProxy",
 				"autoCheckRepositories",
 				"fullModExtraction",
 				"ignoreSslErrors",
@@ -1037,6 +1057,10 @@
 					"type" : "string",
 					"default" : ""
 				},
+				"httpProxy" : {
+					"type" : "string",
+					"default" : ""
+				},
 				"setupCompleted" : {
 					"type" : "boolean",
 					"default" : false
@@ -1090,6 +1114,26 @@
 					"defaultAndroid": false,
 					"defaultDesktop" : true
 
+				},
+				"mainWindow" : {
+					"type" : "object",
+					"default" : {},
+					"additionalProperties" : false,
+					"required" : [ "geometry" ],
+					"properties" : {
+						"geometry" : {
+							"type" : "object",
+							"default" : {},
+							"additionalProperties" : false,
+							"required" : [ "x", "y", "width", "height" ],
+							"properties" : {
+								"x" : { "type" : "integer", "default" : 0 },
+								"y" : { "type" : "integer", "default" : 0 },
+								"width" : { "type" : "integer", "default" : 0 },
+								"height" : { "type" : "integer", "default" : 0 }
+							}
+						}
+					}
 				}
 			}
 		},

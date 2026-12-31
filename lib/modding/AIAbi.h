@@ -11,8 +11,6 @@
 
 #include "../../Global.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 /// DMB: the binary interface between the game and an AI library. A C++ AI shares classes, standard library and Boost types with
 /// the engine, so a library only works with an engine whose shared classes are laid out as they were when it was built. This
 /// number says which layout that is. It is raised in any change that alters a class an AI uses (the interfaces in lib/callback,
@@ -26,10 +24,9 @@ VCMI_LIB_NAMESPACE_BEGIN
 namespace AIAbi
 {
 	// 2: PlayerSettings gained aiAdventure, aiBattle and aiTier (S002, November 7th); an AI reads it through getStartInfo()
-	constexpr int VERSION = 2;
+	// 3: VCMI 1.8.0 (S917): the engine's shared classes changed throughout
+	constexpr int VERSION = 3;
 }
-
-VCMI_LIB_NAMESPACE_END
 
 #ifdef DMB_VERSION_STRING
 #  define DMB_AI_BUILT_FOR DMB_VERSION_STRING
@@ -39,5 +36,5 @@ VCMI_LIB_NAMESPACE_END
 
 /// the two exports an AI library carries: its ABI number, and the DMB version it was built against (for messages only)
 #define DMB_AI_ABI_EXPORTS \
-	extern "C" DLL_EXPORT int GetAiAbiVersion() { return VCMI_LIB_WRAP_NAMESPACE(AIAbi)::VERSION; } \
+	extern "C" DLL_EXPORT int GetAiAbiVersion() { return AIAbi::VERSION; } \
 	extern "C" DLL_EXPORT const char * GetAiBuiltFor() { return DMB_AI_BUILT_FOR; }

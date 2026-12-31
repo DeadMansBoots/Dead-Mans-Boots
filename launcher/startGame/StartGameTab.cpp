@@ -16,16 +16,22 @@
 #include "../helper.h"
 #include "../mainwindow_moc.h"
 #include "../main.h"
+#include "../updates/UpdateChecker.h"
 #include "../updatedialog_moc.h"
+#ifdef VCMI_IOS
+#include "../../ios/iOS_utils.h"
+#endif
 
 #include "../modManager/cmodlistview_moc.h"
 #include "../modManager/hdextractor.h"
 #include "../theme.h"
 
 #include "../../lib/filesystem/Filesystem.h"
+#include "../../lib/GameConstants.h"
 #include "../../lib/VCMIDirs.h"
 #include "../../lib/CConfigHandler.h"
 #include "../../vcmiqt/MessageBox.h"
+#include "../../vcmiqt/convpathqstring.h"
 
 void StartGameTab::changeEvent(QEvent *event)
 {
@@ -73,6 +79,9 @@ StartGameTab::StartGameTab(QWidget * parent)
 
 #ifndef ENABLE_EDITOR
 	ui->buttonGameEditor->hide();
+#elif defined(VCMI_IOS)
+	if(!iOS_utils::isIPad())
+		ui->buttonGameEditor->hide();
 #endif
 
 	if (settings["launcher"]["trackClipboardState"].Bool())
@@ -80,6 +89,8 @@ StartGameTab::StartGameTab(QWidget * parent)
 		auto clipboard = QGuiApplication::clipboard();
 		connect(clipboard, SIGNAL(dataChanged()), this, SLOT(clipboardDataChanged()));
 	}
+
+	connect(Helper::getMainWindow()->getUpdateChecker(), &UpdateChecker::stateChanged, this, &StartGameTab::refreshUpdateStatus);
 }
 
 void StartGameTab::clipboardDataChanged()
@@ -124,11 +135,18 @@ StartGameTab::~StartGameTab()
 
 void StartGameTab::refreshState()
 {
+	bool demoActive = CModListView::isDemoDataPresent();
+
 	refreshGameData();
-	refreshUpdateStatus(EGameUpdateStatus::NOT_CHECKED);//TODO - follow automatic check on startup setting
-	refreshTranslation(Helper::getMainWindow()->getTranslationStatus());
+	refreshUpdateStatus();
+
+	if (!demoActive)
+	{
+		refreshTranslation(Helper::getMainWindow()->getTranslationStatus());
+		refreshMods();
+	}
+
 	refreshPresets();
-	refreshMods();
 
 	if (settings["launcher"]["trackClipboardState"].Bool())
 		clipboardDataChanged();
@@ -147,6 +165,26 @@ void StartGameTab::refreshPresets()
 
 void StartGameTab::refreshGameData()
 {
+	bool demoDataPresent = CModListView::isDemoDataPresent();
+	bool mergedDemoDataPresent = CModListView::isMergedDemoDataPresent();
+
+	ui->buttonInstallGame->setVisible(demoDataPresent || mergedDemoDataPresent);
+#ifdef ENABLE_EDITOR
+	ui->buttonGameEditor->setEnabled(!demoDataPresent);
+#endif
+
+	if (demoDataPresent)
+	{
+		for (QWidget * child : ui->scrollAreaWidgetContents_2->findChildren<QWidget*>())
+			child->setVisible(child == ui->buttonInstallGame);
+		return;
+	}
+
+	ui->scrollArea_2->setVisible(true);
+	// hidden while demo data is present, and no other refresh restores them
+	ui->buttonImportFiles->setVisible(true);
+	ui->buttonHelpImportFiles->setVisible(true);
+
 	// Some players are using pirated version of the game with some of the files missing
 	// leading to broken town hall menu (and possibly other dialogs)
 	// Provide diagnostics to indicate problem with chair-monitor adaptor layer and not with VCMI
@@ -199,8 +237,8 @@ void StartGameTab::refreshTranslation(ETranslationStatus status)
 	ui->buttonInstallTranslation->setVisible(status == ETranslationStatus::NOT_INSTALLLED);
 	ui->buttonInstallTranslationHelp->setVisible(status == ETranslationStatus::NOT_INSTALLLED);
 
-	ui->buttonActivateTranslation->setVisible(status == ETranslationStatus::NOT_INSTALLLED);
-	ui->buttonActivateTranslationHelp->setVisible(status == ETranslationStatus::NOT_INSTALLLED);
+	ui->buttonActivateTranslation->setVisible(status == ETranslationStatus::DISABLED);
+	ui->buttonActivateTranslationHelp->setVisible(status == ETranslationStatus::DISABLED);
 }
 
 void StartGameTab::refreshMods()
@@ -226,22 +264,42 @@ void StartGameTab::refreshMods()
 	ui->buttonInstallHdEditionHelp->setVisible(canInstallHD);
 }
 
-void StartGameTab::refreshUpdateStatus(EGameUpdateStatus status)
+void StartGameTab::refreshUpdateStatus()
 {
-	QString availableVersion; // TODO
+	const UpdateChecker * checker = Helper::getMainWindow()->getUpdateChecker();
 
 	ui->labelTitleEngine->setText("Dead Man's Boots " DMB_RELEASE_TEXT " (VCMI " VCMI_VERSION_STRING ")");
-	// no update feed configured (DMB's own is not published yet): nothing to check against
-	const bool hasUpdateFeed = !settings["launcher"]["updateConfigUrl"].String().empty();
-	ui->buttonUpdateCheck->setVisible(status == EGameUpdateStatus::NOT_CHECKED && hasUpdateFeed);
-	ui->labelUpdateNotFound->setVisible(status == EGameUpdateStatus::NO_UPDATE);
-	ui->labelUpdateAvailable->setVisible(status == EGameUpdateStatus::UPDATE_AVAILABLE);
-	const bool hasHomepage = !Helper::dmbHomepage().isEmpty(); // DMB: both open its releases page
-	ui->buttonOpenChangelog->setVisible(status == EGameUpdateStatus::UPDATE_AVAILABLE && hasHomepage);
-	ui->buttonOpenDownloads->setVisible(status == EGameUpdateStatus::UPDATE_AVAILABLE && hasHomepage);
+	// DMB (S917): the check is our own dialog and our own notice (updatedialog). 1.8.0's checker is off (update channel "none") and sends nothing
+	ui->buttonUpdateCheck->setVisible(!settings["launcher"]["updateConfigUrl"].String().empty());
+	ui->buttonUpdateCheck->setEnabled(true);
+	ui->buttonUpdateAvailable->setVisible(false);
+	ui->labelUpdateStatus->hide();
+	ui->buttonUpdateStatusHelp->setVisible(false);
 
-	if (status == EGameUpdateStatus::UPDATE_AVAILABLE)
-		ui->labelUpdateAvailable->setText(tr("Update to %1 available").arg(availableVersion));
+	switch(checker->getState())
+	{
+		case EUpdateCheckState::DISABLED:
+		case EUpdateCheckState::NOT_CHECKED:
+			ui->buttonUpdateCheck->setText(tr("Check for Updates"));
+			break;
+		case EUpdateCheckState::CHECKING:
+			ui->buttonUpdateCheck->setText(tr("Checking for Updates..."));
+			break;
+		case EUpdateCheckState::FAILED:
+			ui->buttonUpdateCheck->setText(tr("Check for Updates"));
+			ui->labelUpdateStatus->setText(tr("Could not check for updates"));
+			ui->labelUpdateStatus->show();
+			break;
+		case EUpdateCheckState::NO_UPDATE:
+			ui->buttonUpdateCheck->setText(tr("Check for Updates"));
+			ui->labelUpdateStatus->setText(tr("You are using the latest version"));
+			ui->labelUpdateStatus->show();
+			break;
+		case EUpdateCheckState::UPDATE_AVAILABLE:
+			ui->buttonUpdateCheck->setText(tr("Check for Updates"));
+			ui->buttonUpdateAvailable->setText(tr("Update to %1 Available").arg(checker->getUpdate().version));
+			break;
+	}
 }
 
 void StartGameTab::on_buttonGameStart_clicked()
@@ -253,51 +311,147 @@ void StartGameTab::on_buttonGameStart_clicked()
 	startGame({});
 }
 
-void StartGameTab::on_buttonOpenChangelog_clicked()
-{
-	// DMB: its releases carry the changes and the downloads
-	QDesktopServices::openUrl(QUrl(Helper::dmbHomepage() + "/releases"));
-}
-
-void StartGameTab::on_buttonOpenDownloads_clicked()
-{
-	QDesktopServices::openUrl(QUrl(Helper::dmbHomepage() + "/releases"));
-}
-
 void StartGameTab::on_buttonUpdateCheck_clicked()
 {
-	UpdateDialog::showUpdateDialog(true);
+	UpdateDialog::showUpdateDialog(true); // DMB (S917): our own notice; 1.8.0's checker is off
+}
+
+void StartGameTab::on_buttonUpdateAvailable_clicked()
+{
+	Helper::getMainWindow()->switchToUpdateTab();
+}
+
+void StartGameTab::on_buttonUpdateStatusHelp_clicked()
+{
+	MessageBoxCustom::showDialog(this, [this]()
+	{
+		QMessageBox box(QMessageBox::Information, ui->labelUpdateStatus->text(),
+			tr("VCMI could not contact the update server. Make sure that you are connected to the internet and try again later."),
+			QMessageBox::Ok, this);
+		box.setDetailedText(Helper::getMainWindow()->getUpdateChecker()->getErrorMessage());
+		box.exec();
+	});
 }
 
 void StartGameTab::on_buttonGameEditor_clicked()
 {
-	Helper::getMainWindow()->hide();
-	startEditor({});
+	auto mainWindow = Helper::getMainWindow();
+	mainWindow->hide();
+	startEditor({}, mainWindow);
+}
+
+QStringList StartGameTab::selectImportFiles()
+{
+#ifndef VCMI_MOBILE
+	QString filter =
+		tr("All supported files") + " (*.h3m *.vmap *.h3c *.vcmp *.vsgm1 *.zip *.json *.exe);;" +
+		tr("Maps") + " (*.h3m *.vmap);;" +
+		tr("Campaigns") + " (*.h3c *.vcmp);;" +
+		tr("Saves") + " (*.vsgm1);;" +
+		tr("Configs") + " (*.json);;" +
+		tr("Mods") + " (*.zip);;" +
+		tr("Gog files") + " (*.exe)";
+#else
+	//Workaround for sometimes incorrect mime for some extensions (e.g. for exe)
+	QString filter = tr("All files (*.*)");
+#endif
+	return QFileDialog::getOpenFileNames(
+		this,
+		tr("Select files (configs, mods, saves, maps, campaigns, gog files) to install..."),
+		QDir::homePath(),
+		filter);
+}
+
+void StartGameTab::on_buttonInstallGame_clicked()
+{
+	int result = QMessageBox::question(
+		this,
+		tr("Install Heroes III"),
+		tr("VCMI will reopen the game data import page so you can replace the demo with Heroes III Complete or Shadow of Death. Your current demo will remain available until full game data is imported.\n\nDo you want to continue?"),
+		QMessageBox::Yes | QMessageBox::No,
+		QMessageBox::No
+	);
+
+	if (result != QMessageBox::Yes)
+		return;
+
+	Helper::getMainWindow()->enterSetup(true);
+}
+
+QStringList StartGameTab::stageUnreadableFiles(const QStringList & files)
+{
+	QStringList preparedFiles;
+	preparedFiles.reserve(files.size());
+
+	QDir userDataDir(pathToQString(VCMIDirs::get().userDataPath()));
+	const QString importCachePath = userDataDir.filePath("tmp/import-cache");
+
+	QDir importCacheDir(importCachePath);
+	if(importCacheDir.exists() && !importCacheDir.removeRecursively())
+		logGlobal->warn("Failed to cleanup import cache dir: %s", importCachePath.toStdString());
+
+	userDataDir.mkpath("tmp/import-cache");
+	importCacheDir.setPath(importCachePath);
+
+	auto * modView = Helper::getMainWindow()->getModView();
+	modView->showExternalProgress(tr("Preparing selected files for import..."), 0, files.size());
+
+	for(int index = 0; index < files.size(); ++index)
+	{
+		const QString file = files[index];
+		modView->showExternalProgress(tr("Preparing selected files for import... %1/%2").arg(index + 1).arg(files.size()), index, files.size());
+		qApp->processEvents();
+
+		QString importPath = file;
+		QFile sourceFile(file);
+		if(!sourceFile.open(QIODevice::ReadOnly))
+		{
+			QString baseName = QFileInfo(Helper::getRealPath(file)).fileName();
+			if(baseName.isEmpty())
+				baseName = QStringLiteral("import_%1").arg(index + 1);
+
+			QString stagedPath = importCacheDir.filePath(QStringLiteral("%1_%2").arg(index + 1).arg(baseName));
+			int duplicateIndex = 1;
+			while(QFileInfo::exists(stagedPath))
+			{
+				stagedPath = importCacheDir.filePath(QStringLiteral("%1_%2_%3").arg(index + 1).arg(duplicateIndex).arg(baseName));
+				duplicateIndex++;
+			}
+
+			if(!Helper::performNativeCopy(file, stagedPath))
+			{
+				QMessageBox::warning(this, tr("Import failed"), tr("Failed to prepare file for import: %1").arg(Helper::getRealPath(file)));
+				continue;
+			}
+			importPath = stagedPath;
+		}
+
+		preparedFiles << importPath;
+	}
+
+	modView->showExternalProgress(tr("Preparing selected files for import..."), files.size(), files.size());
+	modView->hideExternalProgress();
+	return preparedFiles;
+}
+
+void StartGameTab::importPreparedFiles(const QStringList & files)
+{
+	for(const auto & file : files)
+	{
+		logGlobal->info("Importing file %s", file.toStdString());
+		Helper::getMainWindow()->manualInstallFile(file);
+	}
 }
 
 void StartGameTab::on_buttonImportFiles_clicked()
 {
 	const auto & importFunctor = [this]
 	{
-#ifndef VCMI_MOBILE
-		QString filter =
-			tr("All supported files") + " (*.h3m *.vmap *.h3c *.vcmp *.zip *.json *.exe);;" +
-			tr("Maps") + " (*.h3m *.vmap);;" +
-			tr("Campaigns") + " (*.h3c *.vcmp);;" +
-			tr("Configs") + " (*.json);;" +
-			tr("Mods") + " (*.zip);;" +
-			tr("Gog files") + " (*.exe)";
-#else
-		//Workaround for sometimes incorrect mime for some extensions (e.g. for exe)
-		QString filter = tr("All files (*.*)");
-#endif
-		QStringList files = QFileDialog::getOpenFileNames(this, tr("Select files (configs, mods, maps, campaigns, gog files) to install..."), QDir::homePath(), filter);
+		QStringList files = selectImportFiles();
+		if(files.isEmpty())
+			return;
 
-		for(const auto & file : files)
-		{
-			logGlobal->info("Importing file %s", file.toStdString());
-			Helper::getMainWindow()->manualInstallFile(file);
-		}
+		importPreparedFiles(stageUnreadableFiles(files));
 	};
 
 	// iOS can't display modal dialogs when called directly on button press
@@ -341,6 +495,8 @@ void StartGameTab::on_buttonHelpImportFiles_clicked()
 		" - Heroes III Campaigns (.h3c or .vcmp).\n"
 		" - Heroes III Chronicles using offline backup installer from GOG.com (.exe).\n"
 		" - VCMI mods in zip format (.zip)\n"
+		" - VCMI saves archive in zip format (.zip)\n"
+		" - VCMI save files (.vsgm1)\n"
 		" - VCMI configuration files (.json)\n"
 	);
 
@@ -535,6 +691,9 @@ void StartGameTab::on_buttonPresetDelete_clicked()
 
 void StartGameTab::on_comboBoxModPresets_currentTextChanged(const QString &presetName)
 {
+	if(presetName.isEmpty())
+		return;
+
 	Helper::getMainWindow()->getModView()->activatePreset(presetName);
 }
 

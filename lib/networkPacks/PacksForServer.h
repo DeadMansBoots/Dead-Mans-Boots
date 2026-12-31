@@ -17,8 +17,6 @@
 #include "../DmbChatRouting.h"
 #include "../battle/BattleAction.h"
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 struct DLL_LINKAGE GamePause : public CPackForServer
 {
 	void visitTyped(ICPackVisitor & visitor) override;
@@ -50,13 +48,15 @@ struct DLL_LINKAGE DismissHero : public CPackForServer
 struct DLL_LINKAGE MoveHero : public CPackForServer
 {
 	MoveHero() = default;
-	MoveHero(const std::vector<int3> & path, const ObjectInstanceID & HID, bool Transit)
+	MoveHero(const std::vector<int3> & path, const EPathfindingLayer layer, const ObjectInstanceID & HID, bool Transit)
 		: path(path)
+		, layer(layer)
 		, hid(HID)
 		, transit(Transit)
 	{
 	}
 	std::vector<int3> path;
+	EPathfindingLayer layer;
 	ObjectInstanceID hid;
 	bool transit = false;
 
@@ -67,6 +67,7 @@ struct DLL_LINKAGE MoveHero : public CPackForServer
 	{
 		h & static_cast<CPackForServer &>(*this);
 		h & path;
+		h & layer;
 		h & hid;
 		h & transit;
 	}
@@ -656,7 +657,6 @@ struct DLL_LINKAGE HireHero : public CPackForServer
 	HeroTypeID hid; //available hero serial
 	HeroTypeID nhid; //next hero
 	ObjectInstanceID tid; //town (tavern) id
-	PlayerColor player;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -666,7 +666,6 @@ struct DLL_LINKAGE HireHero : public CPackForServer
 		h & hid;
 		h & nhid;
 		h & tid;
-		h & player;
 	}
 };
 
@@ -683,15 +682,15 @@ struct DLL_LINKAGE BuildBoat : public CPackForServer
 	}
 };
 
-struct DLL_LINKAGE QueryReply : public CPackForServer
+struct DLL_LINKAGE QuestionAnswer : public CPackForServer
 {
-	QueryReply() = default;
-	QueryReply(const QueryID & QID, std::optional<int32_t> Reply)
-		: qid(QID)
+	QuestionAnswer() = default;
+	QuestionAnswer(const QuestionID & QID, std::optional<int32_t> Reply)
+		: questionID(QID)
 		, reply(Reply)
 	{
 	}
-	QueryID qid;
+	QuestionID questionID;
 	std::optional<int32_t> reply;
 
 	void visitTyped(ICPackVisitor & visitor) override;
@@ -699,7 +698,7 @@ struct DLL_LINKAGE QueryReply : public CPackForServer
 	template <typename Handler> void serialize(Handler & h)
 	{
 		h & static_cast<CPackForServer &>(*this);
-		h & qid;
+		h & questionID;
 		h & reply;
 	}
 };
@@ -764,13 +763,15 @@ struct DLL_LINKAGE RequestStatistic : public CPackForServer
 struct DLL_LINKAGE SaveGame : public CPackForServer
 {
 	SaveGame() = default;
-	SaveGame(std::string Fname, bool NotifySuccess)
+	SaveGame(std::string Fname, bool NotifySuccess, int AutosaveCountLimit = 0)
 		: fname(std::move(Fname))
 		, notifySuccess(NotifySuccess)
+		, autosaveCountLimit(AutosaveCountLimit)
 	{
 	}
 	std::string fname;
 	bool notifySuccess = false;
+	int autosaveCountLimit = 0;
 
 	void visitTyped(ICPackVisitor & visitor) override;
 
@@ -779,6 +780,7 @@ struct DLL_LINKAGE SaveGame : public CPackForServer
 		h & static_cast<CPackForServer &>(*this);
 		h & notifySuccess;
 		h & fname;
+		h & autosaveCountLimit;
 	}
 };
 
@@ -809,12 +811,3 @@ struct DLL_LINKAGE PlayerMessage : public CPackForServer
 			channel = EChatChannel::ALL;
 	}
 };
-
-struct DLL_LINKAGE AdvInterfaceReady : public CPackForServer
-{
-	AdvInterfaceReady() = default;
-
-	void visitTyped(ICPackVisitor & cpackVisitor) override;
-};
-
-VCMI_LIB_NAMESPACE_END

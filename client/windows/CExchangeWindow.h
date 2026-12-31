@@ -63,21 +63,22 @@ class CExchangeWindow : public CStatusbarWindow, public IGarrisonHolder, public 
 	void swapArtifactsCallback();
 	void moveUnitsShortcut(bool leftToRight);
 	void backpackShortcut(bool leftHero);
-	void questLogShortcut();
+	void journalShortcut();
 
 	std::array<const CGHeroInstance *, 2> heroInst;
+	QuestionID questionID;
 	std::array<std::shared_ptr<CArtifactsOfHeroMain>, 2> artifs;
 
 	const CGarrisonSlot * getSelectedSlotID() const;
 	/// True when this player does not own the hero, so nothing may be taken from it
 	bool isHeroBlocked(size_t leftRight) const;
 
-	QueryID queryID;
-
 public:
-	CExchangeWindow(ObjectInstanceID hero1, ObjectInstanceID hero2, QueryID queryID);
+	CExchangeWindow(ObjectInstanceID hero1, ObjectInstanceID hero2, QuestionID questionID);
+
+	QuestionID getQuestionID() const { return questionID; }
 	/// DMB: the trade this window answers (an invalid ID for a window opened from a town)
-	QueryID tradeQuery() const { return queryID; }
+	QuestionID tradeQuery() const { return questionID; }
 	/// DMB: the other player closed the shared trade; this window and what was opened from it close
 	void closeTrade();
 

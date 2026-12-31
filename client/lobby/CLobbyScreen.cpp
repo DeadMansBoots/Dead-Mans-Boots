@@ -28,14 +28,14 @@
 #include "../widgets/Buttons.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
 #include "../widgets/TextControls.h"
+#include "../widgets/Images.h"
 #include "../windows/InfoWindows.h"
-#include "../render/Colors.h"
+#include "render/Colors.h"
 #include "../globalLobby/GlobalLobbyClient.h"
 
 #include "../../lib/AsyncRunner.h"
 #include "../../lib/CConfigHandler.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
-#include "../../lib/campaign/CampaignHandler.h"
 #include "../../lib/mapping/CMapInfo.h"
 #include "../../lib/networkPacks/PacksForLobby.h"
 #include "../../lib/rmg/CMapGenOptions.h"
@@ -52,9 +52,9 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 
 	auto initLobby = [&]()
 	{
-		tabSel->callOnSelect = [this](std::shared_ptr<CMapInfo> mapInfo)
+		tabSel->callOnSelect = [this](const std::shared_ptr<ElementInfo> &)
 		{
-			GAME->server().setMapInfo(mapInfo, nullptr);
+			GAME->server().selectScenario(tabSel->getSelection());
 			if(curTab != tabBattleOnlyMode)
 				updateStartButtonState();
 		};
@@ -64,13 +64,13 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 		{
 			toggleTab(tabSel);
 			if (getMapInfo() && getMapInfo()->isRandomMap)
-				GAME->server().setMapInfo(tabSel->getSelectedMapInfo());
+				GAME->server().selectScenario(tabSel->getSelection());
 		});
 
 		buttonOptions = std::make_shared<CButton>(Point(411, 510), AnimationPath::builtin("GSPBUTT.DEF"), LIBRARY->generaltexth->zelp[46], std::bind(&CLobbyScreen::toggleTab, this, tabOpt), EShortcut::LOBBY_ADDITIONAL_OPTIONS);
 		if(settings["general"]["enableUiEnhancements"].Bool())
 		{
-			if(screenType == ESelectionScreen::newGame)
+			if(screenType == ESelectionScreen::newGame && !ENGINE->isDemoData())
 				buttonBattleMode = std::make_shared<CButton>(Point(619, 80), AnimationPath::builtin("GSPButton2Arrow"), CButton::tooltip("", LIBRARY->generaltexth->translate("vcmi.lobby.battleOnlyMode.help")), [this](){
 					updateAfterStateChange(); // creates tabBattleOnlyMode -> cannot created by init of object because GAME->server().isGuest() isn't valid at that point
 					toggleTab(tabBattleOnlyMode);
@@ -78,8 +78,7 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 			buttonExtraOptions = std::make_shared<CButton>(Point(619, 510), AnimationPath::builtin("GSPButton2Arrow"), LIBRARY->generaltexth->zelp[46], std::bind(&CLobbyScreen::toggleTab, this, tabExtraOptions), EShortcut::LOBBY_EXTRA_OPTIONS);
 		}
 	};
-
-	if(screenType != ESelectionScreen::campaignList && isMultiplayerNetworkLobby())
+	if(screenType != ESelectionScreen::campaignList && isMultiplayerNetworkLobby() && !ENGINE->isRoeData())
 	{
 		buttonChat = std::make_shared<CButton>(Point(619, 105), AnimationPath::builtin("GSPBUT2.DEF"), LIBRARY->generaltexth->zelp[48], std::bind(&CLobbyScreen::toggleChat, this), EShortcut::LOBBY_TOGGLE_CHAT);
 		buttonChat->setTextOverlay(card->showChat ? LIBRARY->generaltexth->allTexts[531] : LIBRARY->generaltexth->allTexts[532], FONT_SMALL, Colors::WHITE);
@@ -90,10 +89,14 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 	case ESelectionScreen::newGame:
 	{
 		tabOpt = std::make_shared<OptionsTab>();
-		tabTurnOptions = std::make_shared<TurnOptionsTab>();
+		if(!ENGINE->isRoeData())
+			tabTurnOptions = std::make_shared<TurnOptionsTab>();
 		tabExtraOptions = std::make_shared<ExtraOptionsTab>();
 		tabRand = std::make_shared<RandomMapTab>();
-		tabRand->mapInfoChanged += std::bind(&IServerAPI::setMapInfo, &GAME->server(), _1, _2);
+		tabRand->mapGenOptionsChanged += [](std::shared_ptr<CMapGenOptions> options)
+		{
+			GAME->server().selectScenario(ScenarioSelection{ScenarioSelection::EType::RANDOM_MAP, ""}, options);
+		};
 
 		// DMB: each map generator mod (lib/modding/MapGenerators.h) is another way to make the random map,
 		// beside VCMI's own: a mode. The Random Map button opens the random map window in the mode last
@@ -122,10 +125,13 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 				randomMode = generatorTabs.size();
 		}
 
-		buttonRMG = std::make_shared<CButton>(Point(411, 105), AnimationPath::builtin("GSPBUTT.DEF"), LIBRARY->generaltexth->zelp[47], 0, EShortcut::LOBBY_RANDOM_MAP);
-		buttonRMG->addCallback([this]() { pressRandomMap(); });
+		if(!ENGINE->isRoeData())
+		{
+			buttonRMG = std::make_shared<CButton>(Point(411, 105), AnimationPath::builtin("GSPBUTT.DEF"), LIBRARY->generaltexth->zelp[47], 0, EShortcut::LOBBY_RANDOM_MAP);
+			buttonRMG->addCallback([this]() { pressRandomMap(); });
+		}
 
-		if(!generatorTabs.empty())
+		if(buttonRMG && !generatorTabs.empty())
 		{
 			// over the random map window, whichever mode's it is: after the tabs, so drawn above them
 			const auto help = CButton::tooltipLocalized("vcmi.dmb.randomMode");
@@ -166,14 +172,18 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 	case ESelectionScreen::loadGame:
 	{
 		tabOpt = std::make_shared<OptionsTab>();
-		tabTurnOptions = std::make_shared<TurnOptionsTab>();
+		if(!ENGINE->isRoeData())
+			tabTurnOptions = std::make_shared<TurnOptionsTab>();
 		tabExtraOptions = std::make_shared<ExtraOptionsTab>();
 		buttonStart = std::make_shared<CButton>(Point(411, 535), AnimationPath::builtin("SCNRLOD.DEF"), LIBRARY->generaltexth->zelp[103], std::bind(&CLobbyScreen::start, this, false), EShortcut::LOBBY_LOAD_GAME);
 		initLobby();
 		break;
 	}
 	case ESelectionScreen::campaignList:
-		tabSel->callOnSelect = std::bind(&IServerAPI::setMapInfo, &GAME->server(), _1, nullptr);
+		tabSel->callOnSelect = [this](const std::shared_ptr<ElementInfo> &)
+		{
+			GAME->server().selectScenario(tabSel->getSelection());
+		};
 		buttonStart = std::make_shared<CButton>(Point(411, 535), AnimationPath::builtin("SCNRLOD.DEF"), CButton::tooltip(), std::bind(&CLobbyScreen::start, this, true), EShortcut::LOBBY_BEGIN_CAMPAIGN);
 		break;
 	}
@@ -189,6 +199,22 @@ CLobbyScreen::CLobbyScreen(ESelectionScreen screenType, bool hideScreen)
 		if (wasInLobbyRoom)
 			GAME->server().getGlobalLobby().activateInterface();
 	}, EShortcut::GLOBAL_CANCEL);
+
+	// Make sure scenario selection is centered
+	if(settings["general"]["enableUiEnhancements"].Bool())
+	{
+		if((screenType == ESelectionScreen::newGame || screenType == ESelectionScreen::loadGame) && !ENGINE->isDemoData())
+		{
+			const Point contentOffset(19, 0);
+			for(CIntObject * child : children)
+			{
+				if(!child || child == background.get())
+					continue;
+	
+				child->moveBy(contentOffset);
+			}
+		}
+	}
 
 	if(hideScreen) // workaround to avoid confusing players by custom campaign list displaying for a few ms -> instead of this draw a black screen while "loading"
 	{
@@ -248,7 +274,7 @@ void CLobbyScreen::updateCompatibilityNotice(size_t requiredHumanPlayers)
 		MetaString warningText;
 		warningText.appendTextID("vcmi.lobby.system.hidingIncompatibleMaps");
 		warningText.replaceNumber(requiredHumanPlayers);
-		const std::string warningTextFormatted = warningText.toString();
+		const std::string warningTextFormatted = warningText.toString(&GAME->translator());
 
 		if(lastCompatibilityNotice != warningTextFormatted)
 		{
@@ -491,20 +517,7 @@ void CLobbyScreen::startCampaign()
 	if(!GAME->server().mi)
 		return;
 
-	try {
-		auto ourCampaign = CampaignHandler::getCampaign(GAME->server().mi->fileURI);
-		GAME->server().setCampaignState(ourCampaign);
-	}
-	catch (const std::runtime_error &e)
-	{
-		// handle possible exception on map loading. For example campaign that contains map in unsupported format
-		// for example, wog campaigns or hota campaigns without hota map support mod
-		MetaString message;
-		message.appendTextID("vcmi.client.errors.invalidMap");
-		message.replaceRawString(e.what());
-
-		CInfoWindow::showInfoDialog(message.toString(), {});
-	}
+	GAME->server().startCampaign(GAME->server().mi->fileURI, "");
 }
 
 void CLobbyScreen::startScenario(bool allowOnlyAI)
@@ -536,7 +549,7 @@ void CLobbyScreen::startScenarioGenerator(bool allowOnlyAI)
 				text.appendTextID("vcmi.dmb.mapGenerator.generate.refused");
 				text.replaceRawString(found.name);
 				text.replaceRawString(problem);
-				CInfoWindow::showInfoDialog(text.toString(), {});
+				CInfoWindow::showInfoDialog(text.toString(&GAME->translator()), {});
 				return;
 			}
 			logGlobal->warn("Map generator %s (mod %s) is not one the catalog vouches for: %s; asking the player", found.name, found.modID, problem);
@@ -580,6 +593,10 @@ void CLobbyScreen::startScenarioChecked(bool allowOnlyAI)
 
 void CLobbyScreen::toggleMode(bool host)
 {
+	// hidden lobby goes straight to bonus selection, so the list is never shown
+	if(blackScreen)
+		return;
+
 	tabSel->toggleMode();
 	if(screenType == ESelectionScreen::campaignList)
 	{
@@ -612,9 +629,11 @@ void CLobbyScreen::toggleMode(bool host)
 	if (buttonExtraOptions)
 		buttonExtraOptions->block(!host);
 
+	if (tabOpt)
+		tabOpt->recreate();
+
 	if(GAME->server().mi)
 	{
-		tabOpt->recreate();
 		tabTurnOptions->recreate();
 		tabExtraOptions->recreate();
 	}
@@ -696,18 +715,9 @@ void CLobbyScreen::updateAfterStateChange()
 	bool refiltered = false;
 	if(!compatibilityFilterInitialized || (shouldFilterByPlayerCount && requiredHumanPlayers != lastRequiredHumanPlayers))
 	{
-		// DMB (K, November 4th: "when people join, and it changes the list of scenarios (even if they aren't currently being viewed), it switches the advanced options screen to a scenario's advanced option's screen"):
-		// the first filter chooses the lobby's map as VCMI does (the last one used); a later one, after a player joined or left, only refilters the list and keeps its highlight, it does not send a map.
-		// The host's map changes then only when it is a scenario with too few places for the humans now (VCMI's rule: the list's choice replaces it); a random or generated map never does.
-		const bool quiet = compatibilityFilterInitialized;
-		tabSel->quietSelection = quiet;
-		tabSel->rememberCurrentSelection();
+		// DMB (S917): VCMI 1.8.0's list and its filtering. Ours of November 4th (a join refilters quietly, a guest's list highlights the host's map) is not
+		// carried over yet (.tmp\v180\LOST.md)
 		tabSel->filter(-1, requiredHumanPlayers);
-		tabSel->restoreLastSelection();
-		tabSel->quietSelection = false;
-		const auto lobbyMap = GAME->server().mi;
-		if(quiet && GAME->server().isHost() && lobbyMap && !lobbyMap->isRandomMap && !tabSel->lobbyMapFits(*lobbyMap))
-			GAME->server().setMapInfo(tabSel->getSelectedMapInfo());
 		updateCompatibilityNotice(requiredHumanPlayers);
 		compatibilityFilterInitialized = true;
 		refiltered = true;
@@ -718,6 +728,13 @@ void CLobbyScreen::updateAfterStateChange()
 	{
 		tabBattleOnlyMode = std::make_shared<BattleOnlyModeTab>();
 		tabBattleOnlyMode->setEnabled(false);
+
+		// Make sure scenario selection is centered
+		if(settings["general"]["enableUiEnhancements"].Bool())
+		{
+			if((screenType == ESelectionScreen::newGame || screenType == ESelectionScreen::loadGame) && !ENGINE->isDemoData())
+				tabBattleOnlyMode->moveBy(Point(19, 0));
+		}
 
 		if(GAME->server().battleMode)
 			toggleTab(tabBattleOnlyMode);
@@ -730,15 +747,16 @@ void CLobbyScreen::updateAfterStateChange()
 		info.cheatsAllowed = isMultiplayer ? persistentStorage["startExtraOptions"]["multiPlayer"]["cheatsAllowed"].Bool() : !persistentStorage["startExtraOptions"]["singlePlayer"]["cheatsNotAllowed"].Bool();
 		info.unlimitedReplay = persistentStorage["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["unlimitedReplay"].Bool();
 		info.dwellingsOfferUpgrades = !persistentStorage["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["dwellingsVanilla"].Bool(); // DMB (S632)
-		const auto & current = GAME->server().si->extraOptionsInfo; // (ExtraOptionsInfo.cpp, with its operator==, is not in lib's CMakeLists)
-		if(info.cheatsAllowed != current.cheatsAllowed || info.unlimitedReplay != current.unlimitedReplay || info.dwellingsOfferUpgrades != current.dwellingsOfferUpgrades)
+		info.recordGame = persistentStorage["startExtraOptions"][isMultiplayer ? "multiPlayer" : "singlePlayer"]["recordGame"].Bool();
+		if(info != GAME->server().si->extraOptionsInfo)
 			GAME->server().setExtraOptionsInfo(info);
 	}
 
+	if (tabOpt)
+		tabOpt->recreate();
+
 	if(GAME->server().mi)
 	{
-		if (tabOpt)
-			tabOpt->recreate();
 		if (tabTurnOptions)
 			tabTurnOptions->recreate();
 		if (tabExtraOptions)
@@ -766,10 +784,6 @@ void CLobbyScreen::updateAfterStateChange()
 	
 	if(curTab && curTab == tabRand && GAME->server().si->mapGenOptions)
 		tabRand->setMapGenOptions(GAME->server().si->mapGenOptions);
-
-	// DMB (K, November 4th): a guest's list highlights the host's map when the guest has that file
-	if(GAME->server().isGuest() && screenType == ESelectionScreen::newGame && GAME->server().mi)
-		tabSel->showHostMap(*GAME->server().mi, refiltered);
 
 	// DMB (K, October 9th): whatever the new state did to the page this screen shows, a guest's screen goes back to the host's page
 	showHostView();

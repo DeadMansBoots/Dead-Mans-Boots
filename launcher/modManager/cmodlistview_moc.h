@@ -41,11 +41,8 @@ class CModListView : public QWidget
 	QString activatingPreset;
 	/// DMB (S764): the list of mods whose import is not finished because a download failed; its settings are written again when a retry brings the mod
 	JsonNode unfinishedImport;
-
-	QStringList enqueuedModDownloads;
-
-	/// DMB (S722, K, December 22nd: "Install the ones that worked and offer a "Retry" button for the rest"): what was asked for, so that a file that
-	/// failed can be asked for again
+	// DMB (S917): what the "Retry" button of S722 kept. 1.8.0's download code replaced the part that filled these; they stay empty until Retry is
+	// put back into it (.tmp\v180\LOST.md)
 	struct DownloadRequest
 	{
 		QString file;
@@ -54,20 +51,14 @@ class CModListView : public QWidget
 		qint64 sizeBytes = 0;
 		QString error;
 	};
-	/// the files of the running downloads, by file name
-	QMap<QString, DownloadRequest> requestedDownloads;
-	/// the files that failed since the player was last asked
 	QList<DownloadRequest> failedDownloads;
-	/// installed mods that need a mod whose download failed: switched on when a retry brings it
 	QStringList enableAfterRetry;
-	/// whether something was downloaded and installed since the player was last asked
-	bool othersInstalled = false;
-	/// the mod list as the last refresh installed it: a retried part of the catalog is added to it
 	JsonNode lastRepositoryData;
 
-	/// one box with every file that failed and a "Retry" button; waits while downloads are running
-	void offerRetry();
-
+	QStringList enqueuedModDownloads;
+	QStringList enqueuedDownloadFiles;
+	QHash<QString, QString> enqueuedDownloadDescriptions;
+	QString activeDownloadFile;
 	void setupModModel();
 	void setupFilterModel();
 	void setupModsView();
@@ -83,8 +74,11 @@ class CModListView : public QWidget
 	// find mods unknown to mod list (not present in repo and not installed)
 	QStringList findUnavailableMods(QStringList candidates);
 
-	void installMods(QStringList archives);
+	bool askOverwriteDialog(const QString & windowTitle, const QString & message, int conflictCount, bool & applyToAll, bool & overwriteAll);
+
+	void installMods(QStringList archives, bool removeGithubSuffix);
 	void installMaps(QStringList maps);
+	void installSaves(QStringList saves);
 
 	QString genChangelogText(const ModState & mod);
 	QString genModInfoText(const ModState & mod);
@@ -101,7 +95,7 @@ public:
 	void loadScreenshots();
 	void loadRepositories();
 
-	void reload(const QString& modToSelect = QString());
+	void reload(const QString & modToSelect = QString(), const QStringList & newMods = {});
 
 	void disableModInfo();
 
@@ -156,13 +150,26 @@ public:
 	/// returns true if mod is currently installed
 	bool isModInstalled(const QString & modName);
 
+	static bool isDemoDataPresent();
+	static bool isMergedDemoDataPresent();
+
+	/// offers player to enable "ignoreSslErrors" setting, returns true if it was enabled
+	bool askToIgnoreSslErrors();
+
+protected:
+	void showEvent(QShowEvent * event) override;
+
+public:
 	void downloadMod(const ModState & mod);
 	void downloadFile(QString file, QUrl url, QString description, qint64 sizeBytes = 0);
-	void installFiles(QStringList mods);
+	void installFiles(QStringList mods, bool removeGithubSuffix = false);
 	/// a .dmb package (modManager/dmbpackage.h): its contents are shown and the player is asked before anything is written
 	void installDmbPackage(const QString & path);
 	/// an installed mod as a .dmb package, to a file the player picks
 	void exportDmbPackage(const QString & modName);
+
+	void showExternalProgress(const QString & format, int current, int max);
+	void hideExternalProgress();
 
 public slots:
 	void enableModByName(QString modName);
@@ -172,7 +179,8 @@ private slots:
 	void onCustomContextMenu(const QPoint &point);
 	void dataChanged(const QModelIndex & topleft, const QModelIndex & bottomRight);
 	void modSelected(const QModelIndex & current, const QModelIndex & previous);
-	void downloadProgress(qint64 current, qint64 max);
+	void downloadProgress(QString currentFile, qint64 current, qint64 max);
+	void onDownloadFileFinished(QString fileName);
 	void extractionProgress(qint64 current, qint64 max);
 	void contentExtractionProgress(QString modName, qint64 current, qint64 max);
 	void downloadFinished(QStringList savedFiles, QStringList failedFiles, QStringList errors);

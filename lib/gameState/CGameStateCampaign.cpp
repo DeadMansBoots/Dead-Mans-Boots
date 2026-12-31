@@ -34,8 +34,6 @@
 #include <vstd/RNG.h>
 #include <vcmi/HeroTypeService.h>
 
-VCMI_LIB_NAMESPACE_BEGIN
-
 CampaignHeroReplacement::CampaignHeroReplacement(std::shared_ptr<CGHeroInstance> hero, const ObjectInstanceID & heroPlaceholderId):
 	hero(hero),
 	heroPlaceholderId(heroPlaceholderId)
@@ -75,7 +73,7 @@ std::optional<CampaignScenarioID> CGameStateCampaign::getHeroesSourceScenario() 
 
 void CGameStateCampaign::trimCrossoverHeroesParameters(vstd::RNG & randomGenerator, const CampaignState & campaignState)
 {
-	const CampaignTravel travelOptions = campaignState.scenario(*campaignState.currentScenario()).travelOptions;
+	const CampaignTravel travelOptions = campaignState.getCampaign().scenario(*campaignState.currentScenario()).travelOptions;
 	// TODO this logic (what should be kept) should be part of CScenarioTravel and be exposed via some clean set of methods
 	if(!travelOptions.whatHeroKeeps.experience)
 	{
@@ -183,7 +181,7 @@ void CGameStateCampaign::trimCrossoverHeroesParameters(vstd::RNG & randomGenerat
 	for(auto & hero : campaignHeroReplacements)
 	{
 		// a special case: only the second mission should allow transfering stacks, but the player can choose two alternative missions after the first
-		bool isThirdDragonSlayerMission = boost::starts_with(campaignState.getFilename(), "DATA/SLAYER") && campaignState.conqueredScenarios().size() == 2;
+		bool isThirdDragonSlayerMission = boost::starts_with(campaignState.getCampaign().getFilename(), "DATA/SLAYER") && campaignState.conqueredScenarios().size() == 2;
 		auto shouldSlotBeErased = [&](CStackInstance & j) -> bool		//here slots are erased
 		{
 			return isThirdDragonSlayerMission || !travelOptions.monstersKeptByHero.count(j.getCreatureID());
@@ -367,13 +365,8 @@ void CGameStateCampaign::giveCampaignBonusToHero(CGHeroInstance * hero)
 			const auto & bonusValue = curBonus->getValue<CampaignBonusPrimarySkill>();
 			for(auto skill : PrimarySkill::ALL_SKILLS())
 			{
-				int val = bonusValue.amounts[skill.getNum()];
-				if(val == 0)
-					continue;
-
-				auto currentScenario = *gameState->scenarioOps->campState->currentScenario();
-				auto bb = std::make_shared<Bonus>( BonusDuration::PERMANENT, BonusType::PRIMARY_SKILL, BonusSource::CAMPAIGN_BONUS, val, BonusSourceID(currentScenario), BonusSubtypeID(skill) );
-				hero->addNewBonus(bb);
+				// added to base skill, since only base skills are carried over to next scenario
+				hero->setPrimarySkill(skill, bonusValue.amounts[skill.getNum()], ChangeValueMode::RELATIVE);
 			}
 			break;
 		}
@@ -386,28 +379,33 @@ void CGameStateCampaign::giveCampaignBonusToHero(CGHeroInstance * hero)
 	}
 }
 
+HeroTypeID CGameStateCampaign::getTransformedHeroType(HeroTypeID heroType, const CampaignState & campaignState) const
+{
+	// Dragon's Blood scenario 4 ("Blood Thirsty") turns the crossed-over Mutare into Mutare Drake.
+	if (!campaignState.getCampaign().getMutareDrakeID().hasValue())
+		return heroType;
+	if (!boost::starts_with(campaignState.getCampaign().getFilename(), "DATA/BLOOD") || campaignState.currentScenario()->getNum() != 3)
+		return heroType;
+	if (heroType != HeroTypeID(HeroTypeID::decode("mutare")))
+		return heroType;
+
+	return campaignState.getCampaign().getMutareDrakeID();
+}
+
+void CGameStateCampaign::transformMutareIntoDrakeIfApplicable(CGHeroInstance & hero, const CampaignState & campaignState) const
+{
+	const HeroTypeID newType = getTransformedHeroType(hero.getHeroTypeID(), campaignState);
+	if (newType == hero.getHeroTypeID())
+		return;
+
+	hero.setHeroType(newType);
+	hero.setPrimarySkill(PrimarySkill::ATTACK, 4, ChangeValueMode::RELATIVE);
+	hero.setPrimarySkill(PrimarySkill::DEFENSE, 4, ChangeValueMode::RELATIVE);
+}
+
 void CGameStateCampaign::replaceHeroesPlaceholders()
 {
 	auto campaignState = gameState->scenarioOps->campState;
-
-	// Dragon's Blood scenario 4 ("Blood Thirsty") turns the crossed-over Mutare into Mutare Drake.
-	// Neither the campaign header bonuses nor this map's disposedHeroes carry this transformation -
-	// it is a hardcoded rule of the original campaign, same as the Yog Wizard / Gem Sorceress cases below.
-	// Resolved directly from config (not cached campaign-header state) so it also applies when resuming
-	// a save made mid-scenario-3, whose in-memory campaign header was deserialized rather than re-parsed.
-	bool becomesMutareDrake = false;
-	HeroTypeID mutareID;
-	HeroTypeID mutareDrakeID;
-	if (boost::starts_with(campaignState->getFilename(), "DATA/BLOOD") && campaignState->currentScenario()->getNum() == 3)
-	{
-		const JsonNode & overrides = LIBRARY->mapFormat->campaignOverrides(campaignState->getFilename());
-		if (!overrides["heroMutareDrake"].isNull())
-		{
-			mutareID = HeroTypeID(HeroTypeID::decode("mutare"));
-			mutareDrakeID = HeroTypeID(*LIBRARY->identifiersHandler->getIdentifier("hero", overrides["heroMutareDrake"]));
-			becomesMutareDrake = true;
-		}
-	}
 
 	for(const auto & campaignHeroReplacement : campaignHeroReplacements)
 	{
@@ -428,25 +426,14 @@ void CGameStateCampaign::replaceHeroesPlaceholders()
 			}
 		}
 
-		if (becomesMutareDrake && heroToPlace->getHeroTypeID() == mutareID)
-		{
-			heroToPlace->setHeroType(mutareDrakeID);
-
-			CampaignScenarioID currentScenario = *campaignState->currentScenario();
-			for (auto skill : {PrimarySkill::ATTACK, PrimarySkill::DEFENSE})
-			{
-				auto bonus = std::make_shared<Bonus>(BonusDuration::PERMANENT, BonusType::PRIMARY_SKILL,
-					BonusSource::CAMPAIGN_BONUS, 4, BonusSourceID(currentScenario), BonusSubtypeID(skill));
-				heroToPlace->addNewBonus(bonus);
-			}
-		}
+		transformMutareIntoDrakeIfApplicable(*heroToPlace, *campaignState);
 
 		if(heroPlaceholder->tempOwner.isValidPlayer())
 			heroToPlace->tempOwner = heroPlaceholder->tempOwner;
 
 		heroToPlace->setAnchorPos(heroPlaceholder->anchorPos());
 		heroToPlace->setHeroType(heroToPlace->getHeroTypeID());
-		heroToPlace->appearance = heroToPlace->getObjectHandler()->getTemplates().front();
+		heroToPlace->appearance = heroToPlace->getObjectHandler().getTemplates().front();
 		heroToPlace->instanceName = heroPlaceholder->instanceName;
 
 		gameState->map->replaceObject(campaignHeroReplacement.heroPlaceholderId, heroToPlace);
@@ -478,10 +465,10 @@ void CGameStateCampaign::transferMissingArtifacts(const CampaignTravel & travelO
 		auto donorHero = campaignHeroReplacement.hero;
 
 		if (!donorHero)
-			throw std::runtime_error("Failed to find hero to take artifacts from! Scenario: " + gameState->map->name.toString());
+			throw std::runtime_error("Failed to find hero to take artifacts from!");
 
 		// process in reverse - 2nd artifact from a backpack must be processed before 1st one to avoid invalidation of artifact positions
-		for (auto const & artLocation : boost::adaptors::reverse(campaignHeroReplacement.transferrableArtifacts))
+		for (auto const & artLocation : std::views::reverse(campaignHeroReplacement.transferrableArtifacts))
 		{
 			auto * artifact = donorHero->getArt(artLocation);
 
@@ -536,9 +523,9 @@ void CGameStateCampaign::generateCampaignHeroesToReplace()
 			continue;
 		}
 
-		auto hero = campaignState->crossoverDeserialize(node, gameState->map.get());
+		auto hero = CampaignState::crossoverDeserialize(node, gameState->map.get());
 
-		logGlobal->info("Hero crossover: Loading placeholder for %d (%s)", hero->getHeroType(), hero->getNameTranslated());
+		logGlobal->info("Hero crossover: Loading placeholder for %d (%s)", hero->getHeroType(), hero->getNameTextID());
 
 		campaignHeroReplacements.emplace_back(hero, placeholder->id);
 	}
@@ -548,7 +535,7 @@ void CGameStateCampaign::generateCampaignHeroesToReplace()
 	if (lastScenario)
 	{
 		// sort hero placeholders descending power
-		boost::range::sort(placeholdersByPower, [](const CGHeroPlaceholder * a, const CGHeroPlaceholder * b)
+		std::ranges::sort(placeholdersByPower, [](const CGHeroPlaceholder * a, const CGHeroPlaceholder * b)
 		{
 			return *a->powerRank > *b->powerRank;
 		});
@@ -571,10 +558,10 @@ void CGameStateCampaign::generateCampaignHeroesToReplace()
 			if (!gameState->players.at(placeholder->getOwner()).isHuman())
 				continue;
 
-			auto hero = campaignState->crossoverDeserialize(*nodeListIter, gameState->map.get());
+			auto hero = CampaignState::crossoverDeserialize(*nodeListIter, gameState->map.get());
 			nodeListIter++;
 
-			logGlobal->info("Hero crossover: Loading placeholder as %d (%s)", hero->getHeroType(), hero->getNameTranslated());
+			logGlobal->info("Hero crossover: Loading placeholder as %d (%s)", hero->getHeroType(), hero->getNameTextID());
 
 			campaignHeroReplacements.emplace_back(hero, placeholder->id);
 		}
@@ -582,7 +569,7 @@ void CGameStateCampaign::generateCampaignHeroesToReplace()
 		// Add remaining heroes without placeholders - to transfer their artifacts to placed heroes
 		for (;nodeListIter != nodeList.end(); ++nodeListIter)
 		{
-			auto hero = campaignState->crossoverDeserialize(*nodeListIter, gameState->map.get());
+			auto hero = CampaignState::crossoverDeserialize(*nodeListIter, gameState->map.get());
 			campaignHeroReplacements.emplace_back(hero, ObjectInstanceID::NONE);
 		}
 	}
@@ -624,9 +611,10 @@ void CGameStateCampaign::initHeroes()
 		}
 		else //specific hero
 		{
+			const HeroTypeID targetedHero = getTransformedHeroType(chosenBonus->getTargetedHero(), *gameState->scenarioOps->campState);
 			for (auto & hero : heroes)
 			{
-				if (hero->getHeroTypeID().getNum() == chosenBonus->getTargetedHero())
+				if (hero->getHeroTypeID() == targetedHero)
 				{
 					giveCampaignBonusToHero(hero);
 					break;
@@ -636,16 +624,16 @@ void CGameStateCampaign::initHeroes()
 	}
 
 	auto campaignState = gameState->scenarioOps->campState;
-	if (campaignState->getYogWizardID().hasValue() && boost::starts_with(campaignState->getFilename(), "DATA/YOG") && campaignState->currentScenario()->getNum() == 2)
+	if (campaignState->getCampaign().getYogWizardID().hasValue() && boost::starts_with(campaignState->getCampaign().getFilename(), "DATA/YOG") && campaignState->currentScenario()->getNum() == 2)
 	{
-		auto * yog = gameState->getUsedHero(campaignState->getYogWizardID());
+		auto * yog = gameState->getUsedHero(campaignState->getCampaign().getYogWizardID());
 		if(!yog)
 			throw std::runtime_error("Failed to find Yog to give him the Angelic Alliance!");
 		assert(yog->isCampaignYog());
 		gameState->giveHeroArtifact(yog, ArtifactID::ANGELIC_ALLIANCE);
 	}
 
-	transferMissingArtifacts(campaignState->scenario(*campaignState->currentScenario()).travelOptions);
+	transferMissingArtifacts(campaignState->getCampaign().scenario(*campaignState->currentScenario()).travelOptions);
 }
 
 void CGameStateCampaign::initStartingResources()
@@ -710,7 +698,7 @@ void CGameStateCampaign::initTowns()
 	{
 		auto town = gameState->getTown(townID);
 
-		PlayerState * owner = gameState->getPlayerState(town->getOwner());
+		PlayerState * owner = gameState->tryGetPlayerState(town->getOwner());
 		if (!owner)
 			continue;
 
@@ -726,7 +714,7 @@ void CGameStateCampaign::initTowns()
 
 		if (bonusValue.buildingH3M.hasValue())
 		{
-			auto mapping = LIBRARY->mapFormat->getMapping(gameState->scenarioOps->campState->getFormat());
+			auto mapping = LIBRARY->mapFormat->getMapping(gameState->scenarioOps->campState->getCampaign().getFormat());
 			newBuilding = mapping.remapBuilding(town->getFactionID(), bonusValue.buildingH3M);
 		}
 
@@ -762,7 +750,5 @@ bool CGameStateCampaign::playerHasStartingHero(PlayerColor playerColor) const
 
 std::unique_ptr<CMap> CGameStateCampaign::getCurrentMap()
 {
-	return gameState->scenarioOps->campState->getMap(CampaignScenarioID::NONE, gameState);
+	return gameState->scenarioOps->campState->getCurrentMap(gameState);
 }
-
-VCMI_LIB_NAMESPACE_END

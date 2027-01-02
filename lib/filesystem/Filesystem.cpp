@@ -23,6 +23,8 @@
 #include "../modding/ModScope.h"
 
 CResourceHandler CResourceHandler::baseFilesystem;
+/// what was added to "data" of the base filesystem beside the game's own files, in order
+static std::vector<std::string> addedData;
 const CResourceHandler * CResourceHandler::currentFilesystem = nullptr;
 
 CFilesystemGenerator::CFilesystemGenerator(std::string prefix, bool extractArchives):
@@ -213,6 +215,7 @@ void CResourceHandler::destroy()
 {
 	assert(currentFilesystem == nullptr);
 	baseFilesystem.knownLoaders.clear();
+	addedData.clear();
 	baseFilesystem.emptyLoader.reset();
 }
 
@@ -263,6 +266,11 @@ std::unique_ptr<CResourceHandler> CResourceHandler::createLibraryFilesystem(cons
 		else
 			result->knownLoaders[modName] = baseFilesystem.emptyLoader;
 	}
+	// S1001: since 1.8 a library has files of its own, so what the game adds while it runs (an inactive menu mod's files, the player's enlarged
+	// menu pictures and loading screens) has to be taken over, or nothing finds it
+	for (const auto & added : addedData)
+		if (!result->knownLoaders.contains(added))
+			data->addLoader(base.at(added), false);
 
 	auto root = std::make_shared<CFilesystemList>();
 	root->addLoader(base.at("initial"), false);
@@ -314,6 +322,12 @@ void CResourceHandler::addFilesystem(const std::string & parent, const std::stri
 	assert(list);
 	knownLoaders[identifier] = std::move(loader);
 	list->addLoader(knownLoaders[identifier], false);
+
+	if(parent != "data" || identifier == ModScope::scopeBuiltin())
+		return;
+	addedData.push_back(identifier);
+	if(currentFilesystem && currentFilesystem->knownLoaders.contains(parent)) // the active library's own list, see createLibraryFilesystem
+		dynamic_cast<CFilesystemList &>(*currentFilesystem->knownLoaders.at(parent)).addLoader(knownLoaders[identifier], false);
 }
 
 bool CResourceHandler::removeFilesystem(const std::string & parent, const std::string & identifier)
@@ -329,6 +343,9 @@ bool CResourceHandler::removeFilesystem(const std::string & parent, const std::s
 	auto * list = dynamic_cast<CFilesystemList *>(knownLoaders.at(parent).get());
 	assert(list);
 	list->removeLoader(knownLoaders[identifier].get());
+	vstd::erase(addedData, identifier);
+	if(currentFilesystem && currentFilesystem->knownLoaders.contains(parent))
+		dynamic_cast<CFilesystemList &>(*currentFilesystem->knownLoaders.at(parent)).removeLoader(knownLoaders[identifier].get());
 	knownLoaders.erase(identifier);
 	return true;
 }

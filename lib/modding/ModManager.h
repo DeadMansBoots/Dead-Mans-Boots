@@ -144,10 +144,12 @@ class DLL_LINKAGE ModManager : boost::noncopyable
 	std::unique_ptr<ModDependenciesResolver> depedencyResolver;
 
 	void generateLoadOrder(TModList desiredModList);
-	void eraseMissingModsFromPreset();
+	/// DMB (S999): what of the saved choice is installed and readable; the saved choice itself is never cut down to it
+	TModList presetModsPresent() const;
 	void addNewModsToPreset();
 	void syncDemoModState();
-	void updatePreset(const ModDependenciesResolver & newData);
+	/// `ranBefore`: the mods that ran before the player switched something; only those leave the saved choice when they stop running
+	void updatePreset(const ModDependenciesResolver & newData, const TModList & ranBefore = {});
 
 	TModList getInstalledValidMods() const;
 	/// Returns mod and all mods it depends on, directly or not. Includes dependencies that are not installed, but not their own dependencies
@@ -168,6 +170,9 @@ public:
 	const ModDescription & getModDescription(const TModID & modID) const;
 	const TModList & getActiveMods() const;
 	TModList getAllMods() const;
+
+	/// DMB (S999): the player's own choice in the active mod set, whether or not the mod is installed or can run right now
+	bool isModChosen(const TModID & modID) const;
 
 	bool isModSettingActive(const TModID & rootModID, const TModID & modSettingID) const;
 	std::map<TModID, bool> getModSettings(const TModID & rootModID) const;

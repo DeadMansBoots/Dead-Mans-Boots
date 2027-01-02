@@ -31,6 +31,10 @@ class NetworkLagCompensator final : public IGameServer, public INetworkConnectio
 
 	/// Reverts all unconfirmed predictions, newest first, so packs received from server can be applied on top of confirmed state
 	void rollbackAllPredictions();
+	/// DMB (S1009): true for a pack that changes nothing the foretold steps stood on
+	bool leavesPredictionsAlone(const CPackForClient & pack) const;
+	/// DMB (S1009): what a pack left alone uncovers for our team is no longer hidden when a foretold step is taken back
+	void keepWhatOthersUncovered(const CPackForClient & pack);
 
 	// IGameServer impl
 	void setState(EServerState value) override;
@@ -51,4 +55,7 @@ public:
 
 	void tryPredictReply(const CPackForServer & request);
 	bool verifyReply(CPackForClient & reply);
+
+	/// DMB (S1009): set while foretold steps are being taken back, so that this is not read as the hero leaving the path
+	static inline bool undoing = false;
 };

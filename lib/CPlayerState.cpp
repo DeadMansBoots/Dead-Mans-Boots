@@ -15,6 +15,7 @@
 #include "mapObjects/CGHeroInstance.h"
 #include "mapObjects/CGTownInstance.h"
 #include "gameState/CGameState.h"
+#include "DmbSeatColours.h"
 #include "gameState/QuestInfo.h"
 #include "texts/CGeneralTextHandler.h"
 #include "json/JsonNode.h"
@@ -71,7 +72,7 @@ std::string PlayerState::getNameTranslated() const
 
 std::string PlayerState::getNameTextID() const
 {
-	return TextIdentifier("core.plcolors", color.getNum()).get();
+	return TextIdentifier("core.plcolors", DmbSeatColours::shown(color).getNum()).get(); // S1007: the color the seat is drawn in
 }
 
 void PlayerState::registerIcons(const IconRegistar & cb) const

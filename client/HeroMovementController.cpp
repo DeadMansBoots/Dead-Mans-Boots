@@ -18,6 +18,7 @@
 #include "Client.h"
 #include "CServerHandler.h"
 #include "GameInstance.h"
+#include "netlag/NetworkLagCompensator.h"
 #include "gui/CursorHandler.h"
 #include "mapView/mapHandler.h"
 #include "media/ISoundPlayer.h"
@@ -128,6 +129,15 @@ void HeroMovementController::updatePath(const CGHeroInstance * hero, const TryMo
 
 	assert(GAME->interface()->makingTurn || (GAME->server().client && GAME->server().client->observerMode.load()));
 
+	// DMB (S1009): a foretold step taken back is not the hero leaving the path (1.8.0 read it so and erased the path, and the walk stopped).
+	// The tile the step came from goes back onto it, and the server's own step takes it off again.
+	if(NetworkLagCompensator::undoing)
+	{
+		if(details.start != details.end)
+			GAME->interface()->localState->restoreLastNode(hero, hero->convertToVisitablePos(details.end));
+		return;
+	}
+
 	bool directlyAttackingCreature = details.attackedFrom.isValid() && GAME->interface()->localState->getPath(hero).lastNode().coord == details.attackedFrom;
 
 	int3 desiredTarget = GAME->interface()->localState->getPath(hero).nextNode().coord;
@@ -186,7 +196,9 @@ void HeroMovementController::onTryMoveHero(const CGHeroInstance * hero, const Tr
 
 	if(details.stopMovement())
 	{
-		if(duringMovement)
+		// DMB (S1009): only the walking hero's own step ends the walk. Stock ends ours on any hero's visit from the next tile or refused step
+		// that we can see, so another player taking a pile stopped our hero on the way
+		if(duringMovement && hero == currentlyMovingHero)
 			endMove(hero);
 		return;
 	}

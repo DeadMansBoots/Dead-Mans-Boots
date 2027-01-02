@@ -72,6 +72,17 @@ bool PlayerLocalState::setPath(const CGHeroInstance * h, const int3 & destinatio
 	return true;
 }
 
+void PlayerLocalState::restoreLastNode(const CGHeroInstance * h, const int3 & tile)
+{
+	if(!hasPath(h))
+		return;
+
+	auto & path = paths[h];
+	CGPathNode node = path.nodes.back();
+	node.coord = tile;
+	path.nodes.push_back(node);
+}
+
 void PlayerLocalState::removeLastNode(const CGHeroInstance * h)
 {
 	assert(hasPath(h));

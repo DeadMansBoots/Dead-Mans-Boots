@@ -14,6 +14,8 @@
 #include "../gui/Shortcut.h"
 #include "../gui/WindowHandler.h"
 #include "../render/Colors.h"
+#include "render/IImage.h"
+#include "render/IRenderHandler.h"
 #include "../widgets/Buttons.h"
 #include "../widgets/GraphicalPrimitiveCanvas.h"
 #include "../widgets/TextControls.h"
@@ -22,8 +24,10 @@
 #include "render/IScreenHandler.h"
 
 #include "../../lib/GameLibrary.h"
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/TerrainHandler.h"
 #include "../../lib/VCMIDirs.h"
+#include "../../lib/filesystem/Filesystem.h"
 #include "../../lib/modding/IdentifierStorage.h"
 #include "../../lib/modding/ModScope.h"
 #include "../../lib/modding/AddonCode.h"
@@ -89,6 +93,44 @@ constexpr size_t MAX_KEPT = 64;
 std::map<std::string, JsonNode> shownLayouts;
 std::string cardKey;
 int shownSerial = 0;
+/// main thread only: the chosen template's stored pictures for the lobby card, one a level (S1004)
+std::vector<std::string> cardStored;
+
+/// S1004 (December 31st, "MAP PREVIEW BREAKS"): the card stood as an empty dark square while the generator worked, and for good when it made no layout.
+/// The generator module's own pictures of the template stand there instead: the first frame of its gallery that has every level, else its one picture,
+/// else the same of Classic (which is also what Random shows)
+std::vector<std::string> storedPictures(const std::string & chosen, int levels)
+{
+	std::string slug; // the file name of a template's pictures, as MapGenTab's pictureSlug makes it
+	for(const unsigned char c : chosen)
+	{
+		if(std::isalnum(c))
+			slug += static_cast<char>(std::tolower(c));
+		else if(c != '\'' && !slug.empty() && slug.back() != '_')
+			slug += '_';
+	}
+	while(!slug.empty() && slug.back() == '_')
+		slug.pop_back();
+	const auto exists = [](const std::string & image) { return CResourceHandler::get()->existsResource(ImagePath::builtin("SPRITES/" + image)); };
+	for(const std::string & name : {slug, std::string("classic")})
+	{
+		if(name.empty())
+			continue;
+		const std::string whole = "mapgen/preview/" + name;
+		for(int frame = 1; frame <= 30; ++frame)
+		{
+			const std::string stem = whole + (frame < 10 ? "/0" : "/") + std::to_string(frame) + "-";
+			std::vector<std::string> found{stem + "surface"};
+			if(levels > 1)
+				found.push_back(stem + "underground");
+			if(std::all_of(found.begin(), found.end(), exists))
+				return found;
+		}
+		if(exists(whole))
+			return {whole};
+	}
+	return {};
+}
 
 const JsonNode & layoutFor(const std::string & key)
 {
@@ -197,9 +239,15 @@ void work()
 			logGlobal->warn("Map preview: %s: an unknown error", job.generator.name);
 		}
 
-		// kept under its key, an empty one too (a run that failed is not run again for the same settings)
-		ENGINE->dispatchMainThread([key = job.key, layout]()
+		// kept under its key. A menu's run that failed is kept empty too, not run again for the same settings; the card's may be asked again (S1004)
+		ENGINE->dispatchMainThread([key = job.key, card = job.card, layout]()
 		{
+			if(card && !layout["layout"].isVector())
+			{
+				std::lock_guard guard(pending().lock);
+				pending().asked.erase(key);
+				return;
+			}
 			if(shownLayouts.size() >= MAX_KEPT)
 			{
 				shownLayouts.clear();
@@ -230,8 +278,19 @@ bool MapGenPreview::applies(const CMapGenOptions & options)
 void MapGenPreview::request(const CMapGenOptions & options, const StartInfo & start)
 {
 	const std::string key = requestWith(options, start, {});
-	if(!key.empty())
-		cardKey = key;
+	if(key.empty())
+		return;
+	if(key != cardKey)
+		shownSerial++; // other settings: the last layout is not theirs, the card is drawn again (S1004)
+	cardKey = key;
+	const JsonNode & settings = options.getExternalSettings();
+	const JsonNode & chosen = settings["map"]["template"];
+	auto stored = storedPictures(chosen.isString() ? chosen.String() : std::string(), options.getLevels());
+	if(stored != cardStored)
+	{
+		cardStored = std::move(stored);
+		shownSerial++; // another template or level count: the card is drawn again
+	}
 }
 
 std::string MapGenPreview::requestWith(const CMapGenOptions & options, const StartInfo & start, const std::map<std::string, std::string> & replaced)
@@ -361,9 +420,21 @@ ColorRGBA fillOf(const std::string & kind)
 	return ColorRGBA(168, 158, 136); // standard: open land
 }
 
-/// the game's player colours, as the template previews draw them; player 1 is red
-ColorRGBA playerColor(const std::string & name)
+/// the colors the seats are drawn in right now: a picture made before one was changed is made again (S1007)
+std::vector<PlayerColor> seatColors()
 {
+	std::vector<PlayerColor> colors;
+	for(int seat = 0; seat < PlayerColor::PLAYER_LIMIT_I; ++seat)
+		colors.push_back(DmbSeatColours::shown(PlayerColor(seat)));
+	return colors;
+}
+
+/// the game's player colours, as the template previews draw them; player 1 is red. The layout names a start by its seat, which is drawn in
+/// the color picked for it (S1007)
+ColorRGBA playerColor(const std::string & seatName)
+{
+	const PlayerColor seat(PlayerColor::decode(seatName));
+	const std::string name = seat.isValidPlayer() ? DmbSeatColours::shown(seat).toString() : seatName;
 	static const std::map<std::string, ColorRGBA> colors = {
 		{"red", ColorRGBA(255, 0, 0)}, {"blue", ColorRGBA(49, 82, 255)}, {"tan", ColorRGBA(156, 115, 82)}, {"green", ColorRGBA(66, 148, 41)},
 		{"orange", ColorRGBA(255, 132, 0)}, {"purple", ColorRGBA(140, 41, 165)}, {"teal", ColorRGBA(8, 156, 165)}, {"pink", ColorRGBA(198, 123, 140)}};
@@ -644,9 +715,29 @@ void MapGenPreviewBox::redrawPanels()
 	drawnSerial = shownSerial;
 	drawnScale = scale;
 	drawnSize = Point(pos.w, pos.h);
+	drawnColors = seatColors();
+	standIn.clear();
 	const JsonNode & shownLayout = layoutFor(key);
 	if(!shownLayout["layout"].isVector() || shownLayout["layout"].Vector().empty())
+	{
+		// S1004: on the lobby card the template's stored pictures stand here until the live one is ready, and stay when none can be made
+		if(!drawEmpty || !key.empty() || onlyLevel >= 0 || cardStored.empty())
+			return;
+		const int count = static_cast<int>(cardStored.size());
+		const int side = std::max(8, std::min(pos.h, (pos.w - 4 * (count - 1)) / count));
+		for(int level = 0; level < count; ++level)
+		{
+			auto image = ENGINE->renderHandler().loadImage(ImagePath::builtin(cardStored[level]), EImageBlitMode::OPAQUE);
+			if(!image || image->width() <= 0 || image->height() <= 0)
+				continue;
+			const double fit = std::min(static_cast<double>(side) / image->width(), static_cast<double>(side) / image->height());
+			const Point size(std::max(1, static_cast<int>(image->width() * fit + 0.5)), std::max(1, static_cast<int>(image->height() * fit + 0.5)));
+			image->scaleTo(size, EScalingAlgorithm::BILINEAR);
+			const int left = pos.w - (side * count + 4 * (count - 1)) + level * (side + 4);
+			standIn.emplace_back(image, Point(left + (side - size.x) / 2, (pos.h - size.y) / 2));
+		}
 		return;
+	}
 	const size_t levels = shownLayout["layout"].Vector().size();
 	if(onlyLevel >= 0)
 	{
@@ -672,11 +763,16 @@ void MapGenPreviewBox::redrawPanels()
 
 void MapGenPreviewBox::showAll(Canvas & to)
 {
-	if(drawnSerial != shownSerial || drawnScale != ENGINE->screenHandler().getScalingFactor() || drawnSize != Point(pos.w, pos.h))
+	if(drawnSerial != shownSerial || drawnScale != ENGINE->screenHandler().getScalingFactor() || drawnSize != Point(pos.w, pos.h) || drawnColors != seatColors())
 		redrawPanels();
 	if(panels.empty())
 	{
-		if(drawEmpty)
+		if(!standIn.empty())
+		{
+			for(const auto & [image, at] : standIn)
+				to.draw(image, pos.topLeft() + at);
+		}
+		else if(drawEmpty)
 			to.drawColor(Rect(pos.x + pos.w - pos.h, pos.y, pos.h, pos.h), BACKGROUND);
 		return;
 	}

@@ -1402,14 +1402,17 @@ OptionsTab::PlayerOptionsEntry::PlayerOptionsEntry(const PlayerSettings & S, con
 	else
 		labelPlayerNameEdit = std::make_shared<CTextInputWithConfirm>(Rect(6, 3, 95, 15), EFonts::FONT_SMALL, ETextAlignment::CENTER, name, false, [this](){ updateName(); });
 
-	labelWhoCanPlay = std::make_shared<CMultiLineLabel>(Rect(6, 21, 45, 26), EFonts::FONT_TINY, ETextAlignment::CENTER, Colors::WHITE, GAME->translator().translate("core.arraytxt", 206 + whoCanPlay));
-	// S424 (with S332's red area): a human seat's "Human or CPU" cell opens its Seat Settings (the Seat Color list), for the host
+	// DMB (S1005, S1006): a cell that opens Seat Settings says so. The host opens every seat's, a joined player their own seat's
+	const bool opensSeatSettings = GAME->server().isHost() || (!s->isControlledByAI() && GAME->server().isMyColor(s->color));
+	labelWhoCanPlay = std::make_shared<CMultiLineLabel>(Rect(6, 21, 45, 26), EFonts::FONT_TINY, ETextAlignment::CENTER, Colors::WHITE,
+		opensSeatSettings ? LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatSettings") : GAME->translator().translate("core.arraytxt", 206 + whoCanPlay));
+	// S424 (with S332's red area): a human seat's cell opens its Seat Settings (the Seat Color and team)
 	if(!s->isControlledByAI() && !aiTypeArea)
 	{
 		const PlayerColor seatColor = s->color;
 		aiTypeArea = std::make_shared<LRClickableArea>(Rect(6, 21, 45, 26), [seatColor]()
 		{
-			if(GAME->server().isHost())
+			if(GAME->server().isHost() || GAME->server().isMyColor(seatColor))
 				ENGINE->windows().createAndPushWindow<AISettingsWindow>(seatColor);
 		}, [](){ CRClickPopup::createAndPush(LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatColour.help")); });
 	}

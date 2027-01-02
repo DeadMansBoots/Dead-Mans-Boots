@@ -573,7 +573,6 @@ ModManager::ModManager(const JsonNode & repositoryList, bool useTestPreset, cons
 {
 	modsStorage = std::make_shared<const ModsStorage>(modsState->getInstalledMods(), repositoryList);
 
-	eraseMissingModsFromPreset();
 	addNewModsToPreset();
 
 	// Sync roe-demo enabled state with demo data presence
@@ -585,7 +584,7 @@ ModManager::ModManager(const JsonNode & repositoryList, bool useTestPreset, cons
 		if(vstd::contains(installedValidMods, modID))
 			modsPreset->setModActive(modID, true);
 
-	std::vector<TModID> desiredModList = modsPreset->getActiveMods();
+	std::vector<TModID> desiredModList = presetModsPresent();
 	// Force-activate the test fixtures mod regardless of any persisted preset or its
 	// keepDisabled flag; the preset file lives in the user config dir and survives runs.
 	if(useTestPreset && !vstd::contains(desiredModList, "vcmi-test"))
@@ -617,6 +616,11 @@ bool ModManager::isModActive(const TModID & modID) const
 	return vstd::contains(getActiveMods(), modID);
 }
 
+bool ModManager::isModChosen(const TModID & modID) const
+{
+	return vstd::contains(modsPreset->getActiveMods(), modID);
+}
+
 const TModList & ModManager::getActiveMods() const
 {
 	return depedencyResolver->getActiveMods();
@@ -645,27 +649,17 @@ double ModManager::getInstalledModSizeMegabytes(const TModID & modName) const
 	return modsState->getInstalledModSizeMegabytes(modName);
 }
 
-void ModManager::eraseMissingModsFromPreset()
+// DMB (S999, December 31st: "ensure that users don't have to unload and reload the modset after mod or DMB updates"): the saved choice is the
+// player's. Stock erases from it every mod that is not installed, or cannot run, at any one start, and an update or the change of engine took
+// mods out of people's modsets for good. Here such a mod is only left out of the game, and runs again as soon as it is there and fits.
+TModList ModManager::presetModsPresent() const
 {
-	const TModList & installedMods = getInstalledValidMods();
-	const TModList & rootMods = modsPreset->getActiveRootMods();
-
-	modsPreset->removeOldMods(installedMods);
-
-	for(const auto & rootMod : rootMods)
-	{
-		const auto & modSettings = modsPreset->getModSettings(rootMod);
-
-		for(const auto & modSetting : modSettings)
-		{
-			TModID fullModID = rootMod + '.' + modSetting.first;
-			if(!vstd::contains(installedMods, fullModID))
-			{
-				modsPreset->eraseModSetting(rootMod, modSetting.first);
-				continue;
-			}
-		}
-	}
+	const TModList installed = getInstalledValidMods();
+	TModList present;
+	for(const auto & modID : modsPreset->getActiveMods())
+		if(vstd::contains(installed, modID))
+			present.push_back(modID);
+	return present;
 }
 
 void ModManager::addNewModsToPreset()
@@ -804,7 +798,7 @@ void ModManager::tryEnableMods(const TModList & modList)
 		if (!vstd::contains(testResolver.getActiveMods(), modName))
 			logGlobal->error("Failed to enable mod '%s'! This may be caused by a recursive dependency!", modName);
 
-	updatePreset(testResolver);
+	updatePreset(testResolver, getActiveMods());
 }
 
 ModSnapshot ModManager::createSnapshot(const JsonNode & requiredMods, bool exact) const
@@ -867,9 +861,9 @@ ModSnapshot ModManager::createSnapshot(const JsonNode & requiredMods, bool exact
 
 void ModManager::tryDisableMod(const TModID & modName)
 {
-	auto desiredActiveMods = getActiveMods();
-	assert(vstd::contains(desiredActiveMods, modName));
-
+	const TModList ranBefore = getActiveMods();
+	auto desiredActiveMods = ranBefore;
+	// DMB (S999): the player may switch off a mod that only waits, which is not among the running ones
 	vstd::erase(desiredActiveMods, modName);
 
 	ModDependenciesResolver testResolver(desiredActiveMods, *modsStorage);
@@ -878,15 +872,15 @@ void ModManager::tryDisableMod(const TModID & modName)
 		throw std::runtime_error("Failed to disable mod! Mod " + modName + " remains enabled!");
 
 	modsPreset->setModActive(modName, false);
-	updatePreset(testResolver);
+	updatePreset(testResolver, ranBefore);
 }
 
-void ModManager::updatePreset(const ModDependenciesResolver & testResolver)
+void ModManager::updatePreset(const ModDependenciesResolver & testResolver, const TModList & ranBefore)
 {
 	const auto & newActiveMods = testResolver.getActiveMods();
 	const auto & newBrokenMods = testResolver.getBrokenMods();
 
-	[[maybe_unused]] const auto installedValidMods = getInstalledValidMods();
+	const auto installedValidMods = getInstalledValidMods();
 	for (const auto & modID : newActiveMods)
 	{
 		assert(vstd::contains(installedValidMods, modID));
@@ -895,12 +889,16 @@ void ModManager::updatePreset(const ModDependenciesResolver & testResolver)
 
 	for (const auto & modID : newBrokenMods)
 	{
+		// DMB (S999): a mod that only waits (for an update, or for another mod) stays chosen
+		if(!vstd::contains(ranBefore, modID))
+			continue;
+
 		const auto & mod = getModDescription(modID);
 		if (mod.getTopParentID().empty() || vstd::contains(newActiveMods, mod.getTopParentID()))
 			modsPreset->setModActive(modID, false);
 	}
 
-	std::vector<TModID> desiredModList = modsPreset->getActiveMods();
+	std::vector<TModID> desiredModList = presetModsPresent();
 
 	// Try to enable all existing compatibility patches. Ignore on failure
 	if (!settings["session"]["disableCompatibilityAutoEnable"].Bool())
@@ -913,6 +911,9 @@ void ModManager::updatePreset(const ModDependenciesResolver & testResolver)
 					continue;
 
 				TModID fullModID = rootMod + '.' + modSetting.first;
+				if(!vstd::contains(installedValidMods, fullModID))
+					continue;
+
 				const auto & modDescription = modsStorage->getMod(fullModID);
 
 				if (modDescription.isCompatibility())
@@ -1045,11 +1046,10 @@ void ModManager::activatePreset(const std::string & presetName)
 {
 	modsPreset->activatePreset(presetName);
 	// same sync as on construction, since the preset may predate installed mods and submods
-	eraseMissingModsFromPreset();
 	addNewModsToPreset();
 	syncDemoModState();
 
-	std::vector<TModID> desiredModList = modsPreset->getActiveMods();
+	std::vector<TModID> desiredModList = presetModsPresent();
 	ModDependenciesResolver newResolver(desiredModList, *modsStorage);
 	updatePreset(newResolver);
 }

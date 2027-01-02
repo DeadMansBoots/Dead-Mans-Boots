@@ -29,6 +29,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPointer>
+#include <QDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
@@ -910,9 +911,11 @@ void applyCarvedButtonWord(QPushButton * button, bool active)
 	double scale = 0;
 	if(active && button->width() > 0)
 	{
-		label = carvedStacked(original, room);
+		// DMB (S997, December 31st: "these buttons need to be the same height (make the update all option shorter and wider)"): in a box (a
+		// dialog) every button is one line high and a long label makes its button wider; two lines are for the main window's columns only
+		label = qobject_cast<QDialog *>(button->window()) ? carvedPlain(original) : carvedStacked(original, room);
 		const double natural = carvedWordWidth(label);
-		// a label that does not fit even stacked asks its button for the room (the layout may give it; the button is carved again when it does)
+		// a label that does not fit even stacked (in a box: on its one line) asks its button for the room (the layout may give it; the button is carved again when it does)
 		const int needed = static_cast<int>(std::ceil(natural + 4.0)) + 2 * (carvedBarEnds() + carvedClear);
 		if(natural > 0 && needed > button->width() + 1)
 		{

@@ -27,15 +27,24 @@ public:
 	/// and a step that differs in nothing else is the same step
 	std::vector<int3> uncovered; // in the order of FowTilesType
 
+	/// DMB (S1009): the hero that walks and the tiles of this step, for a step
+	ObjectInstanceID walker;
+	std::vector<int3> walked;
+	/// DMB (S1009): true for a foretold arrangement of an army
+	bool arranges = false;
+
 	/// Keeps the pack in the form in which prediction and answer are compared
 	void remember(const CPackForClient & pack)
 	{
 		BinarySerializer serializer;
+		arranges = dynamic_cast<const CGarrisonOperationPack *>(&pack) != nullptr;
 		if(const auto * step = dynamic_cast<const TryMoveHero *>(&pack))
 		{
 			TryMoveHero bare = *step;
 			bare.fowRevealed.clear();
 			uncovered.assign(step->fowRevealed.begin(), step->fowRevealed.end());
+			walker = step->id;
+			walked = {step->start, step->end};
 			const CPackForClient * barePack = &bare;
 			serializer & barePack;
 		}

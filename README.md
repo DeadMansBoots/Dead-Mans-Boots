@@ -12,9 +12,9 @@ The installer is not signed yet, so Windows may say it protected your PC. Choose
 
 ## Known problems and in construction
 
-Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.17, a test build for playtesting.
+Built is approximate: how much of the feature exists and has been seen working in a real game. The current download is beta 19.18, a test build for playtesting.
 
-In beta 19.17:
+In beta 19.18:
 
 | Feature | Status | Built |
 | --- | --- | --- |
@@ -61,9 +61,9 @@ In beta 19.17:
 | The underground made like a second overworld, a tick on the Underground page (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 | Special buildings from the original maps: Template, Random, Off or On, and how many (OmniMapGen 0.3.37 or newer) | Partly built | 50% |
 
-Known problems in beta 19.17: This version runs on a new game engine and a new way of drawing, and it has had little play. Menus, buttons or the mouse pointer may look different from 19.15: report what looks wrong. Players on 19.16 have to download this installer from the page once, because the 19.16 launcher cannot check for updates, cannot "Update now" and could not send reports. Not yet shown working: "Retry", typing in the game's windows, casting a spell in a battle, coming back in the middle of a battle, and opening a .dmb file by double-clicking it.
+Known problems in beta 19.18: In a network game a joined player's hero may still be pulled back by one step during a computer player's turn. Players on 19.16 have to download the installer from the page once, because the 19.16 launcher cannot check for updates, cannot "Update now" and could not send reports. Not yet shown working: "Retry", typing in the game's windows, casting a spell in a battle, coming back in the middle of a battle, and opening a .dmb file by double-clicking it.
 
-Next version, not in beta 19.17:
+Next version, not in beta 19.18:
 
 | Feature | Status | Built |
 | --- | --- | --- |

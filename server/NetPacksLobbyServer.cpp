@@ -641,6 +641,49 @@ void ClientPermissionsCheckerNetPackVisitor::visitLobbyChangePlayerOption(LobbyC
 	result = false;
 }
 
+// DMB (S1006: "players should have the ability to change their own seat color and team")
+void ClientPermissionsCheckerNetPackVisitor::visitLobbySetSeatColor(LobbySetSeatColor & pack)
+{
+	if(srv.isClientHost(connection->connectionID))
+	{
+		result = true;
+		return;
+	}
+
+	// their own seat, and never a color another person's seat is drawn in: picking a taken color swaps the two
+	const auto mine = srv.getAllClientPlayers(connection->connectionID);
+	result = mine.count(pack.color) && std::none_of(srv.si->playerInfos.begin(), srv.si->playerInfos.end(), [&](const auto & other)
+	{
+		return !mine.count(other.first) && !other.second.isControlledByAI() && other.second.shown() == pack.shown;
+	});
+}
+
+void ClientPermissionsCheckerNetPackVisitor::visitLobbySetPlayerHandicap(LobbySetPlayerHandicap & pack)
+{
+	if(srv.isClientHost(connection->connectionID))
+	{
+		result = true;
+		return;
+	}
+
+	const auto seat = srv.si->playerInfos.find(pack.color);
+	if(seat == srv.si->playerInfos.end() || !srv.getAllClientPlayers(connection->connectionID).count(pack.color))
+	{
+		result = false;
+		return;
+	}
+
+	// from a joined player the team is all that is taken; the rest of the seat stays as the host set it
+	Handicap teamOnly = seat->second.handicap;
+	const auto team = pack.handicap.seatValues.find("team");
+	if(team != pack.handicap.seatValues.end() && team->second >= 1 && team->second <= PlayerColor::PLAYER_LIMIT_I)
+		teamOnly.seatValues["team"] = team->second;
+	else
+		teamOnly.seatValues.erase("team");
+	pack.handicap = teamOnly;
+	result = true;
+}
+
 void ApplyOnServerNetPackVisitor::visitLobbyChangePlayerOption(LobbyChangePlayerOption & pack)
 {
 	// reject option changes for a player not present in the current map (invalid color, or campaign/random-map lobby without a header)

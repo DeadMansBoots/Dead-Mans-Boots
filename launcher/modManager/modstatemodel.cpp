@@ -91,6 +91,20 @@ bool ModStateModel::isModEnabled(QString modName) const
 	return modManager->isModActive(modName.toStdString());
 }
 
+bool ModStateModel::isModChosen(QString modName) const
+{
+	return isModEnabled(modName) || modManager->isModChosen(modName.toStdString());
+}
+
+bool ModStateModel::isModWaiting(QString modName) const
+{
+	if(isModEnabled(modName) || !modManager->isModChosen(modName.toStdString()))
+		return false;
+	const ModState mod = getMod(modName);
+	// a compatibility part switches itself on with the mod it joins, and a part of a mod that is off is off with it
+	return !mod.isCompatibility() && (!mod.isSubmod() || isModEnabled(mod.getTopParentID()));
+}
+
 bool ModStateModel::isModUpdateAvailable(QString modName) const
 {
 	return getMod(modName).isUpdateAvailable();

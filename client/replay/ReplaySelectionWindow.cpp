@@ -26,6 +26,7 @@
 #include "../../lib/StartInfo.h"
 #include "../../lib/callback/CCallback.h"
 #include "../../lib/gameState/CGameState.h"
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/gameState/ReplayLog.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
 #include "../../lib/texts/MetaString.h"
@@ -44,7 +45,7 @@ namespace
 		const auto * playerState = GAME->interface()->cb->tryGetPlayerState(turn.player);
 		const std::string playerName = playerState
 			? playerState->getNameTranslated()
-			: LIBRARY->generaltexth->translate(TextIdentifier("core.plcolors", turn.player.getNum()).get());
+			: LIBRARY->generaltexth->translate(TextIdentifier("core.plcolors", DmbSeatColours::shown(turn.player).getNum()).get());
 
 		MetaString text = MetaString::createFromTextID(turn.ongoing ? "vcmi.replay.turnOngoing" : "vcmi.replay.turn");
 		text.replaceNumber(turn.day);

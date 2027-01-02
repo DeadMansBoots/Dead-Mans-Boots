@@ -41,6 +41,10 @@ public:
 	bool isModExists(QString modName) const;
 	bool isModInstalled(QString modName) const;
 	bool isModEnabled(QString modName) const;
+	/// DMB (S999): on in the player's mod set, and either on or only waiting to run
+	bool isModChosen(QString modName) const;
+	/// DMB (S999): on in the player's mod set and not running: not installed, needs an update or another mod
+	bool isModWaiting(QString modName) const;
 	bool isModSettingEnabled(QString rootModName, QString modSettingName) const;
 	QMap<QString, bool> getModSettings(QString rootModName) const;
 	bool isModUpdateAvailable(QString modName) const;

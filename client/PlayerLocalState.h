@@ -80,6 +80,8 @@ public:
 	bool hasPath(const CGHeroInstance * h) const;
 
 	void removeLastNode(const CGHeroInstance * h);
+	/// DMB (S1009): puts the tile a hero stepped from back on the path, when a foretold step is taken back
+	void restoreLastNode(const CGHeroInstance * h, const int3 & tile);
 	void erasePath(const CGHeroInstance * h);
 	void verifyPath(const CGHeroInstance * h);
 

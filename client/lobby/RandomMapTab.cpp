@@ -43,6 +43,7 @@
 #include "../../lib/RoadHandler.h"
 
 #include "../../lib/CConfigHandler.h"
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/serializer/JsonSerializer.h"
 #include "../../lib/serializer/JsonDeserializer.h"
 #include "../gui/MenuColour.h"
@@ -668,9 +669,11 @@ TeamAlignmentsWidget::TeamAlignmentsWidget(const CMapGenOptions & options, TeamC
 
 	for(int plId = 0; plId < totalPlayers; ++plId)
 	{
-		players.push_back(std::make_shared<CToggleGroup>([&, totalPlayers, plId](int sel)
+		// S1007: the column's flag is the seat's, in the color picked for it (plId is only its place among the seats)
+		const PlayerColor flagColor = DmbSeatColours::shown(settingsVec.at(plId).getColor());
+		players.push_back(std::make_shared<CToggleGroup>([&, totalPlayers, plId, flagColor](int sel)
 		{
-			variables["player_id"].Integer() = plId;
+			variables["player_id"].Integer() = flagColor.isValidPlayer() ? flagColor.getNum() : plId;
 			OBJECT_CONSTRUCTION_TARGETED(players[plId].get());
 			for(int teamId = 0; teamId < totalPlayers; ++teamId)
 			{

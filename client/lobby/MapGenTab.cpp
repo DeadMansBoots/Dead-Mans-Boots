@@ -63,6 +63,49 @@
 
 namespace
 {
+/// DMB (S1008, "TAKES A LONGGG TIME TO CHANGE TABS/PAGES ON OMNIMAPGEN"): a generator module's own JSON file, read and parsed once, and again only
+/// when the file on disk has changed. OmniMapGen's template-info.json is over 400 KB, and the tab asked for it several times for every slider a page
+/// built. The tab's thread only; an empty node when the file is not there
+const JsonNode & moduleJson(const boost::filesystem::path & file)
+{
+	struct Kept
+	{
+		std::time_t written = 0;
+		std::uintmax_t size = 0;
+		JsonNode parsed;
+		std::chrono::steady_clock::time_point looked{};
+	};
+	static std::map<boost::filesystem::path, Kept> kept;
+	static const JsonNode none;
+	// one page asks some hundred times, and looking at the file is a third of a millisecond each: once a second is soon enough for a changed file
+	const auto now = std::chrono::steady_clock::now();
+	Kept & entry = kept[file];
+	if(entry.written != 0 && now - entry.looked < std::chrono::seconds(1))
+		return entry.parsed;
+	boost::system::error_code ec;
+	const auto written = boost::filesystem::last_write_time(file, ec);
+	if(ec)
+		return none;
+	const auto size = boost::filesystem::file_size(file, ec);
+	if(ec)
+		return none;
+	entry.looked = now;
+	if(entry.written != written || entry.size != size)
+	{
+		std::ifstream in(file.c_str(), std::ios::binary);
+		if(!in)
+			return none;
+		const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		entry.parsed = JsonNode(text.data(), text.size(), file.filename().string());
+		entry.written = written;
+		entry.size = size;
+	}
+	return entry.parsed;
+}
+}
+
+namespace
+{
 /// asks for the name to save the tab's settings under, as VCMI's custom size window asks for a size
 class PresetNameWindow : public CWindowObject
 {
@@ -795,8 +838,7 @@ MapGenTab::MapGenTab(const MapGeneratorInfo & info)
 			std::string body;
 			if(!onPageButtons)
 			{
-				const JsonNode & stored = persistentStorage["mapGen"]["lastPage"];
-				const size_t page = stored.isNumber() && stored.Integer() >= 0 ? static_cast<size_t>(stored.Integer()) : 0;
+				const size_t page = currentPage();
 				if(page < pageHelpBodies.size())
 					body = find(pageHelpBodies[page]);
 			}
@@ -1056,10 +1098,22 @@ void MapGenTab::openPage(size_t index)
 	pages->setActive(index);
 	CIntObject::redraw();
 
-	Settings lastPage = persistentStorage.write["mapGen"]["lastPage"];
-	lastPage->Integer() = static_cast<int>(index);
+	pageToKeep = index;
 	if(onPageShown)
 		onPageShown(index);
+}
+
+void MapGenTab::keepPage()
+{
+	if(!pageToKeep)
+		return;
+	const JsonNode & stored = persistentStorage["mapGen"]["lastPage"];
+	if(!stored.isNumber() || stored.Integer() != static_cast<si64>(*pageToKeep))
+	{
+		Settings lastPage = persistentStorage.write["mapGen"]["lastPage"];
+		lastPage->Integer() = static_cast<int>(*pageToKeep);
+	}
+	pageToKeep.reset();
 }
 
 size_t MapGenTab::currentPage() const
@@ -1113,6 +1167,7 @@ void MapGenTab::restoreOwnState()
 		*stored.operator->() = ownState;
 	}
 	ownStateKept = false;
+	pageToKeep.reset(); // the pages a guest was shown were the host's: the guest's own page stays as it was
 	appliedHostState.clear();
 	boost::system::error_code ignored;
 	boost::filesystem::remove(ownStateFile(), ignored);
@@ -1450,19 +1505,14 @@ void MapGenTab::updateMapInfoByHost()
 	std::string templateText;
 	if(const auto folder = AddonCode::modFolder(generator.modID))
 	{
-		std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
-		if(in)
-		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			const JsonNode details(text.data(), text.size(), "template-info.json");
-			// the template the card names above it (InfoCard: templateTitleFor of the settings sent with the map), so the title and the text always agree
-			const JsonNode & sent = options->getExternalSettings()["map"]["template"];
-			const std::string label = templateTitleFor(generator.modID, sent.isString() ? sent.String() : std::string());
-			if(details["templates"].isStruct())
-				for(const auto & [name, entry] : details["templates"].Struct())
-					if(boost::iequals(name, label))
-						templateText = entry["description"].isString() ? entry["description"].String() : (entry["brief"].isString() ? entry["brief"].String() : std::string());
-		}
+		const JsonNode & details = moduleJson(*folder / "template-info.json");
+		// the template the card names above it (InfoCard: templateTitleFor of the settings sent with the map), so the title and the text always agree
+		const JsonNode & sent = options->getExternalSettings()["map"]["template"];
+		const std::string label = templateTitleFor(generator.modID, sent.isString() ? sent.String() : std::string());
+		if(details["templates"].isStruct())
+			for(const auto & [name, entry] : details["templates"].Struct())
+				if(boost::iequals(name, label))
+					templateText = entry["description"].isString() ? entry["description"].String() : (entry["brief"].isString() ? entry["brief"].String() : std::string());
 	}
 	// DMB (S917): 1.8.0 builds a random map's card on the server, from the options alone (CMapInfo::randomMapInit): the card's name and words go in them
 	JsonNode settings = options->getExternalSettings();
@@ -1757,15 +1807,10 @@ std::vector<std::string> MapGenTab::approvedNames() const
 	const auto folder = AddonCode::modFolder(generator.modID);
 	if(folder)
 	{
-		std::ifstream in((*folder / "approved-templates.json").c_str(), std::ios::binary);
-		if(in)
-		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			const JsonNode file(text.data(), text.size(), "approved-templates.json");
-			if(file["approved"].isStruct())
-				for(const auto & entry : file["approved"].Struct())
-					approved.insert(boost::to_lower_copy(entry.first));
-		}
+		const JsonNode & file = moduleJson(*folder / "approved-templates.json");
+		if(file["approved"].isStruct())
+			for(const auto & entry : file["approved"].Struct())
+				approved.insert(boost::to_lower_copy(entry.first));
 	}
 	std::vector<std::string> names;
 	for(const auto * tpl : LIBRARY->tplh->getTemplates())
@@ -1776,26 +1821,21 @@ std::vector<std::string> MapGenTab::approvedNames() const
 	// passes its name to the generator as --template, as for every other
 	if(folder)
 	{
-		std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
-		if(in)
-		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			const JsonNode details(text.data(), text.size(), "template-info.json");
-			// the module's own list rows (Random, Classic) are not template names: they stay as the list gives them
-			const auto rows = listEntries();
-			if(details["templates"].isStruct())
-				for(const auto & entry : details["templates"].Struct())
-					if(approved.count(boost::to_lower_copy(entry.first)) != 0
-						&& std::none_of(names.begin(), names.end(), [&entry](const std::string & name) { return boost::iequals(name, entry.first); })
-						&& std::none_of(rows.begin(), rows.end(), [&entry](const auto & row) { return boost::iequals(row.first, entry.first); }))
-						names.push_back(entry.first);
-			// DMB (S947/S972, the Reviewer, December 31st): a template that became a scenario of another ("movedInto") leaves the list. The module
-			// keeps it approved for 19.16, which knows nothing of the move; here dropUnapprovedTemplate then takes a saved one to its new place
-			if(details["movedInto"].isStruct())
-				for(const auto & moved : details["movedInto"].Struct())
-					if(moved.second["template"].isString() && approved.count(boost::to_lower_copy(moved.second["template"].String())) != 0)
-						names.erase(std::remove_if(names.begin(), names.end(), [&moved](const std::string & name) { return boost::iequals(name, moved.first); }), names.end());
-		}
+		const JsonNode & details = moduleJson(*folder / "template-info.json");
+		// the module's own list rows (Random, Classic) are not template names: they stay as the list gives them
+		const auto rows = listEntries();
+		if(details["templates"].isStruct())
+			for(const auto & entry : details["templates"].Struct())
+				if(approved.count(boost::to_lower_copy(entry.first)) != 0
+					&& std::none_of(names.begin(), names.end(), [&entry](const std::string & name) { return boost::iequals(name, entry.first); })
+					&& std::none_of(rows.begin(), rows.end(), [&entry](const auto & row) { return boost::iequals(row.first, entry.first); }))
+					names.push_back(entry.first);
+		// DMB (S947/S972, the Reviewer, December 31st): a template that became a scenario of another ("movedInto") leaves the list. The module
+		// keeps it approved for 19.16, which knows nothing of the move; here dropUnapprovedTemplate then takes a saved one to its new place
+		if(details["movedInto"].isStruct())
+			for(const auto & moved : details["movedInto"].Struct())
+				if(moved.second["template"].isString() && approved.count(boost::to_lower_copy(moved.second["template"].String())) != 0)
+					names.erase(std::remove_if(names.begin(), names.end(), [&moved](const std::string & name) { return boost::iequals(name, moved.first); }), names.end());
 	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
@@ -1807,11 +1847,7 @@ JsonNode MapGenTab::chosenTemplateInfo() const
 	const auto folder = AddonCode::modFolder(generator.modID);
 	if(!folder)
 		return JsonNode();
-	std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
-	if(!in)
-		return JsonNode();
-	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	const JsonNode info(text.data(), text.size(), "template-info.json");
+	const JsonNode & info = moduleJson(*folder / "template-info.json");
 	if(!info["templates"].isStruct())
 		return JsonNode();
 	// the value stored for the choice: empty is the open layout's entry, RANDOM_TEMPLATE the Random entry, else the template of that name
@@ -1869,28 +1905,20 @@ static std::vector<std::pair<std::string, bool>> listEntriesFor(const std::strin
 	const auto folder = AddonCode::modFolder(modID);
 	if(!folder)
 		return entries;
-	const auto read = [&folder](const char * name) -> std::optional<JsonNode>
-	{
-		std::ifstream in((*folder / name).c_str(), std::ios::binary);
-		if(!in)
-			return std::nullopt;
-		const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		return JsonNode(text.data(), text.size(), name);
-	};
-	const auto approvedFile = read("approved-templates.json");
-	const auto infoFile = read("template-info.json");
-	if(!approvedFile || !infoFile || !(*approvedFile)["approved"].isStruct() || !(*infoFile)["templates"].isStruct())
+	const JsonNode & approvedFile = moduleJson(*folder / "approved-templates.json");
+	const JsonNode & infoFile = moduleJson(*folder / "template-info.json");
+	if(!approvedFile["approved"].isStruct() || !infoFile["templates"].isStruct())
 		return entries;
 	// the open layout's row is the entry the module names in open-template-name.json (OmniMapGen 0.3.18: "Classic"), else the first entry marked
 	// openLayout. OmniMapGen 0.3.16 marks its two interim Nostalgia entries openLayout too, and taking the last one marked labelled the open layout's
 	// row "Nostalgia (approximate)" while the panel beside it, which took the first, described Classic (October 22nd 17:4x)
-	const auto nameFile = read("open-template-name.json");
-	const std::string named = nameFile && (*nameFile)["name"].isString() ? (*nameFile)["name"].String() : std::string();
+	const JsonNode & nameFile = moduleJson(*folder / "open-template-name.json");
+	const std::string named = nameFile["name"].isString() ? nameFile["name"].String() : std::string();
 	std::optional<std::string> random;
 	std::optional<std::string> open;
-	for(const auto & entry : (*infoFile)["templates"].Struct())
+	for(const auto & entry : infoFile["templates"].Struct())
 	{
-		const bool isApproved = std::any_of((*approvedFile)["approved"].Struct().begin(), (*approvedFile)["approved"].Struct().end(),
+		const bool isApproved = std::any_of(approvedFile["approved"].Struct().begin(), approvedFile["approved"].Struct().end(),
 			[&entry](const auto & item) { return boost::iequals(item.first, entry.first); });
 		if(!isApproved)
 			continue;
@@ -1930,11 +1958,9 @@ void MapGenTab::dropUnapprovedTemplate() const
 		{
 			return std::any_of(approved.begin(), approved.end(), [&name](const std::string & other) { return boost::iequals(other, name); });
 		};
-		std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
-		if(in && !isApproved(current))
+		if(!isApproved(current))
 		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			const JsonNode info(text.data(), text.size(), "template-info.json");
+			const JsonNode & info = moduleJson(*folder / "template-info.json");
 			const JsonNode & moved = info["movedInto"][current];
 			if(moved["template"].isString() && isApproved(moved["template"].String()))
 			{
@@ -2266,11 +2292,7 @@ public:
 	{
 		if(!module)
 			return JsonNode();
-		std::ifstream in((*module / "Content" / "config" / "mapgen" / "preview" / file).c_str(), std::ios::binary);
-		if(!in)
-			return JsonNode();
-		const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		return JsonNode(text.data(), text.size(), file);
+		return moduleJson(*module / "Content" / "config" / "mapgen" / "preview" / file);
 	}
 
 	static bool spriteExists(const std::string & imageName)
@@ -2359,6 +2381,10 @@ public:
 		column = std::make_shared<CIntObject>();
 		if(column->parent)
 			column->parent->removeChild(column.get()); // made while a window is being built: it must stay outside every window
+		// S1003: an open window switches on what is made in it, and the detached column stayed on: each of its texts and pictures then drew itself at
+		// the screen's upper left corner as well, a second panel beside the window on a wide screen
+		if(column->isActive())
+			column->deactivate();
 		column->moveTo(Point(0, 0));
 		{
 			OBJECT_CONSTRUCTION_TARGETED(column.get());
@@ -3219,14 +3245,7 @@ static bool chooseWaterLayout(const std::string & modID, const std::string & set
 	JsonNode details;
 	const auto moduleFolder = AddonCode::modFolder(modID);
 	if(moduleFolder)
-	{
-		std::ifstream in((*moduleFolder / "template-info.json").c_str(), std::ios::binary);
-		if(in)
-		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			details = JsonNode(text.data(), text.size(), "template-info.json");
-		}
-	}
+		details = moduleJson(*moduleFolder / "template-info.json");
 	if(!details["waterLayouts"].isStruct())
 		return false; // a module without the block keeps the plain list
 	std::vector<int> stops;
@@ -3277,14 +3296,7 @@ void MapGenTab::chooseTemplate()
 	JsonNode details;
 	const auto moduleFolder = AddonCode::modFolder(generator.modID);
 	if(const auto folder = moduleFolder)
-	{
-		std::ifstream in((*folder / "template-info.json").c_str(), std::ios::binary);
-		if(in)
-		{
-			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			details = JsonNode(text.data(), text.size(), "template-info.json");
-		}
-	}
+		details = moduleJson(*folder / "template-info.json");
 	// S926: the module numbers a template's subtemplates as its "scenario" stops and names the templates that have them ("shownFor")
 	std::vector<std::string> scenarios;
 	for(int n = 0; LIBRARY->generaltexth->identifierExists("vcmi.mapGen.scenario.stop" + std::to_string(n)); ++n)

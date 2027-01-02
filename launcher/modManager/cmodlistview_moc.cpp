@@ -19,6 +19,8 @@
 #include <QJsonArray>
 #include <QCryptographicHash>
 #include <QRegularExpression>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QTabBar>
 #include <QTemporaryDir>
 
@@ -253,8 +255,19 @@ CModListView::CModListView(QWidget * parent)
 	origins->addTab(tr("VCMI Mods"));
 	origins->addTab(tr("DMB Mods"));
 	origins->setExpanding(false);
-	ui->verticalLayout->insertWidget(0, origins);
-	connect(origins, &QTabBar::currentChanged, this, [this](int index) { filterModel->setOrigins(index); });
+	// DMB (S1002): the counter beside the tabs, always in sight, for the tab that is shown
+	auto * top = new QHBoxLayout();
+	top->addWidget(origins);
+	top->addStretch();
+	modCounts = new QLabel(this);
+	top->addWidget(modCounts);
+	ui->verticalLayout->insertLayout(0, top);
+	connect(origins, &QTabBar::currentChanged, this, [this](int index)
+	{
+		filterModel->setOrigins(index);
+		updateModCounts();
+	});
+	updateModCounts();
 
 	ui->progressWidget->setVisible(false);
 	dlManager = nullptr;
@@ -508,6 +521,9 @@ QString CModListView::genModInfoText(const ModState & mod)
 	result += cleanDescription;
 	result += "\n\n"; // to get some empty space
 
+	if(modStateModel->isModWaiting(mod.getID())) // DMB (S999)
+		result += noteTemplate.arg(genWaitingNote(mod));
+
 	if (mod.isUpdateAvailable())
 	{
 		result += replaceIfNotEmpty(mod.getInstalledVersion(), lineTemplate.arg(tr("Installed version")));
@@ -539,7 +555,9 @@ QString CModListView::genModInfoText(const ModState & mod)
 	if(mod.isInstalled() && !mod.isCompatible())
 	{
 		const auto range = mod.getCompatibleVersionRange();
-		result += "**" + tr("Switched off") + "**: " + tr("version %1 is installed, but %2.").arg(mod.getInstalledVersion(), engineProblem(range.first, range.second)) + "\n\n";
+		// DMB (S999): a mod that is on and waiting is not "Switched off"; the line gives the reason it does not run
+		const QString heading = modStateModel->isModWaiting(mod.getID()) ? tr("Does not run yet") : tr("Switched off");
+		result += "**" + heading + "**: " + tr("version %1 is installed, but %2.").arg(mod.getInstalledVersion(), engineProblem(range.first, range.second)) + "\n\n";
 	}
 	result += replaceIfNotEmpty(mod.getUpdateDate(), lineTemplate.arg(tr("Last updated")));
 
@@ -621,7 +639,11 @@ QString CModListView::genModInfoText(const ModState & mod)
 	QStringList unavailableDependencies = this->findUnavailableMods(notInstalledDependencies);
 
 	if (mod.isInstalled())
-		notes += replaceIfNotEmpty(getModNames(mod.getID(), notInstalledDependencies), listTemplate.arg(notInstalledDeps));
+	{
+		// DMB (S999): a mod that is on and waiting says so at the top of its page; "cannot be enabled" under it would speak against that
+		if(!modStateModel->isModWaiting(mod.getID()))
+			notes += replaceIfNotEmpty(getModNames(mod.getID(), notInstalledDependencies), listTemplate.arg(notInstalledDeps));
+	}
 	else
 		notes += replaceIfNotEmpty(getModNames(mod.getID(), unavailableDependencies), listTemplate.arg(unavailableDeps));
 
@@ -638,6 +660,28 @@ QString CModListView::genModInfoText(const ModState & mod)
 		result += textTemplate.arg(tr("Notes"), notes);
 
 	return result;
+}
+
+// DMB (S999): why a mod that is on does not run, in the player's words
+QString CModListView::genWaitingNote(const ModState & mod)
+{
+	if(!mod.isInstalled())
+		return tr("This mod is on in your mod set but is not installed. Press \"Install\" and it runs again.");
+	if(!mod.isCompatible())
+		return mod.isUpdateAvailable()
+			? tr("On, waiting for an update. Press \"Update\".")
+			: tr("On, waiting for an update: this version of the mod does not fit this game. It runs again by itself once it is updated.");
+	if(mod.isTranslation() && Languages::getPreferredLanguage() != mod.getBaseLanguage().toStdString())
+		return tr("On, waiting: this translation is for a language other than the one set.");
+
+	QStringList needed;
+	for(const auto & other : mod.getDependencies())
+		if(!modStateModel->isModExists(other) || !modStateModel->isModEnabled(other))
+			needed.push_back(other);
+	if(!needed.empty())
+		return tr("On, waiting for: %1").arg(getModNames(mod.getID(), needed).join(", "));
+
+	return tr("On, waiting: another mod that is on keeps it from running.");
 }
 
 QString CModListView::getRepoUrl(const ModState & mod)
@@ -685,8 +729,9 @@ auto CModListView::buttonEnabledState(QString modName, ModState & mod)
 	bool translationMismatch = mod.isTranslation() && Languages::getPreferredLanguage() != mod.getBaseLanguage().toStdString();
 	bool modIsBeingDownloaded = enqueuedModDownloads.contains(mod.getID());
 
-	res.disableVisible = modStateModel->isModInstalled(mod.getID()) && modStateModel->isModEnabled(mod.getID());
-	res.enableVisible = modStateModel->isModInstalled(mod.getID()) && !modStateModel->isModEnabled(mod.getID());
+	const bool waiting = modStateModel->isModWaiting(mod.getID()); // DMB (S999): on, so the button is "Disable"
+	res.disableVisible = waiting || (modStateModel->isModInstalled(mod.getID()) && modStateModel->isModEnabled(mod.getID()));
+	res.enableVisible = !waiting && modStateModel->isModInstalled(mod.getID()) && !modStateModel->isModEnabled(mod.getID());
 	res.installVisible = mod.isAvailable() && !mod.isSubmod();
 	res.uninstallVisible = mod.isInstalled() && !mod.isSubmod();
 	res.updateVisible = mod.isUpdateAvailable();
@@ -785,6 +830,7 @@ void CModListView::onCustomContextMenu(const QPoint &point)
 void CModListView::dataChanged(const QModelIndex & topleft, const QModelIndex & bottomRight)
 {
 	selectMod(ui->allModsView->currentIndex());
+	updateModCounts(); // DMB (S1002): a mod switched on or off
 }
 
 static void scrollTextBrowserToTop(QTextBrowser* browser)
@@ -2369,6 +2415,18 @@ void CModListView::on_abortButton_clicked()
 void CModListView::modelReset()
 {
 	ui->allModsView->setCurrentIndex(filterModel->rowCount() > 0 ? filterModel->index(0, 0) : QModelIndex());
+	updateModCounts();
+}
+
+void CModListView::updateModCounts()
+{
+	if(!modCounts) // the list is set up before the counter
+		return;
+	int on = 0;
+	int installed = 0;
+	int available = 0;
+	filterModel->countMods(on, installed, available);
+	modCounts->setText(tr("Enabled: %1    Installed: %2    Available: %3").arg(on).arg(installed).arg(available));
 }
 
 void CModListView::checkManagerErrors()
@@ -2489,8 +2547,13 @@ void CModListView::doUninstallMod(const QString & modName, bool silent)
 		manager->disableMod(modName);
 	// DMB: a refused uninstall leaves the mod as it was. It used to leave it disabled, which looks like a
 	// half-done uninstall (rc.1: the mod "should have already been gone")
-	if(!manager->uninstallMod(modName) && wasEnabled)
+	const bool wasWaiting = modStateModel->isModWaiting(modName);
+	const bool gone = manager->uninstallMod(modName);
+	if(!gone && wasEnabled)
 		manager->enableMods({modName});
+	// DMB (S999): a mod the player uninstalls leaves the mod set, also one that was only waiting
+	if(gone && wasWaiting)
+		manager->disableMod(modName);
 	reload(modName);
 }
 
@@ -2631,13 +2694,13 @@ void CModListView::on_allModsView_doubleClicked(const QModelIndex &index)
 		return;
 	}
 
-	if(notInstalledDependencies.empty() && !modStateModel->isModEnabled(modName))
+	if(notInstalledDependencies.empty() && !modStateModel->isModChosen(modName))
 	{
 		on_enableButton_clicked();
 		return;
 	}
 
-	if(modStateModel->isModEnabled(modName))
+	if(modStateModel->isModEnabled(modName) || modStateModel->isModWaiting(modName))
 	{
 		on_disableButton_clicked();
 		return;

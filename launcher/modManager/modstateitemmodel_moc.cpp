@@ -122,6 +122,10 @@ QVariant ModStateItemModel::getIcon(const ModState & mod, int field) const
 
 	if (field == ModFields::STATUS_ENABLED)
 	{
+		// DMB (S999): on but not running: the check mark, gray. The tooltip and the mod's page say what it waits for
+		if(model->isModWaiting(mod.getID()))
+			return QIcon(QIcon(iconEnabled).pixmap(QSize(64, 64), QIcon::Disabled));
+
 		if (!model->isModInstalled(mod.getID()))
 			return QVariant();
 
@@ -174,6 +178,10 @@ QVariant ModStateItemModel::data(const QModelIndex & index, int role) const
 			return getIcon(mod, index.column());
 		case Qt::DisplayRole:
 			return getText(mod, index.column());
+		case Qt::ToolTipRole:
+			if(model->isModWaiting(mod.getID())) // DMB (S999)
+				return mod.isInstalled() ? tr("On, waiting") : tr("On, not installed");
+			return QVariant();
 		case Qt::TextAlignmentRole:
 			return getTextAlign(index.column());
 		case ModRoles::ValueRole:
@@ -305,6 +313,28 @@ void CModFilterModel::setOrigins(int tab)
 	invalidateFilter();
 }
 
+void CModFilterModel::countMods(int & on, int & installed, int & available) const
+{
+	on = installed = available = 0;
+	const bool demo = CModListView::isDemoDataPresent();
+	for(int row = 0; row < base->rowCount(QModelIndex()); ++row)
+	{
+		const QString modID = base->index(row, 0, QModelIndex()).data(ModRoles::ModNameRole).toString();
+		const ModState mod = base->model->getMod(modID);
+		// the rows the list never shows, and the other tab's, are not counted
+		if(mod.isHidden() || mod.isDemoSupport() || (demo && !mod.isTranslation()) || (origins != 0 && base->isDmbMod(mod) != (origins == 2)))
+			continue;
+		if(!mod.isInstalled())
+		{
+			++available;
+			continue;
+		}
+		++installed;
+		if(base->model->isModChosen(modID))
+			++on;
+	}
+}
+
 bool CModFilterModel::filterMatchesCategory(const QModelIndex & source) const
 {
 	QString modID =source.data(ModRoles::ModNameRole).toString();
@@ -323,10 +353,10 @@ bool CModFilterModel::filterMatchesCategory(const QModelIndex & source) const
 			return mod.isInstalled();
 		case ModFilterMask::UPDATABLE:
 			return mod.isUpdateAvailable();
-		case ModFilterMask::ENABLED:
-			return mod.isInstalled() && base->model->isModEnabled(modID);
+		case ModFilterMask::ENABLED: // DMB (S999): what the player switched on, a waiting mod included
+			return mod.isInstalled() && base->model->isModChosen(modID);
 		case ModFilterMask::DISABLED:
-			return mod.isInstalled() && !base->model->isModEnabled(modID);
+			return mod.isInstalled() && !base->model->isModChosen(modID);
 	}
 	assert(0);
 	return false;
@@ -419,8 +449,8 @@ bool CModFilterModel::lessThan(const QModelIndex & source_left, const QModelInde
 	const auto leftMod = base->model->getMod(base->modIndexToName(source_left));
 	const auto rightMod = base->model->getMod(base->modIndexToName(source_right));
 
-	const auto isLeftEnabled = base->model->isModEnabled(leftMod.getID());
-	const auto isRightEnabled = base->model->isModEnabled(rightMod.getID());
+	const auto isLeftEnabled = base->model->isModChosen(leftMod.getID());
+	const auto isRightEnabled = base->model->isModChosen(rightMod.getID());
 	if(!isLeftEnabled && isRightEnabled)
 		return true;
 	if(isLeftEnabled && !isRightEnabled)

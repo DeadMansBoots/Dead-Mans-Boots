@@ -37,6 +37,9 @@ class CModListView : public QWidget
 	ModStateItemModel * modModel;
 	CModFilterModel * filterModel;
 	CDownloadManager * dlManager;
+	/// DMB (S1002): how many mods are on, installed and available, beside the Mods page's tabs
+	class QLabel * modCounts = nullptr;
+	void updateModCounts();
 	JsonNode accumulatedRepositoryData;
 	QString activatingPreset;
 	/// DMB (S764): the list of mods whose import is not finished because a download failed; its settings are written again when a retry brings the mod
@@ -90,6 +93,7 @@ class CModListView : public QWidget
 
 	QString genChangelogText(const ModState & mod);
 	QString genModInfoText(const ModState & mod);
+	QString genWaitingNote(const ModState & mod);
 	QString getRepoUrl(const ModState & mod);
 
 	void changeEvent(QEvent *event) override;

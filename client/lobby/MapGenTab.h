@@ -178,7 +178,7 @@ class MapGenTab : public InterfaceObjectConfigurable
 
 public:
 	explicit MapGenTab(const MapGeneratorInfo & generator);
-	~MapGenTab() override { showInstead({}); } // S931: a lock is this tab's
+	~MapGenTab() override { showInstead({}); keepPage(); } // S931: a lock is this tab's
 
 	/// DMB (November 2nd): the lobby's "Template Type:" line: the label for a stored template value (empty, "random" or a template's name) of generator module `modID`, as the Template list shows it
 	static std::string templateTitleFor(const std::string & modID, const std::string & stored);
@@ -211,6 +211,10 @@ public:
 	JsonNode ownState;
 	bool ownStateKept = false;
 	std::string appliedHostState;
+	/// DMB (S1008): the page opened last, saved when the tab goes. The settings file holds the player's high scores too (1.8 MB at the host's), so
+	/// writing it at every page change took most of the change's time, and the number in the guest's copy of the settings had the page built twice
+	std::optional<size_t> pageToKeep;
+	void keepPage();
 
 	/// For a generator that makes the game's map at Begin (MapGeneratorInfo::atBegin): puts the lobby's
 	/// random-map entry together from the tab's settings, the slots everyone sees and the towns they

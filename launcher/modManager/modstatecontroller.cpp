@@ -296,13 +296,9 @@ bool ModStateController::canEnableMod(QString modname)
 
 bool ModStateController::canDisableMod(QString modname)
 {
-	auto mod = modList->getMod(modname);
-
-	if(!modList->isModEnabled(modname))
+	// DMB (S999): a mod that only waits can be switched off, installed or not
+	if(!modList->isModChosen(modname))
 		return addError(modname, tr("Mod is already disabled"));
-
-	if(!mod.isInstalled())
-		return addError(modname, tr("Mod must be installed first"));
 
 	return true;
 }

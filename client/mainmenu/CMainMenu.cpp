@@ -29,6 +29,7 @@
 #include "../gui/Shortcut.h"
 #include "../gui/WindowHandler.h"
 #include "render/Canvas.h"
+#include "../render/DmbMenuArt.h"
 #include "render/IImage.h"
 #include "render/IRenderHandler.h"
 #include "../globalLobby/GlobalLobbyLoginWindow.h"
@@ -396,16 +397,25 @@ ImagePath CMainMenuConfig::surroundPicture() const
 /// pool (a mod switched off, an archive gone) is "random" again.
 /// An installed menu mod's window, as the mod lays it out. A menu mod that is not active (two of them conflict, so only one is) has its
 /// files added to the game's data for the session first; the main menu is the first thing built, so nothing else has used its names.
-static bool addInactiveMod(const std::string & id)
+using MenuFiles = std::vector<std::pair<std::string, std::unique_ptr<ISimpleResourceLoader>>>; // a mod's id and its files
+
+static bool readInactiveMod(const std::string & id, MenuFiles & files)
 {
-	static std::set<std::string> added;
-	if(vstd::contains(LIBRARY->modh->getActiveMods(), id) || added.count(id) != 0)
+	if(vstd::contains(LIBRARY->modh->getActiveMods(), id) || CResourceHandler::getCurrent().hasLoader(id))
 		return true;
-	added.insert(id);
+	if(std::any_of(files.begin(), files.end(), [&id](const auto & entry) { return entry.first == id; }))
+		return true;
+	files.emplace_back(id, nullptr); // named first, so that two mods that depend on each other end here
+	const size_t place = files.size() - 1;
 	// a mod this one depends on, and that is not active either, has its files added first (a themes pack keeps the buttons of all its
 	// themes in a mod of its own)
 	for(const auto & dependency : MenuBackgrounds::modDepends(MenuBackgrounds::modFolder(id)))
-		addInactiveMod(dependency);
+		readInactiveMod(dependency, files);
+	// a menu inside another menu mod has that one's buttons (Horn of the Abyss's older picture, mainMenuLegacy)
+	const std::string parent = id.substr(0, id.find_last_of('.'));
+	const auto & menus = MenuBackgrounds::menuMods();
+	if(parent != id && std::any_of(menus.begin(), menus.end(), [&parent](const MenuMod & menu) { return menu.id == parent; }))
+		readInactiveMod(parent, files);
 	static JsonNode filesystem;
 	if(filesystem.isNull())
 	{
@@ -420,7 +430,7 @@ static bool addInactiveMod(const std::string & id)
 	boost::algorithm::replace_all(directory, ".", "/MODS/");
 	try
 	{
-		CResourceHandler::addFilesystem("data", id, CResourceHandler::createFileSystem("MODS/" + directory, filesystem));
+		files[place].second = CResourceHandler::createFileSystem("MODS/" + directory, filesystem);
 	}
 	catch(const std::exception & e)
 	{
@@ -430,15 +440,89 @@ static bool addInactiveMod(const std::string & id)
 	return true;
 }
 
+/// S1001: the first picture or button of a menu that cannot be found, empty when the menu can be drawn whole. The menu was drawn without
+/// asking, and one whose picture is missing is VCMI's crossed-out sign with the buttons strewn round it, Quit below the edge of the screen.
+/// "files" are those of mods that are not added to the game's data yet. Of several background pictures the missing ones are taken out.
+static std::string missingFromMenu(JsonNode & window, const MenuFiles & files)
+{
+	const auto find = [&files](const ResourcePath & path) -> const ISimpleResourceLoader *
+	{
+		for(const auto & entry : files)
+			if(entry.second && entry.second->existsResource(path))
+				return entry.second.get();
+		return CResourceHandler::get()->existsResource(path) ? CResourceHandler::get() : nullptr;
+	};
+	const auto hasImage = [&find](const ImagePath & path)
+	{
+		if(path.empty())
+			return false;
+		if(find(path.addPrefix("SPRITES/")) || find(path.addPrefix("DATA/")) || find(path))
+			return true;
+		// a release's picture or a dropped-in file is made when it is asked for, one pixel large when it cannot be read
+		return boost::istarts_with(path.getName(), "DMBMENU") && ENGINE->renderHandler().loadImage(path, EImageBlitMode::OPAQUE)->width() > 1;
+	};
+	const auto hasButton = [&find, &hasImage](const AnimationPath & path)
+	{
+		if(path.empty())
+			return false;
+		const AnimationPath sprite = path.addPrefix("SPRITES/");
+		if(DmbMenuArt::isReleaseSprite(sprite))
+			return true; // named so only after it was found in the release's archive, and reading it takes time
+		if(find(sprite))
+			return true;
+		const auto layout = sprite.toType<EResType::JSON>();
+		const auto * loader = find(layout);
+		if(!loader)
+			return false;
+		const JsonNode config(layout, *loader);
+		for(const auto & frame : config["images"].Vector())
+			if(frame["file"].isString() && !hasImage(ImagePath::builtin(config["basepath"].String() + frame["file"].String())))
+				return false;
+		return true;
+	};
+
+	JsonNode & background = window["background"];
+	if(background.isVector())
+		vstd::erase_if(background.Vector(), [&hasImage](const JsonNode & entry) { return !hasImage(ImagePath::fromJson(entry)); });
+	if(background.isVector() ? background.Vector().empty() : !background.isString() || !hasImage(ImagePath::fromJson(background)))
+		return "its background picture";
+	if(window["items"].Vector().empty())
+		return "its buttons";
+	for(const auto & item : window["items"].Vector())
+		for(const auto & button : item["buttons"].Vector())
+			if(!boost::starts_with(button["command"].String(), "campaigns") && !hasButton(AnimationPath::fromJson(button["name"]))) // a campaign set may be left out
+				return "the button " + button["name"].String();
+	return {};
+}
+
 static JsonNode menuModWindow(const MenuMod & mod)
 {
 	const bool previewed = !vstd::contains(LIBRARY->modh->getActiveMods(), mod.id);
-	if(!addInactiveMod(mod.id))
+	MenuFiles files;
+	if(!readInactiveMod(mod.id, files))
 		return {};
-	JsonNode own(JsonPath::builtin("config/mainmenu.json"), *CResourceHandler::get(mod.id));
+	const auto fresh = std::find_if(files.begin(), files.end(), [&mod](const auto & entry) { return entry.first == mod.id; });
+	const ISimpleResourceLoader * loader = fresh == files.end() ? CResourceHandler::get(mod.id) : fresh->second.get();
+	const auto path = JsonPath::builtin("config/mainmenu.json");
+	if(!loader || !loader->existsResource(path))
+	{
+		logGlobal->warn("Main menu: the menu of mod %s is not used, its files cannot be found", mod.id);
+		return {};
+	}
+	JsonNode own(path, *loader);
 	if(!own["window"].isStruct())
 		return JsonNode();
 	JsonNode window = own["window"];
+	const std::string missing = missingFromMenu(window, files);
+	if(!missing.empty())
+	{
+		logGlobal->warn("Main menu: the menu of mod %s is not used, %s cannot be found", mod.id, missing);
+		return {};
+	}
+	// the mods it depends on go in before it
+	for(auto entry = files.rbegin(); entry != files.rend(); ++entry)
+		if(entry->second)
+			CResourceHandler::addFilesystem("data", entry->first, std::move(entry->second));
 	// a menu mod that is only previewed, while another menu mod is active, has its floating video dropped: both name theirs "CREDITS", and
 	// the one on screen was the active mod's (the Armageddon's Blade theme drew Horn of the Abyss's whole credits picture over itself)
 	if(previewed && window["video"].isStruct())
@@ -453,7 +537,14 @@ static JsonNode menuModWindow(const MenuMod & mod)
 
 static JsonNode mainMenuWindow()
 {
-	const JsonNode & configured = CMainMenuConfig::get().getConfig()["window"];
+	JsonNode vanilla(JsonPath::builtin("config/mainmenu.json"), *CResourceHandler::get(ModScope::scopeBuiltin()));
+	JsonNode configured = CMainMenuConfig::get().getConfig()["window"];
+	const std::string missing = missingFromMenu(configured, {});
+	if(!missing.empty() && vanilla["window"].isStruct())
+	{
+		logGlobal->warn("Main menu: the active mods' menu is not used, %s cannot be found; the game's own menu is shown", missing);
+		configured = vanilla["window"];
+	}
 
 	// a release is in the pool only with buttons that go with its picture: the sprite archive of the same release (a release that
 	// is a mod, Horn of the Abyss, is a menu mod entry below)
@@ -505,7 +596,6 @@ static JsonNode mainMenuWindow()
 		return configured;
 	}
 
-	JsonNode vanilla(JsonPath::builtin("config/mainmenu.json"), *CResourceHandler::get(ModScope::scopeBuiltin()));
 	if(!vanilla["window"].isStruct())
 		return configured;
 	JsonNode window = vanilla["window"];
@@ -578,7 +668,11 @@ static JsonNode mainMenuWindow()
 				own(imageNode);
 		}
 	}
-	return window;
+	const std::string lost = missingFromMenu(window, {});
+	if(lost.empty())
+		return window;
+	logGlobal->warn("Main menu: the picture %s is not used, %s cannot be found", chosen, lost);
+	return configured;
 }
 
 CMainMenu::CMainMenu()

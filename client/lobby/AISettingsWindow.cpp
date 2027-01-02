@@ -732,7 +732,7 @@ public:
 		const int row = rowAt(cursorPosition);
 		const PlayerColor seatColour = color;
 		close();
-		if(row >= 0 && GAME->server().isHost())
+		if(row >= 0 && (GAME->server().isHost() || GAME->server().isMyColor(seatColour)))
 		{
 			logGlobal->info("S463: Seat Color of %s: %s picked", seatColour.toString(), PlayerColor(row).toString());
 			GAME->server().setSeatColor(seatColour, PlayerColor(row));
@@ -971,7 +971,7 @@ public:
 		auto handicap = pending;
 		const PlayerColor seatColour = color;
 		close();
-		if(row >= 0 && handicap && GAME->server().isHost())
+		if(row >= 0 && handicap && (GAME->server().isHost() || GAME->server().isMyColor(seatColour)))
 		{
 			const int team = row + 1;
 			logGlobal->info("S513: Team of %s: Team %d picked", seatColour.toString(), team);
@@ -1092,16 +1092,20 @@ AISettingsWindow::AISettingsWindow(PlayerColor seatColor)
 	// and its OK sends it
 	if(const auto * ps = seat())
 	{
-		bonusParts.push_back(std::make_shared<CLabel>(20, 408, FONT_MEDIUM, ETextAlignment::TOPLEFT, Colors::YELLOW, LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatBonuses")));
 		pendingBonuses = std::make_shared<Handicap>(ps->handicap);
-		const Rect moreBox(180, 407, 160, 22);
-		bonusParts.push_back(std::make_shared<TransparentFilledRectangle>(moreBox, ColorRGBA(0, 0, 0, 128), GOLD_LINE, 1));
-		moreLabel = std::make_shared<CLabel>(moreBox.center().x, moreBox.center().y, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, seatText("more"));
-		moreArea = std::make_shared<LRClickableArea>(moreBox, [this]()
+		// DMB (S1006): a joined player changes the color and the team of their own seat; the bonuses stay the host's
+		if(GAME->server().isHost())
 		{
-			const auto * seatNow = seat();
-			ENGINE->windows().createAndPushWindow<SeatBonusesWindow>(color, pendingBonuses, seatNow ? seatNow->castle : FactionID::RANDOM, [this]() { sendBonuses(); });
-		}, [](){ CRClickPopup::createAndPush(seatText("moreHelp")); });
+			bonusParts.push_back(std::make_shared<CLabel>(20, 408, FONT_MEDIUM, ETextAlignment::TOPLEFT, Colors::YELLOW, LIBRARY->generaltexth->translate("vcmi.dmb.lobby.seatBonuses")));
+			const Rect moreBox(180, 407, 160, 22);
+			bonusParts.push_back(std::make_shared<TransparentFilledRectangle>(moreBox, ColorRGBA(0, 0, 0, 128), GOLD_LINE, 1));
+			moreLabel = std::make_shared<CLabel>(moreBox.center().x, moreBox.center().y, FONT_SMALL, ETextAlignment::CENTER, Colors::YELLOW, seatText("more"));
+			moreArea = std::make_shared<LRClickableArea>(moreBox, [this]()
+			{
+				const auto * seatNow = seat();
+				ENGINE->windows().createAndPushWindow<SeatBonusesWindow>(color, pendingBonuses, seatNow ? seatNow->castle : FactionID::RANDOM, [this]() { sendBonuses(); });
+			}, [](){ CRClickPopup::createAndPush(seatText("moreHelp")); });
+		}
 
 		// S495 item 18 (November 24th, all twenty seat options ticked: a team per seat on a scenario map): the seat's team under its colour;
 		// OK sends it. S513 (November 24th: "the team dropdown should be the same as the seat color, and we should show the flags that are on
@@ -1228,7 +1232,8 @@ void AISettingsWindow::showTierPieces()
 void AISettingsWindow::sendBonuses() const
 {
 	const auto * ps = seat();
-	if(!ps || !GAME->server().isHost() || !pendingBonuses)
+	// DMB (S1006): from a joined player the server takes the team alone (ClientPermissionsCheckerNetPackVisitor)
+	if(!ps || !(GAME->server().isHost() || GAME->server().isMyColor(color)) || !pendingBonuses)
 		return;
 	// the lobby's own fields (resources, income, growth, Sees map) as the lobby has them; the bonuses from the Seat Bonuses page
 	Handicap handicap = ps->handicap;

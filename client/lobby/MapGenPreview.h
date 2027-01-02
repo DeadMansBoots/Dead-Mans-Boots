@@ -14,6 +14,7 @@
 #include "../../lib/json/JsonNode.h"
 
 class CMapGenOptions;
+class IImage;
 struct StartInfo;
 
 /// DMB (November 4th, line S035: "it would also be nice to use this system to generate a preview of what the map the user's currently
@@ -53,9 +54,11 @@ class MapGenPreviewBox : public CIntObject
 	int drawnSerial = -1;
 	int drawnScale = 0;
 	Point drawnSize;
+	std::vector<PlayerColor> drawnColors;
 	std::vector<std::unique_ptr<Canvas>> panels;
 	std::vector<Point> panelAt;
 	int panelSide = 0; // each panel's side, in the box's own pixels
+	std::vector<std::pair<std::shared_ptr<IImage>, Point>> standIn; // S1004: the template's stored pictures and their places, while there is no layout
 	std::function<void(int)> onClick;
 
 	void redrawPanels();

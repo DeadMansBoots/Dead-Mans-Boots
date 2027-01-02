@@ -18,6 +18,7 @@
 #include "Client.h"
 #include "CServerHandler.h"
 #include "HeroMovementController.h"
+#include "netlag/NetworkLagCompensator.h"
 #include "PlayerLocalState.h"
 
 #include "adventureMap/AdventureMapInterface.h"
@@ -652,6 +653,10 @@ void CPlayerInterface::heroVisitsTown(const CGHeroInstance* hero, const CGTownIn
 {
 	EVENT_HANDLER_CALLED_BY_CLIENT;
 	if (hero->tempOwner != playerID )
+		return;
+
+	// DMB (S1009): taking a foretold step out of a town back puts the hero into it again; that is no visit, and no town screen opens
+	if(NetworkLagCompensator::undoing)
 		return;
 
 	waitWhileDialog();

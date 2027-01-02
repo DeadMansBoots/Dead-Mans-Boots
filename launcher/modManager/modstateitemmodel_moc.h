@@ -110,6 +110,8 @@ public:
 	void setTypeFilter(ModFilterMask filterMask);
 	/// DMB: which of the mods page's tabs is shown: 0 every mod, 1 VCMI's, 2 DMB's
 	void setOrigins(int tab);
+	/// DMB (S1002): the mods of the shown tab, their parts not counted: switched on, installed, and still to be had
+	void countMods(int & on, int & installed, int & available) const;
 	void reloadFilter()
 	{
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)

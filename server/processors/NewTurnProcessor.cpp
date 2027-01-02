@@ -37,6 +37,7 @@
 #include "../../lib/mapping/CCastleEvent.h"
 #include "../../lib/networkPacks/PacksForClient.h"
 #include "../../lib/networkPacks/StackLocation.h"
+#include "../../lib/DmbSeatColours.h"
 #include "../../lib/pathfinder/TurnInfo.h"
 #include "../../lib/texts/CGeneralTextHandler.h"
 
@@ -541,7 +542,7 @@ bool NewTurnProcessor::pickStatisticRumor(RumorState & rumor)
 			return;
 
 		MetaString text = MetaString::createFromTextID(textID);
-		text.replaceTextID("core.plcolors", ranking.front().front().getNum());
+		text.replaceTextID("core.plcolors", DmbSeatColours::shown(ranking.front().front()).getNum()); // S1007: the color the seat is drawn in
 		candidates.push_back(text);
 	};
 

@@ -130,7 +130,9 @@ void scanMods(const boost::filesystem::path & folder, const std::string & parent
 		if(name.empty())
 			name = mod.filename().string();
 		const std::string top = topName.empty() ? name : topName;
-		if(holdsMenu(mod) && std::none_of(found.begin(), found.end(), [&id](const MenuMod & m) { return m.id == id; }))
+		// S1001: the demo's support mod that comes with VCMI 1.8 lays its menu out for the demo's own files, which a full game does not have; a
+		// player of the demo has that mod active, so its menu is the default one there
+		if(!boost::iequals(modTextOf(mod, "modType"), "Demo") && holdsMenu(mod) && std::none_of(found.begin(), found.end(), [&id](const MenuMod & m) { return m.id == id; }))
 		{
 			MenuMod entry;
 			entry.id = id;
